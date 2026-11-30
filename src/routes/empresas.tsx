@@ -307,11 +307,13 @@ function EmpresasPage() {
       let companyId: string;
 
       if (editingCompany) {
-        const { error } = await supabase
+        const { data: upd, error } = await supabase
           .from("companies")
           .update(companyData)
-          .eq("id", editingCompany.id);
+          .eq("id", editingCompany.id)
+          .select("id");
         if (error) throw error;
+        if (!upd || upd.length === 0) throw new Error("Sem permissão para salvar esta empresa.");
         companyId = editingCompany.id;
 
         // Delete old phones
