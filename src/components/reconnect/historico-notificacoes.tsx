@@ -10,7 +10,8 @@ import { extrairPlaca } from "@/lib/reconnect";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { RotateCw } from "lucide-react";
+import { RotateCw, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
 import { enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
@@ -70,7 +71,37 @@ function Reenvio({ h, templates }: { h: LogNotificacao; templates: ModeloReenvio
   );
 }
 
-function DetalheNotificacao({ h, onClose, templates }: { h: LogNotificacao | null; onClose: () => void; templates: ModeloReenvio[] }) {
+const normPlaca = (p: string) => (extrairPlaca(p) || String(p)).toUpperCase().replace(/[^A-Z0-9]/g, "");
+const placasDe = (h: LogNotificacao) => [...new Set((h.plates || []).map((p) => normPlaca(String(p))))];
+
+function ComunicadosPlaca({ placa, historico, onClose, onAbrir }: { placa: string | null; historico: LogNotificacao[]; onClose: () => void; onAbrir: (h: LogNotificacao) => void }) {
+  const envios = placa ? historico.filter((h) => placasDe(h).includes(placa)).sort((a, b) => b.sent_at.localeCompare(a.sent_at)) : [];
+  return (
+    <Dialog open={!!placa} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <DialogHeader><DialogTitle>Comunicados da placa <span className="font-mono">{placa}</span> ({envios.length})</DialogTitle></DialogHeader>
+        <Table>
+          <TableHeader><TableRow><TableHead>Quando</TableHead><TableHead>Cliente</TableHead><TableHead>Canais</TableHead><TableHead>Modelo</TableHead><TableHead>Por</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {envios.map((h) => (
+              <TableRow key={h.id} className="cursor-pointer" onClick={() => onAbrir(h)}>
+                <TableCell className="text-xs whitespace-nowrap">{fmt(h.sent_at)}</TableCell>
+                <TableCell className="text-xs">{h.client_name}</TableCell>
+                <TableCell className="text-xs">{(h.channels || []).join(", ") || "—"}</TableCell>
+                <TableCell className="text-xs">{h.template_name}</TableCell>
+                <TableCell className="text-xs">{h.sent_by}</TableCell>
+                <TableCell className="text-xs" title={h.error_message || undefined}>{statusDe(h)}</TableCell>
+              </TableRow>
+            ))}
+            {envios.length === 0 && <TableRow><TableCell colSpan={6} className="py-6 text-center text-xs text-muted-foreground">Nenhum comunicado para esta placa.</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DetalheNotificacao({ h, onClose, templates, onPlaca }: { h: LogNotificacao | null; onClose: () => void; templates: ModeloReenvio[]; onPlaca: (p: string) => void }) {
   const placas = h ? [...new Set((h.plates || []).map((p) => extrairPlaca(p) || String(p)))] : [];
   const contatos = h?.recipients || [];
   return (
@@ -94,7 +125,7 @@ function DetalheNotificacao({ h, onClose, templates }: { h: LogNotificacao | nul
                 )}
               </div>
               <div className="flex flex-wrap gap-1">
-                {placas.map((p) => <Badge key={p} variant="outline" className="font-mono">{p}</Badge>)}
+                {placas.map((p) => <Badge key={p} variant="outline" className="font-mono cursor-pointer hover:bg-muted" title="Ver comunicados desta placa" onClick={() => onPlaca(normPlaca(p))}>{p}</Badge>)}
                 {placas.length === 0 && <span className="text-xs text-muted-foreground">Nenhuma placa.</span>}
               </div>
             </div>
@@ -153,12 +184,23 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
   const [tamanho, setTamanho] = useState<(typeof TAMANHOS)[number]>("50");
   const [pagina, setPagina] = useState(0);
   const [aberto, setAberto] = useState<LogNotificacao | null>(null);
-  const base = useMemo(() => (soFalhas ? historico.filter(naoEnviado) : historico), [historico, soFalhas]);
+  const [busca, setBusca] = useState("");
+  const [placaAberta, setPlacaAberta] = useState<string | null>(null);
+  const termo = busca.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const base = useMemo(() => {
+    let r = soFalhas ? historico.filter(naoEnviado) : historico;
+    if (termo) r = r.filter((h) => placasDe(h).some((p) => p.includes(termo)));
+    return r;
+  }, [historico, soFalhas, termo]);
+  const placasEncontradas = useMemo(
+    () => (termo ? [...new Set(historico.flatMap(placasDe).filter((p) => p.includes(termo)))].sort().slice(0, 20) : []),
+    [historico, termo],
+  );
   const tabela = useTableColumns("reconnect-historico", COLUNAS, base);
   const linhas = tabela.filteredRows;
   const porPagina = tamanho === "todos" ? Math.max(linhas.length, 1) : Number(tamanho);
   const totalPaginas = Math.max(1, Math.ceil(linhas.length / porPagina));
-  useEffect(() => { setPagina(0); }, [soFalhas, tamanho, tabela.filters]);
+  useEffect(() => { setPagina(0); }, [soFalhas, tamanho, tabela.filters, termo]);
   const p = Math.min(pagina, totalPaginas - 1);
   const visiveis = linhas.slice(p * porPagina, p * porPagina + porPagina);
   const falhas = historico.filter(naoEnviado).length;
@@ -185,7 +227,8 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
 
   return (
     <Card>
-      <DetalheNotificacao h={aberto} onClose={() => setAberto(null)} templates={templates} />
+      <DetalheNotificacao h={aberto} onClose={() => setAberto(null)} templates={templates} onPlaca={(p) => { setAberto(null); setPlacaAberta(p); }} />
+      <ComunicadosPlaca placa={placaAberta} historico={historico} onClose={() => setPlacaAberta(null)} onAbrir={(h) => { setPlacaAberta(null); setAberto(h); }} />
       <CardHeader className="pb-2"><CardTitle className="text-sm">Histórico de notificações</CardTitle></CardHeader>
       <div className="px-4 pb-2">
         <TableToolbar state={tabela} fileName="reconnect-historico-notificacoes" count={linhas.length}>
@@ -193,6 +236,15 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
             Não enviados ({falhas})
           </Button>
         </TableToolbar>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar placa" aria-label="Buscar placa" className="h-8 w-48 pl-7 text-xs uppercase" />
+          </div>
+          {placasEncontradas.map((p) => (
+            <Button key={p} size="sm" variant="outline" className="h-7 font-mono text-xs" title="Ver comunicados desta placa" onClick={() => setPlacaAberta(p)}>{p}</Button>
+          ))}
+        </div>
       </div>
       <div className="overflow-x-auto">
         <Table>
