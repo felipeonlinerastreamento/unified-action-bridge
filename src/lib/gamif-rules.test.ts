@@ -111,3 +111,10 @@ describe("configurações", () => {
     assert.equal(s.notifications_enabled, true);
   });
 });
+
+import { signedLaunch, launchRecipients } from "./gamif-rules";
+describe("lançamento manual", () => {
+  it("negativo desconta moedas e XP", () => assert.deepEqual(signedLaunch(50, 10, true), { coins: -50, xp: -10 }));
+  it("positivo soma mesmo se digitado negativo", () => assert.deepEqual(signedLaunch(-50, -10, false), { coins: 50, xp: 10 }));
+  it("destinatários sem repetição", () => assert.deepEqual(launchRecipients(["a", "b", "a", null]), ["a", "b"]));
+});

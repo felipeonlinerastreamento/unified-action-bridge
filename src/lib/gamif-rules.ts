@@ -161,3 +161,15 @@ export function aggregateEntries(entries: ReportEntry[]): ReportRow[] {
   }
   return Array.from(map.values()).sort((a, b) => b.xp - a.xp || b.coins - a.coins);
 }
+
+/** Signed value of a manual launch: negative launches always subtract, whatever sign was typed. */
+export function signedLaunch(coins: number, xp: number, negative: boolean): { coins: number; xp: number } {
+  const c = Math.abs(Math.trunc(coins || 0));
+  const x = Math.abs(Math.trunc(xp || 0));
+  return negative ? { coins: -c, xp: -x } : { coins: c, xp: x };
+}
+
+/** Unique launch recipients, skipping empty ids. */
+export function launchRecipients(ids: (string | null | undefined)[]): string[] {
+  return [...new Set(ids.filter((i): i is string => !!i))];
+}

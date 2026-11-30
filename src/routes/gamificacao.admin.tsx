@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
+import { signedLaunch, launchRecipients } from "@/lib/gamif-rules";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useMetrics, useRanking, useSectors, fmtDate, useMyUserId } from "@/components/gamificacao/gamif-data";
 import { Relatorios, Avisos, DuelosAdmin, Conquistas, Auditoria, Configuracoes, AnalisesIa } from "@/components/gamificacao/admin-extra";
@@ -72,19 +74,45 @@ function Lancamentos() {
   const { data: me } = useMyUserId();
   const { data: users = [] } = useRanking();
   const { data: metrics = [] } = useMetrics();
+  const { data: sectors = [] } = useSectors();
+  const [mode, setMode] = useState<"individual" | "varios" | "setor">("individual");
   const [userId, setUserId] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [sectorId, setSectorId] = useState("");
+  const [negative, setNegative] = useState(false);
   const [metricId, setMetricId] = useState("");
+  const [coins, setCoins] = useState("0");
+  const [xp, setXp] = useState("0");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
   const { data: recent = [] } = useQuery({ queryKey: ["gamif-admin-entries"], queryFn: async () => (await supabase.from("gamif_entries").select("*").order("created_at", { ascending: false }).limit(100)).data ?? [] });
+  const { data: sectorUsers = [] } = useQuery({
+    queryKey: ["gamif-sector-users", sectorId],
+    enabled: mode === "setor" && !!sectorId,
+    queryFn: async () => ((await supabase.from("user_sector_assignments").select("user_id").eq("sector_id", sectorId)).data ?? []).map((r) => r.user_id),
+  });
   const name = (id: string | null) => users.find((u) => u.user_id === id)?.name ?? id ?? "—";
+  const pickMetric = (id: string) => {
+    setMetricId(id);
+    const m = metrics.find((x) => x.id === id);
+    if (m) { setCoins(String(Math.abs(m.coins))); setXp(String(Math.abs(m.xp))); setNegative(m.metric_type === "negativo" || m.coins < 0); }
+  };
+  const activeIds = new Set(users.map((u) => u.user_id));
+  const recipients = launchRecipients(mode === "individual" ? [userId] : mode === "varios" ? picked : sectorUsers.filter((id) => activeIds.has(id)));
   const save = async () => {
     const m = metrics.find((x) => x.id === metricId);
-    if (!userId || !m) return toast.error("Escolha colaborador e métrica.");
-    const { data, error } = await supabase.from("gamif_entries").insert({ user_id: userId, metric_id: m.id, metric_name: m.name, entry_date: date, coins: m.coins, xp: m.xp, notes: notes || null, created_by: me, source: "manual" }).select("id").single();
+    if (!m) return toast.error("Escolha a métrica.");
+    if (!recipients.length) return toast.error("Nenhum colaborador selecionado.");
+    const v = signedLaunch(Number(coins), Number(xp), negative);
+    if (recipients.length > 1 && !confirm(`Lançar ${v.coins} moedas / ${v.xp} XP para ${recipients.length} colaboradores?`)) return;
+    setBusy(true);
+    const rows = recipients.map((uid) => ({ user_id: uid, metric_id: m.id, metric_name: m.name, entry_date: date, coins: v.coins, xp: v.xp, notes: notes || null, created_by: me, source: "manual" }));
+    const { data, error } = await supabase.from("gamif_entries").insert(rows).select("id");
+    setBusy(false);
     if (error) return toast.error(error.message);
-    await audit("lancamento", "gamif_entries", data.id, { coins: m.coins, xp: m.xp, userId });
-    setNotes(""); toast.success("Lançado"); qc.invalidateQueries();
+    await audit("lancamento", "gamif_entries", data?.[0]?.id ?? "", { coins: v.coins, xp: v.xp, modo: mode, setor: mode === "setor" ? sectorId : null, colaboradores: recipients.length, userIds: recipients });
+    setNotes(""); setPicked([]); toast.success(`Lançado para ${recipients.length} colaborador(es)`); qc.invalidateQueries();
   };
   const remove = async (id: string) => {
     if (!confirm("Excluir lançamento? O saldo será ajustado.")) return;
@@ -95,19 +123,55 @@ function Lancamentos() {
   return (
     <div className="space-y-4">
       <Card><CardHeader><CardTitle className="text-base">Novo lançamento</CardTitle></CardHeader>
-        <CardContent className="grid gap-2 md:grid-cols-5">
-          <Select value={userId} onValueChange={setUserId}><SelectTrigger><SelectValue placeholder="Colaborador" /></SelectTrigger><SelectContent>{users.map((u) => <SelectItem key={u.user_id} value={u.user_id}>{u.name}</SelectItem>)}</SelectContent></Select>
-          <Select value={metricId} onValueChange={setMetricId}><SelectTrigger><SelectValue placeholder="Métrica" /></SelectTrigger><SelectContent>{metrics.filter((m) => m.is_active).map((m) => <SelectItem key={m.id} value={m.id}>{m.name} ({m.coins}/{m.xp})</SelectItem>)}</SelectContent></Select>
-          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <Input placeholder="Observação" value={notes} onChange={(e) => setNotes(e.target.value)} />
-          <Button onClick={save}>Lançar</Button>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {([["individual", "Individual"], ["varios", "Vários colaboradores"], ["setor", "Por setor"]] as const).map(([k, l]) => (
+              <Button key={k} size="sm" variant={mode === k ? "default" : "outline"} onClick={() => setMode(k)}>{l}</Button>
+            ))}
+            <span className="mx-2 border-l" />
+            <Button size="sm" variant={!negative ? "default" : "outline"} className={!negative ? "bg-green-600 hover:bg-green-700" : ""} onClick={() => setNegative(false)}>+ Positivo</Button>
+            <Button size="sm" variant={negative ? "destructive" : "outline"} onClick={() => setNegative(true)}>− Negativo</Button>
+          </div>
+          {mode === "individual" && (
+            <Select value={userId} onValueChange={setUserId}><SelectTrigger className="md:w-80"><SelectValue placeholder="Colaborador" /></SelectTrigger><SelectContent>{users.map((u) => <SelectItem key={u.user_id} value={u.user_id}>{u.name}</SelectItem>)}</SelectContent></Select>
+          )}
+          {mode === "varios" && (
+            <div className="rounded border p-2">
+              <div className="mb-2 flex items-center justify-between text-sm"><span>{picked.length} selecionado(s)</span>
+                <span className="flex gap-2"><Button size="sm" variant="ghost" onClick={() => setPicked(users.map((u) => u.user_id))}>Selecionar todos</Button><Button size="sm" variant="ghost" onClick={() => setPicked([])}>Limpar</Button></span></div>
+              <div className="grid max-h-56 gap-1 overflow-auto sm:grid-cols-2 md:grid-cols-3">
+                {users.map((u) => (
+                  <label key={u.user_id} className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={picked.includes(u.user_id)} onCheckedChange={(c) => setPicked((p) => c ? [...p, u.user_id] : p.filter((x) => x !== u.user_id))} />{u.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+          {mode === "setor" && (
+            <div className="space-y-2">
+              <Select value={sectorId} onValueChange={setSectorId}><SelectTrigger className="md:w-80"><SelectValue placeholder="Setor" /></SelectTrigger><SelectContent>{sectors.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select>
+              {sectorId && <p className="text-sm text-muted-foreground">{recipients.length ? `Receberão: ${recipients.map(name).join(", ")}` : "Nenhum colaborador ativo neste setor."}</p>}
+            </div>
+          )}
+          <div className="grid gap-2 md:grid-cols-6">
+            <Select value={metricId} onValueChange={pickMetric}><SelectTrigger className="md:col-span-2"><SelectValue placeholder="Métrica" /></SelectTrigger><SelectContent>{metrics.filter((m) => m.is_active).map((m) => <SelectItem key={m.id} value={m.id}>{m.name} ({m.coins}/{m.xp})</SelectItem>)}</SelectContent></Select>
+            <Input type="number" min={0} aria-label="Moedas" placeholder="Moedas" value={coins} onChange={(e) => setCoins(e.target.value)} />
+            <Input type="number" min={0} aria-label="XP" placeholder="XP" value={xp} onChange={(e) => setXp(e.target.value)} />
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Input placeholder="Observação" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </div>
+          <div className="flex items-center gap-3">
+            <Button onClick={save} disabled={busy} variant={negative ? "destructive" : "default"}>Lançar {negative ? "desconto" : "pontos"}{recipients.length > 1 ? ` (${recipients.length})` : ""}</Button>
+            <span className={negative ? "text-sm text-destructive" : "text-sm text-green-600"}>{negative ? "−" : "+"}{Math.abs(Number(coins) || 0)} moedas · {negative ? "−" : "+"}{Math.abs(Number(xp) || 0)} XP por colaborador</span>
+          </div>
         </CardContent>
       </Card>
       <Card><CardContent className="pt-4 divide-y text-sm">
         {recent.map((e) => (
           <div key={e.id} className="flex justify-between gap-2 py-2">
             <span>{fmtDate(e.entry_date)} · {name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id)} · {e.metric_name} <Badge variant="outline">{e.source}</Badge></span>
-            <span className="flex items-center gap-2">{e.coins} / {e.xp} XP<Button size="sm" variant="ghost" onClick={() => remove(e.id)}>Excluir</Button></span>
+            <span className="flex items-center gap-2"><span className={e.coins < 0 || e.xp < 0 ? "text-destructive" : "text-green-600"}>{e.coins > 0 ? "+" : ""}{e.coins} / {e.xp > 0 ? "+" : ""}{e.xp} XP</span><Button size="sm" variant="ghost" onClick={() => remove(e.id)}>Excluir</Button></span>
           </div>
         ))}
       </CardContent></Card>
