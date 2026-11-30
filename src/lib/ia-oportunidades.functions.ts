@@ -32,12 +32,13 @@ export const detectarOportunidadeChat = createServerFn({ method: "POST" })
 
     let texto = "";
     try {
-      const { generateResponse } = await import("@lovable.dev/ai-gateway");
-      const resp = await generateResponse({ model: "openai/gpt-6-astra", instructions: INSTRUCOES_IA, input: `Conversa:\n${data.transcript}` });
-      for (const item of resp.output ?? []) {
-        if (item.type !== "message") continue;
-        for (const c of item.content) if (c.type === "output_text") texto += c.text;
-      }
+      const { iaTexto } = await import("@/lib/ia.server");
+      texto += await iaTexto({
+        nivel: "forte",
+        modeloLovable: "openai/gpt-6-astra",
+        instrucoes: INSTRUCOES_IA,
+        entrada: `Conversa:\n${data.transcript}`,
+      });
     } catch (err) {
       console.error("[ia-oportunidades] gateway", err instanceof Error ? err.message : err);
       return { criada: false as const, motivo: "IA indisponível" };

@@ -319,9 +319,9 @@ export async function classifyWithAI(
   text: string,
   rules: BotRule[],
 ): Promise<AiClassification> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
+  const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
   const candidates = rules.filter((r) => r.is_enabled);
-  if (!apiKey || candidates.length === 0 || !String(text || "").trim()) {
+  if (!iaConfigurada() || candidates.length === 0 || !String(text || "").trim()) {
     return { ruleId: null, ruleName: null, confidence: 0, note: "sem_ia" };
   }
   try {
@@ -331,12 +331,10 @@ export async function classifyWithAI(
           `${i + 1}. id=${r.id} | assunto="${r.name}" | exemplos: ${(r.keywords || []).join(", ")}`,
       )
       .join("\n");
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [
+    const ia = await iaChat({
+        nivel: "rapido",
+        modeloLovable: "google/gemini-2.5-flash",
+        mensagens: [
           {
             role: "system",
             content:
@@ -351,13 +349,11 @@ export async function classifyWithAI(
           },
           { role: "user", content: String(text).slice(0, 2000) },
         ],
-      }),
     });
-    if (!res.ok) {
-      return { ruleId: null, ruleName: null, confidence: 0, note: `ia_${res.status}` };
+    if (!ia.ok) {
+      return { ruleId: null, ruleName: null, confidence: 0, note: `ia_${ia.status}` };
     }
-    const json: any = await res.json();
-    const content = String(json?.choices?.[0]?.message?.content || "");
+    const content = ia.texto;
     const m = content.match(/\{[\s\S]*\}/);
     if (!m) return { ruleId: null, ruleName: null, confidence: 0, note: "ia_sem_json" };
     const parsed = JSON.parse(m[0]);

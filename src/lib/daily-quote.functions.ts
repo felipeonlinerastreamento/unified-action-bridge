@@ -26,19 +26,14 @@ function getServiceSupabase() {
 }
 
 async function generateWithAI(seed: string): Promise<{ content: string; author: string } | null> {
-  const apiKey = process.env.LOVABLE_API_KEY;
-  if (!apiKey) return null;
+  const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+  if (!iaConfigurada()) return null;
   try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        temperature: 1.1,
-        messages: [
+    const ia = await iaChat({
+        nivel: "rapido",
+        modeloLovable: "google/gemini-2.5-flash",
+        temperatura: 1.1,
+        mensagens: [
           {
             role: "system",
             content:
@@ -49,11 +44,9 @@ async function generateWithAI(seed: string): Promise<{ content: string; author: 
             content: `Gere uma frase motivacional totalmente nova e diferente de qualquer outra. Semente de aleatoriedade: ${seed}.`,
           },
         ],
-      }),
     });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const text: string = data.choices?.[0]?.message?.content || "";
+    if (!ia.ok) return null;
+    const text: string = ia.texto;
     const match = text.match(/\{[\s\S]*\}/);
     if (!match) return null;
     const parsed = JSON.parse(match[0]);

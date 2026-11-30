@@ -353,27 +353,19 @@ export async function processIncomingForBot(params: ProcessParams): Promise<bool
       let transferToHuman = false;
       
       try {
-        const apiKey = process.env.LOVABLE_API_KEY;
         const systemMsg = node.system_prompt || "Você é um assistente útil.";
-        
-        const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${apiKey}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            model: "google/gemini-2.5-pro", 
-            messages: [
-              { role: "system", content: `${systemMsg}\n\nREGRA ABSOLUTA: Se o cliente pedir para falar com um humano, atendente, ou você não souber responder, responda MENCIONANDO A PALAVRA: TRANSFERIR_HUMANO` },
-              ...conversation
-            ]
-          })
+        const { iaChat } = await import("@/lib/ia.server");
+        const ia = await iaChat({
+          nivel: "forte",
+          modeloLovable: "google/gemini-2.5-pro",
+          mensagens: [
+            { role: "system", content: `${systemMsg}\n\nREGRA ABSOLUTA: Se o cliente pedir para falar com um humano, atendente, ou você não souber responder, responda MENCIONANDO A PALAVRA: TRANSFERIR_HUMANO` },
+            ...(conversation as any[]),
+          ],
         });
         
-        if (res.ok) {
-          const data = await res.json();
-          aiResponseText = data.choices?.[0]?.message?.content || "Desculpe, não entendi.";
+        if (ia.ok) {
+          aiResponseText = ia.texto || "Desculpe, não entendi.";
           if (aiResponseText.includes("TRANSFERIR_HUMANO")) {
              transferToHuman = true;
              aiResponseText = aiResponseText.replace("TRANSFERIR_HUMANO", "").trim() || "Certo, vou te transferir para um de nossos especialistas.";

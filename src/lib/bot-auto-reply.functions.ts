@@ -269,16 +269,14 @@ export const suggestBotAutoReplyRules = createServerFn({ method: "POST" })
       return { suggestions: [], note: "Ainda não há mensagens suficientes sem automação." };
     }
 
-    const apiKey = process.env["LOVABLE_API_KEY"];
-    if (!apiKey) return { suggestions: [], note: "Assistente indisponível no momento." };
+    const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+    if (!iaConfigurada()) return { suggestions: [], note: "Assistente indisponível no momento." };
 
     try {
-      const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          messages: [
+      const ia = await iaChat({
+          nivel: "rapido",
+          modeloLovable: "google/gemini-2.5-flash",
+          mensagens: [
             {
               role: "system",
               content:
@@ -289,11 +287,9 @@ export const suggestBotAutoReplyRules = createServerFn({ method: "POST" })
             },
             { role: "user", content: texts.slice(0, 120).join("\n") },
           ],
-        }),
       });
-      if (!res.ok) return { suggestions: [], note: "Não foi possível gerar sugestões agora." };
-      const json: any = await res.json();
-      const content = String(json?.choices?.[0]?.message?.content || "");
+      if (!ia.ok) return { suggestions: [], note: "Não foi possível gerar sugestões agora." };
+      const content = ia.texto;
       const match = content.match(/\{[\s\S]*\}/);
       if (!match) return { suggestions: [], note: "Não foi possível gerar sugestões agora." };
       const parsed = JSON.parse(match[0]);
