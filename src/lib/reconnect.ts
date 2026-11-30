@@ -517,3 +517,9 @@ export function normalizarLinhas(rows: Record<string, unknown>[], modelo: Modelo
     };
   });
 }
+
+/** Envio em massa: placa entra pela faixa de dias marcada ou, com o filtro ligado, por estar sem data de comunicação. */
+export function placaEntraNoEnvio(v: { days_offline: number | null | undefined; status?: string | null }, crits: Criticidade[], semComunicacao: boolean): boolean {
+  if (semComunicacao && v.status === STATUS_SEM_COMUNICACAO) return true;
+  return crits.includes(getCriticality(Number(v.days_offline) || 0));
+}

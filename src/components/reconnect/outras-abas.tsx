@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/use-auth";
 import { canaisReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
-import { buildNotificationMessage, extrairPlaca, getCriticality, normalizeClientKey, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
+import { buildNotificationMessage, extrairPlaca, getCriticality, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
 import { destinosCliente, motivoSemEnvioCliente, logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate, type RcRecovered, type RcTemplate } from "./use-rc";
 import { Crit } from "./painel-tab";
 import { UnificacaoEmpresas } from "./unificacao-empresas";
@@ -26,7 +26,7 @@ const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR"
 const lista = (s: string) => s.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // ---------------------------------------------------------------------------
-type AlvoPlaca = { plate: string; dias: number; anotacao: string };
+type AlvoPlaca = { plate: string; dias: number; anotacao: string; semComunicacao: boolean };
 type Alvo = { c: RcClient; placas: AlvoPlaca[] };
 const chaveP = (clientId: string, plate: string) => `${clientId}|${plate}`;
 
@@ -37,6 +37,7 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
   const sessao = useMemo(() => sessaoAtual(vehicles), [vehicles]);
   const dataSessao = sessao[0]?.import_date ?? "";
   const [crits, setCrits] = useState<Criticidade[]>(["red", "orange"]);
+  const [semCom, setSemCom] = useState(true);
   const [tplId, setTplId] = useState("");
   const [canais, setCanais] = useState<("whatsapp" | "email")[]>(["whatsapp", "email"]);
   const [pularAnotacao, setPularAnotacao] = useState(true);
@@ -55,16 +56,16 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
   const todos = useMemo<Alvo[]>(() => {
     const m = new Map<string, Map<string, AlvoPlaca>>();
     for (const v of sessao) {
-      if (!crits.includes(getCriticality(v.days_offline))) continue;
+      if (!placaEntraNoEnvio(v as any, crits, semCom)) continue;
       const pl = extrairPlaca(v.plate) || v.plate;
       const mm = m.get(v.client_id) ?? new Map<string, AlvoPlaca>();
       const ant = mm.get(pl);
       const anot = String(v.observation ?? "").trim();
-      mm.set(pl, { plate: pl, dias: Math.max(ant?.dias ?? 0, Number(v.days_offline) || 0), anotacao: ant?.anotacao || anot });
+      mm.set(pl, { plate: pl, dias: Math.max(ant?.dias ?? 0, Number(v.days_offline) || 0), anotacao: ant?.anotacao || anot, semComunicacao: !!ant?.semComunicacao || (v as any).status === STATUS_SEM_COMUNICACAO });
       m.set(v.client_id, mm);
     }
     return clients.filter((c) => m.has(c.id)).map((c) => ({ c, placas: [...m.get(c.id)!.values()].sort((x, y) => y.dias - x.dias) }));
-  }, [sessao, clients, crits]);
+  }, [sessao, clients, crits, semCom]);
   const placasComAnotacao = todos.reduce((s, a) => s + a.placas.filter((p) => p.anotacao).length, 0);
   const alvo = useMemo<Alvo[]>(
     () => (pularAnotacao ? todos.map((a) => ({ ...a, placas: a.placas.filter((p) => !p.anotacao) })).filter((a) => a.placas.length) : todos),
@@ -135,6 +136,7 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
         <CardHeader className="pb-2"><CardTitle className="text-sm">Envio em massa</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1"><Checkbox checked={semCom} onCheckedChange={(v) => setSemCom(v === true)} />Veículo sem comunicação</label>
             {(["green", "yellow", "orange", "red"] as Criticidade[]).map((c) => (
               <label key={c} className="flex items-center gap-1"><Checkbox checked={crits.includes(c)} onCheckedChange={(v) => setCrits((x) => (v ? [...x, c] : x.filter((y) => y !== c)))} />{({ green: "1-10", yellow: "11-20", orange: "21-30", red: "31+" } as any)[c]} dias</label>
             ))}
@@ -196,7 +198,7 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
                         {placas.map((p) => (
                           <label key={p.plate} className="flex items-center gap-1" title={p.anotacao || undefined}>
                             <Checkbox disabled={fora} checked={!foraPlacas.has(chaveP(c.id, p.plate))} onCheckedChange={() => alternar(foraPlacas, chaveP(c.id, p.plate), setForaPlacas)} />
-                            <span className="font-mono">{p.plate}</span><span className="text-muted-foreground">{p.dias}d{p.anotacao ? " · anotação" : ""}</span>
+                            <span className="font-mono">{p.plate}</span><span className="text-muted-foreground">{p.semComunicacao ? "Sem comunicação" : `${p.dias}d`}{p.anotacao ? " · anotação" : ""}</span>
                           </label>
                         ))}
                       </div>

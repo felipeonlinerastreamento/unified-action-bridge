@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   detectHeaderRow, buildRowsFromMatrix, autoDetect, parseDaysOffline, getCriticality, normalizeClientKey,
-  planImport, buildNotificationMessage, type VehicleRow,
+  planImport, buildNotificationMessage, placaEntraNoEnvio, type VehicleRow,
   chaveEmpresa, vincularCarteira, riscoPorCarteira, metricasReconnect,
   extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO,
 } from "./reconnect";
@@ -185,5 +185,18 @@ describe("várias planilhas de sistemas diferentes", () => {
     assert.match(porPlaca["OWL4065"], /dia\(s\) sem comunicação/);
     assert.equal(plan.warnings.filter((w) => w.severity === "error").length, 0);
     assert.ok(plan.skipped.some((s) => /inativo/.test(s.reason) && /equip\.xlsx/.test(s.reason)));
+  });
+});
+
+describe("placaEntraNoEnvio", () => {
+  it("sem comunicação entra com filtro ligado mesmo com faixa desmarcada", () => {
+    assert.equal(placaEntraNoEnvio({ days_offline: 0, status: "Sem comunicação" }, ["red"], true), true);
+  });
+  it("sem comunicação fica fora com filtro desligado e faixa desmarcada", () => {
+    assert.equal(placaEntraNoEnvio({ days_offline: 0, status: "Sem comunicação" }, ["red"], false), false);
+  });
+  it("placa comum segue a faixa", () => {
+    assert.equal(placaEntraNoEnvio({ days_offline: 40, status: "Offline" }, ["red"], true), true);
+    assert.equal(placaEntraNoEnvio({ days_offline: 5, status: "Offline" }, ["red"], true), false);
   });
 });
