@@ -12,6 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RotateCw, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { supabase } from "@/integrations/supabase/client";
 import { enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
@@ -26,7 +27,16 @@ export type LogNotificacao = {
 };
 type ModeloReenvio = { id: string; name: string; is_closing_template?: boolean | null };
 
-function Reenvio({ h, templates }: { h: LogNotificacao; templates: ModeloReenvio[] }) {
+/** Tira o registro da lista de pendências, mantendo o histórico (status + nota no motivo). */
+async function encerrarPendencia(h: LogNotificacao, status: "reenviado" | "resolvido") {
+  const nota = `${status === "reenviado" ? "Reenviado com sucesso" : "Marcado como resolvido"} em ${fmt(new Date().toISOString())}`;
+  const { error } = await supabase.from("rc_notification_logs")
+    .update({ status, error_message: h.error_message ? `${h.error_message} · ${nota}` : nota })
+    .eq("id", h.id).select("id").single();
+  if (error) throw error;
+}
+
+function Reenvio({ h, templates, onDone }: { h: LogNotificacao; templates: ModeloReenvio[]; onDone: () => void }) {
   const enviar = useServerFn(enviarNotificacaoReconnect);
   const qc = useQueryClient();
   const usaveis = templates.filter((t) => !t.is_closing_template);
@@ -42,13 +52,23 @@ function Reenvio({ h, templates }: { h: LogNotificacao; templates: ModeloReenvio
     try {
       const r: any = await enviar({ data: { clientId: h.client_id!, plates, templateId: tplId, channels: canais } });
       const ok = Array.isArray(r?.channels) && r.channels.length > 0;
-      ok ? toast.success("Reenvio realizado.") : toast.error("Reenvio não enviado. Confira os contatos da empresa.");
+      if (ok) {
+        await encerrarPendencia(h, "reenviado").catch(() => toast.warning("Reenviado, mas não consegui tirar o registro antigo das pendências."));
+        toast.success("Reenvio realizado. O registro antigo saiu das pendências.");
+        onDone();
+      } else toast.error("Reenvio não enviado. Confira os contatos da empresa.");
     } catch (e: any) {
       toast.error(e?.message || "Falha no reenvio.");
     } finally {
       setEnviando(false);
       qc.invalidateQueries({ queryKey: ["rc-notifications"] });
     }
+  };
+  const resolver = async () => {
+    setEnviando(true);
+    try { await encerrarPendencia(h, "resolvido"); toast.success("Marcado como resolvido."); onDone(); }
+    catch (e: any) { toast.error(e?.message || "Não foi possível marcar como resolvido."); }
+    finally { setEnviando(false); qc.invalidateQueries({ queryKey: ["rc-notifications"] }); }
   };
   const alterna = (c: "whatsapp" | "email") => setCanais((v) => (v.includes(c) ? v.filter((x) => x !== c) : [...v, c]));
   return (
@@ -65,8 +85,9 @@ function Reenvio({ h, templates }: { h: LogNotificacao; templates: ModeloReenvio
           </label>
         ))}
         <Button size="sm" onClick={reenviar} disabled={!pode}><RotateCw className="mr-1 h-3.5 w-3.5" />{enviando ? "Reenviando…" : "Reenviar"}</Button>
+        <Button size="sm" variant="outline" onClick={resolver} disabled={enviando}>Marcar como resolvido</Button>
       </div>
-      <p className="text-xs text-muted-foreground">Envia de novo as mesmas placas para os contatos atuais da empresa. O resultado entra como um novo registro no histórico.</p>
+      <p className="text-xs text-muted-foreground">Envia de novo as mesmas placas para os contatos atuais da empresa. O resultado entra como um novo registro no histórico e este sai das pendências. Use "Marcar como resolvido" quando não for preciso reenviar.</p>
     </div>
   );
 }
@@ -151,7 +172,7 @@ function DetalheNotificacao({ h, onClose, templates, onPlaca }: { h: LogNotifica
                 </Table>
               )}
             </div>
-            {naoEnviado(h) && <Reenvio key={h.id} h={h} templates={templates} />}
+            {naoEnviado(h) && <Reenvio key={h.id} h={h} templates={templates} onDone={onClose} />}
           </>
         )}
       </DialogContent>
@@ -160,7 +181,7 @@ function DetalheNotificacao({ h, onClose, templates, onPlaca }: { h: LogNotifica
 }
 
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
-const STATUS: Record<string, string> = { success: "Enviado", partial: "Parcial", error: "Não enviado" };
+const STATUS: Record<string, string> = { success: "Enviado", partial: "Parcial", error: "Não enviado", reenviado: "Reenviado", resolvido: "Resolvido" };
 const statusDe = (h: LogNotificacao) => STATUS[h.status] ?? h.status;
 const naoEnviado = (h: LogNotificacao) => h.status === "error" || h.status === "partial";
 
@@ -232,7 +253,7 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
       case "status":
         return (
           <TableCell key={id} className="text-xs">
-            {h.status === "error" ? <Badge variant="destructive">Não enviado</Badge> : h.status === "partial" ? <Badge variant="secondary">Parcial</Badge> : <Badge variant="outline">Enviado</Badge>}
+            {h.status === "error" ? <Badge variant="destructive">Não enviado</Badge> : h.status === "partial" ? <Badge variant="secondary">Parcial</Badge> : h.status === "reenviado" || h.status === "resolvido" ? <Badge variant="secondary">{statusDe(h)}</Badge> : <Badge variant="outline">Enviado</Badge>}
           </TableCell>
         );
       case "motivo": return <TableCell key={id} className="text-xs max-w-[320px] text-muted-foreground break-words">{h.error_message || "—"}</TableCell>;
