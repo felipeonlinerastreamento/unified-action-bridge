@@ -234,7 +234,7 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <HistoricoNotificacoes historico={historico} />
+      <HistoricoNotificacoes historico={historico} templates={templates} />
     </div>
   );
 }

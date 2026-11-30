@@ -7,6 +7,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { extrairPlaca } from "@/lib/reconnect";
+import { useServerFn } from "@tanstack/react-start";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { RotateCw } from "lucide-react";
+import { enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
@@ -16,9 +21,56 @@ export type LogNotificacao = {
   id: string; sent_at: string; client_name: string; plates: string[] | null; channels: string[] | null;
   template_name: string; sent_by: string; status: string; error_message: string | null;
   recipients?: { nome?: string; canal: string; destino: string; ok: boolean; erro?: string }[] | null;
+  client_id?: string;
 };
+type ModeloReenvio = { id: string; name: string; is_closing_template?: boolean | null };
 
-function DetalheNotificacao({ h, onClose }: { h: LogNotificacao | null; onClose: () => void }) {
+function Reenvio({ h, templates }: { h: LogNotificacao; templates: ModeloReenvio[] }) {
+  const enviar = useServerFn(enviarNotificacaoReconnect);
+  const qc = useQueryClient();
+  const usaveis = templates.filter((t) => !t.is_closing_template);
+  const [tplId, setTplId] = useState(() => usaveis.find((t) => t.name === h.template_name)?.id ?? usaveis[0]?.id ?? "");
+  const iniciais = (h.channels || []).filter((c): c is "whatsapp" | "email" => c === "whatsapp" || c === "email");
+  const [canais, setCanais] = useState<("whatsapp" | "email")[]>(iniciais.length ? iniciais : ["whatsapp", "email"]);
+  const [enviando, setEnviando] = useState(false);
+  const plates = (h.plates || []).map(String).filter(Boolean);
+  const pode = !!h.client_id && plates.length > 0 && !!tplId && canais.length > 0 && !enviando;
+  const reenviar = async () => {
+    if (!pode) return;
+    setEnviando(true);
+    try {
+      const r: any = await enviar({ data: { clientId: h.client_id!, plates, templateId: tplId, channels: canais } });
+      const ok = Array.isArray(r?.channels) && r.channels.length > 0;
+      ok ? toast.success("Reenvio realizado.") : toast.error("Reenvio não enviado. Confira os contatos da empresa.");
+    } catch (e: any) {
+      toast.error(e?.message || "Falha no reenvio.");
+    } finally {
+      setEnviando(false);
+      qc.invalidateQueries({ queryKey: ["rc-notifications"] });
+    }
+  };
+  const alterna = (c: "whatsapp" | "email") => setCanais((v) => (v.includes(c) ? v.filter((x) => x !== c) : [...v, c]));
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <h4 className="text-sm font-medium">Reenviar</h4>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={tplId} onValueChange={setTplId}>
+          <SelectTrigger className="h-8 w-56 text-xs"><SelectValue placeholder="Modelo" /></SelectTrigger>
+          <SelectContent>{usaveis.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
+        </Select>
+        {(["whatsapp", "email"] as const).map((c) => (
+          <label key={c} className="flex items-center gap-1 text-xs">
+            <input type="checkbox" checked={canais.includes(c)} onChange={() => alterna(c)} />{c === "email" ? "E-mail" : "WhatsApp"}
+          </label>
+        ))}
+        <Button size="sm" onClick={reenviar} disabled={!pode}><RotateCw className="mr-1 h-3.5 w-3.5" />{enviando ? "Reenviando…" : "Reenviar"}</Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Envia de novo as mesmas placas para os contatos atuais da empresa. O resultado entra como um novo registro no histórico.</p>
+    </div>
+  );
+}
+
+function DetalheNotificacao({ h, onClose, templates }: { h: LogNotificacao | null; onClose: () => void; templates: ModeloReenvio[] }) {
   const placas = h ? [...new Set((h.plates || []).map((p) => extrairPlaca(p) || String(p)))] : [];
   const contatos = h?.recipients || [];
   return (
@@ -68,6 +120,7 @@ function DetalheNotificacao({ h, onClose }: { h: LogNotificacao | null; onClose:
                 </Table>
               )}
             </div>
+            {naoEnviado(h) && <Reenvio key={h.id} h={h} templates={templates} />}
           </>
         )}
       </DialogContent>
@@ -95,7 +148,7 @@ const COLUNAS: TableColumn<LogNotificacao>[] = [
 const TAMANHOS = ["50", "100", "todos"] as const;
 
 /** Histórico do Reconnect: páginas de 50/100/todos, filtro por coluna e atalho "Não enviados". */
-export function HistoricoNotificacoes({ historico }: { historico: LogNotificacao[] }) {
+export function HistoricoNotificacoes({ historico, templates = [] }: { historico: LogNotificacao[]; templates?: ModeloReenvio[] }) {
   const [soFalhas, setSoFalhas] = useState(false);
   const [tamanho, setTamanho] = useState<(typeof TAMANHOS)[number]>("50");
   const [pagina, setPagina] = useState(0);
@@ -132,7 +185,7 @@ export function HistoricoNotificacoes({ historico }: { historico: LogNotificacao
 
   return (
     <Card>
-      <DetalheNotificacao h={aberto} onClose={() => setAberto(null)} />
+      <DetalheNotificacao h={aberto} onClose={() => setAberto(null)} templates={templates} />
       <CardHeader className="pb-2"><CardTitle className="text-sm">Histórico de notificações</CardTitle></CardHeader>
       <div className="px-4 pb-2">
         <TableToolbar state={tabela} fileName="reconnect-historico-notificacoes" count={linhas.length}>
