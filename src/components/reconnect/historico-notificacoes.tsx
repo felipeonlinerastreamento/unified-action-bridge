@@ -164,6 +164,20 @@ const STATUS: Record<string, string> = { success: "Enviado", partial: "Parcial",
 const statusDe = (h: LogNotificacao) => STATUS[h.status] ?? h.status;
 const naoEnviado = (h: LogNotificacao) => h.status === "error" || h.status === "partial";
 
+const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Busca geral: placa, empresa, contato (nome/telefone/e-mail), data, modelo, operador, canal, status e motivo. */
+function combinaBusca(h: LogNotificacao, texto: string): boolean {
+  const partes = [
+    h.client_name, fmt(h.sent_at), h.template_name, h.sent_by, statusDe(h), h.error_message || "",
+    ...(h.plates || []).map(String), ...(h.channels || []),
+    ...(h.recipients || []).flatMap((c) => [c.nome || "", c.destino, c.canal === "email" ? "e-mail" : "whatsapp"]),
+  ];
+  const alvo = semAcento(partes.join(" | "));
+  if (alvo.includes(texto)) return true;
+  const compacto = texto.replace(/[^a-z0-9]/g, "");
+  return compacto.length > 0 && alvo.replace(/[^a-z0-9]/g, "").includes(compacto);
+}
+
 const COLUNAS: TableColumn<LogNotificacao>[] = [
   { id: "quando", label: "Quando", value: (h) => fmt(h.sent_at) },
   { id: "cliente", label: "Cliente", value: (h) => h.client_name },
@@ -187,11 +201,12 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
   const [busca, setBusca] = useState("");
   const [placaAberta, setPlacaAberta] = useState<string | null>(null);
   const termo = busca.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const textoBusca = semAcento(busca.trim());
   const base = useMemo(() => {
     let r = soFalhas ? historico.filter(naoEnviado) : historico;
-    if (termo) r = r.filter((h) => placasDe(h).some((p) => p.includes(termo)));
+    if (textoBusca) r = r.filter((h) => combinaBusca(h, textoBusca));
     return r;
-  }, [historico, soFalhas, termo]);
+  }, [historico, soFalhas, textoBusca]);
   const placasEncontradas = useMemo(
     () => (termo ? [...new Set(historico.flatMap(placasDe).filter((p) => p.includes(termo)))].sort().slice(0, 20) : []),
     [historico, termo],
@@ -239,7 +254,7 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
-            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar placa" aria-label="Buscar placa" className="h-8 w-48 pl-7 text-xs uppercase" />
+            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar placa, empresa, contato, data…" aria-label="Buscar no histórico" className="h-8 w-72 pl-7 text-xs" />
           </div>
           {placasEncontradas.map((p) => (
             <Button key={p} size="sm" variant="outline" className="h-7 font-mono text-xs" title="Ver comunicados desta placa" onClick={() => setPlacaAberta(p)}>{p}</Button>
