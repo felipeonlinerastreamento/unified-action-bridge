@@ -1,0 +1,1 @@
+ALTER TABLE public.rc_notification_logs ADD COLUMN IF NOT EXISTS recipients jsonb NOT NULL DEFAULT '[]'::jsonb;

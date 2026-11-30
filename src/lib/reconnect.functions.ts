@@ -42,10 +42,23 @@ export const enviarNotificacaoReconnect = createServerFn({ method: "POST" })
     if (!tpl) throw new Error("Modelo de mensagem não encontrado.");
     // Destinatários: só os contatos da empresa ligada marcados "Veículo sem comunicação" (Empresas › Contatos).
     let daEmpresa = { phones: [] as string[], emails: [] as string[] };
+    let contatosEmpresa: any[] = [];
     if (client.company_id) {
       const { data: comp } = await supabaseAdmin.from("companies").select("contacts").eq("id", client.company_id).maybeSingle();
-      daEmpresa = destinatariosPorNotificacao((comp as any)?.contacts, "sem_comunicacao");
+      contatosEmpresa = Array.isArray((comp as any)?.contacts) ? (comp as any).contacts : [];
+      daEmpresa = destinatariosPorNotificacao(contatosEmpresa, "sem_comunicacao");
     }
+    const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+    const nomeDoTelefone = (ph: string) => {
+      const d = soDig(ph);
+      const c = contatosEmpresa.find((x) => { const cd = soDig(x?.phone); return cd && (d.endsWith(cd.slice(-8)) || cd.endsWith(d.slice(-8))); });
+      return c?.name ? String(c.name) : "";
+    };
+    const nomeDoEmail = (em: string) => {
+      const c = contatosEmpresa.find((x) => String(x?.email ?? "").trim().toLowerCase() === em.toLowerCase());
+      return c?.name ? String(c.name) : "";
+    };
+    const recipients: { nome: string; canal: "whatsapp" | "email"; destino: string; ok: boolean; erro?: string }[] = [];
     const semEmpresa = !client.company_id;
     const phones: string[] = daEmpresa.phones;
     const emails: string[] = daEmpresa.emails;
@@ -75,8 +88,10 @@ export const enviarNotificacaoReconnect = createServerFn({ method: "POST" })
             await zapiSendText(channel, phone, message);
             if (closing?.body) await zapiSendText(channel, phone, String(closing.body).replace(/\{cliente\}/gi, client.name));
             enviados++;
+            recipients.push({ nome: nomeDoTelefone(phone), canal: "whatsapp", destino: phone, ok: true });
           } catch (e: any) {
             erros.push(`${phone}: ${e?.message ?? e}`);
+            recipients.push({ nome: nomeDoTelefone(phone), canal: "whatsapp", destino: phone, ok: false, erro: String(e?.message ?? e) });
           }
         }
         result.whatsapp = { ok: enviados > 0, enviados, erro: erros.join("; ") || undefined };
@@ -108,9 +123,11 @@ export const enviarNotificacaoReconnect = createServerFn({ method: "POST" })
           images: sig.images,
         });
         result.email = { ok: true, enviados: emails.length };
+        for (const em of emails) recipients.push({ nome: nomeDoEmail(em), canal: "email", destino: em, ok: true });
         sentChannels.push("email");
       } catch (e: any) {
         result.email = { ok: false, enviados: 0, erro: e?.message ?? "Falha no e-mail" };
+        for (const em of emails) recipients.push({ nome: nomeDoEmail(em), canal: "email", destino: em, ok: false, erro: result.email.erro });
       }
     }
 
@@ -119,7 +136,8 @@ export const enviarNotificacaoReconnect = createServerFn({ method: "POST" })
     await supabase.from("rc_notification_logs").insert({
       client_id: client.id, client_name: client.name, sent_by: sentBy, plates: data.plates, channels: sentChannels,
       template_name: tpl.name, status: sentChannels.length ? (erro ? "partial" : "success") : "error", error_message: erro, batch_id: data.batchId ?? "",
-    });
+      recipients,
+    } as any);
     if (sentChannels.length) {
       const { data: veics } = await supabase.from("rc_vehicles").select("id, notifications").eq("client_id", client.id).in("plate", data.plates);
       for (const v of veics || []) await supabase.from("rc_vehicles").update({ notifications: Number(v.notifications || 0) + 1 }).eq("id", v.id);

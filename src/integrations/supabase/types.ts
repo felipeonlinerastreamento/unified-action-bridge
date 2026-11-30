@@ -9029,6 +9029,7 @@ export type Database = {
           error_message: string
           id: string
           plates: Json
+          recipients: Json
           sent_at: string
           sent_by: string
           status: string
@@ -9043,6 +9044,7 @@ export type Database = {
           error_message?: string
           id?: string
           plates?: Json
+          recipients?: Json
           sent_at?: string
           sent_by: string
           status?: string
@@ -9057,6 +9059,7 @@ export type Database = {
           error_message?: string
           id?: string
           plates?: Json
+          recipients?: Json
           sent_at?: string
           sent_by?: string
           status?: string
