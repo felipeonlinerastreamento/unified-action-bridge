@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -109,27 +109,45 @@ function getCommentIcon(type: string) {
 export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }: TicketDetailPanelProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const router = useRouter();
 
   const goToChat = useCallback(async () => {
     if (!ticket?.contact_phone) {
       toast.error("Ticket sem telefone vinculado.");
       return;
     }
-    const phone = String(ticket.contact_phone).replace(/\D/g, "");
-    const { data: chat } = await supabase
-      .from("zapi_chats")
-      .select("id, channel_id")
-      .ilike("phone", `%${phone.slice(-10)}%`)
-      .order("last_message_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!chat) {
-      toast.error("Conversa não encontrada na Central.");
+    // Reserve the tab during the click, before the asynchronous chat lookup.
+    const conversationTab = window.open("about:blank", "_blank");
+    if (!conversationTab) {
+      toast.error("Permita abrir novas abas no navegador para acessar a conversa.");
       return;
     }
-    onClose();
-    navigate({ to: "/central", search: { chat: (chat as any).id, channel: (chat as any).channel_id } });
-  }, [ticket?.contact_phone, navigate, onClose]);
+    conversationTab.opener = null;
+    try {
+      const phone = String(ticket.contact_phone).replace(/\D/g, "");
+      const { data: chat, error } = await supabase
+        .from("zapi_chats")
+        .select("id, channel_id")
+        .ilike("phone", `%${phone.slice(-10)}%`)
+        .order("last_message_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      if (!chat) {
+        conversationTab.close();
+        toast.error("Conversa não encontrada na Central.");
+        return;
+      }
+      const { href } = router.buildLocation({
+        to: "/central",
+        search: { chat: chat.id, channel: chat.channel_id },
+      });
+      if (!conversationTab.closed) conversationTab.location.replace(href);
+    } catch {
+      conversationTab.close();
+      toast.error("Não foi possível abrir a conversa. Tente novamente.");
+    }
+  }, [ticket?.contact_phone, router]);
 
   const startChatFromTicket = useCallback(async () => {
     if (!ticket?.contact_phone) {
