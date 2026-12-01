@@ -1,0 +1,25 @@
+# Confere se o Gestão Online compila para Node (Fly.io) e se os testes passam.
+# Roda só na branch da migração; não publica nada.
+name: Build fora do Lovable
+
+on:
+  push:
+    branches: [copia-storage-migracao]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - name: Testes
+        run: bun test src/lib
+      - name: Build padrão (Cloudflare, como no Lovable)
+        env:
+          NITRO_PRESET: ""
+          VITE_SUPABASE_URL: https://vxnjegqyrjpowgakzrsv.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: build-check
+          VITE_SUPABASE_PROJECT_ID: vxnjegqyrjpowgakzrsv
+        run: bun run build
