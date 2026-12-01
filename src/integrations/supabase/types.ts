@@ -2289,8 +2289,9 @@ export type Database = {
           status: string
           title: string
           updated_at: string
+          crm_eh_online360: boolean | null
         }
-        ComputedFields: never
+        ComputedFields: "crm_eh_online360"
         Insert: {
           category_id?: string | null
           closed_at?: string | null
@@ -2930,6 +2931,126 @@ export type Database = {
             columns: ["carteira_id"]
             isOneToOne: false
             referencedRelation: "crm_posvenda_carteira"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_projeto_etapas: {
+        Row: {
+          color: string | null
+          created_at: string
+          id: string
+          is_active: boolean
+          name: string
+          position: number
+          sla_days: number
+        }
+        ComputedFields: never
+        Insert: {
+          color?: string | null
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name: string
+          position: number
+          sla_days?: number
+        }
+        Update: {
+          color?: string | null
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          name?: string
+          position?: number
+          sla_days?: number
+        }
+        Relationships: []
+      }
+      crm_projetos: {
+        Row: {
+          company_id: string | null
+          company_name: string | null
+          concluido_em: string | null
+          contact_name: string | null
+          contact_phone: string | null
+          created_at: string
+          created_by: string | null
+          etapa_entered_at: string
+          etapa_id: string | null
+          expected_value: number | null
+          id: string
+          notes: string | null
+          opportunity_id: string | null
+          origem: string
+          owner_id: string | null
+          produto: string | null
+          status: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id?: string | null
+          company_name?: string | null
+          concluido_em?: string | null
+          contact_name?: string | null
+          contact_phone?: string | null
+          created_at?: string
+          created_by?: string | null
+          etapa_entered_at?: string
+          etapa_id?: string | null
+          expected_value?: number | null
+          id?: string
+          notes?: string | null
+          opportunity_id?: string | null
+          origem?: string
+          owner_id?: string | null
+          produto?: string | null
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string | null
+          company_name?: string | null
+          concluido_em?: string | null
+          contact_name?: string | null
+          contact_phone?: string | null
+          created_at?: string
+          created_by?: string | null
+          etapa_entered_at?: string
+          etapa_id?: string | null
+          expected_value?: number | null
+          id?: string
+          notes?: string | null
+          opportunity_id?: string | null
+          origem?: string
+          owner_id?: string | null
+          produto?: string | null
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_projetos_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_projetos_etapa_id_fkey"
+            columns: ["etapa_id"]
+            isOneToOne: false
+            referencedRelation: "crm_projeto_etapas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_projetos_opportunity_id_fkey"
+            columns: ["opportunity_id"]
+            isOneToOne: true
+            referencedRelation: "crm_opportunities"
             referencedColumns: ["id"]
           },
         ]
@@ -12690,6 +12811,15 @@ export type Database = {
         Returns: boolean
       }
       contratos_allowed: { Args: Record<PropertyKey, never>; Returns: boolean }
+      crm_eh_online360: {
+        Args: {
+          o: Omit<
+            Database["public"]["Tables"]["crm_opportunities"]["Row"],
+            Database["public"]["Tables"]["crm_opportunities"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
+      }
       crm_tab_allowed: { Args: { _tab: string }; Returns: boolean }
       delete_technical_term_type: { Args: { _id: string }; Returns: string }
       em_modo_teste: { Args: { _user?: string }; Returns: boolean }
