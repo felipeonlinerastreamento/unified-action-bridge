@@ -96,6 +96,7 @@ import { Route as GestaoEventosEventosIndexRouteImport } from './routes/gestao-e
 import { Route as GestaoEventosEventosIdRouteImport } from './routes/gestao-eventos.eventos.$id'
 import { Route as ApiPublicHooksAutentiqueRouteImport } from './routes/api.public.hooks.autentique'
 import { Route as ApiPublicHooksContratosDiarioRouteImport } from './routes/api.public.hooks.contratos-diario'
+import { Route as ApiPublicHooksCopiarStorageNovoRouteImport } from './routes/api.public.hooks.copiar-storage-novo'
 import { Route as ApiPublicHooksFinanceiroBomcontroleRouteImport } from './routes/api.public.hooks.financeiro-bomcontrole'
 import { Route as ApiPublicHooksFinanceiroCobrancaRouteImport } from './routes/api.public.hooks.financeiro-cobranca'
 import { Route as ApiPublicHooksFinanceiroEmailRouteImport } from './routes/api.public.hooks.financeiro-email'
@@ -567,6 +568,12 @@ const ApiPublicHooksContratosDiarioRoute =
     path: '/api/public/hooks/contratos-diario',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksCopiarStorageNovoRoute =
+  ApiPublicHooksCopiarStorageNovoRouteImport.update({
+    id: '/api/public/hooks/copiar-storage-novo',
+    path: '/api/public/hooks/copiar-storage-novo',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksFinanceiroBomcontroleRoute =
   ApiPublicHooksFinanceiroBomcontroleRouteImport.update({
     id: '/api/public/hooks/financeiro-bomcontrole',
@@ -713,6 +720,7 @@ export interface FileRoutesByFullPath {
   '/gestao-eventos/eventos/': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
+  '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
@@ -808,6 +816,7 @@ export interface FileRoutesByTo {
   '/gestao-eventos/eventos': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
+  '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
@@ -908,6 +917,7 @@ export interface FileRoutesById {
   '/gestao-eventos/eventos/': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
+  '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
@@ -1009,6 +1019,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/'
     | '/api/public/hooks/autentique'
     | '/api/public/hooks/contratos-diario'
+    | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
@@ -1104,6 +1115,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos'
     | '/api/public/hooks/autentique'
     | '/api/public/hooks/contratos-diario'
+    | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
@@ -1203,6 +1215,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/'
     | '/api/public/hooks/autentique'
     | '/api/public/hooks/contratos-diario'
+    | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
@@ -1254,6 +1267,7 @@ export interface RootRouteChildren {
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
   ApiPublicHooksContratosDiarioRoute: typeof ApiPublicHooksContratosDiarioRoute
+  ApiPublicHooksCopiarStorageNovoRoute: typeof ApiPublicHooksCopiarStorageNovoRoute
   ApiPublicHooksFinanceiroBomcontroleRoute: typeof ApiPublicHooksFinanceiroBomcontroleRoute
   ApiPublicHooksFinanceiroCobrancaRoute: typeof ApiPublicHooksFinanceiroCobrancaRoute
   ApiPublicHooksFinanceiroEmailRoute: typeof ApiPublicHooksFinanceiroEmailRoute
@@ -1877,6 +1891,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksContratosDiarioRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/copiar-storage-novo': {
+      id: '/api/public/hooks/copiar-storage-novo'
+      path: '/api/public/hooks/copiar-storage-novo'
+      fullPath: '/api/public/hooks/copiar-storage-novo'
+      preLoaderRoute: typeof ApiPublicHooksCopiarStorageNovoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/financeiro-bomcontrole': {
       id: '/api/public/hooks/financeiro-bomcontrole'
       path: '/api/public/hooks/financeiro-bomcontrole'
@@ -2129,6 +2150,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,
   ApiPublicHooksContratosDiarioRoute: ApiPublicHooksContratosDiarioRoute,
+  ApiPublicHooksCopiarStorageNovoRoute: ApiPublicHooksCopiarStorageNovoRoute,
   ApiPublicHooksFinanceiroBomcontroleRoute:
     ApiPublicHooksFinanceiroBomcontroleRoute,
   ApiPublicHooksFinanceiroCobrancaRoute: ApiPublicHooksFinanceiroCobrancaRoute,
