@@ -638,6 +638,13 @@
       "when": 1796052165932,
       "tag": "0090_atendentes_editam_empresas",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796128090163,
+      "tag": "0091_crm_projetos",
+      "breakpoints": true
     }
   ]
 }
