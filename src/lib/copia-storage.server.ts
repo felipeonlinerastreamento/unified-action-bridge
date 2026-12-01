@@ -4,7 +4,7 @@
  * sem duplicar (o envio sobrescreve). Remover depois da virada.
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { avancar, caminhoNaUrl, cursorInicial, ehPasta, juntarCaminho, type CursorCopia } from "@/lib/copia-storage";
+import { avancar, bucketIgnorado, caminhoNaUrl, cursorInicial, ehPasta, juntarCaminho, type CursorCopia } from "@/lib/copia-storage";
 
 const NOVO_URL_PADRAO = "https://vxnjegqyrjpowgakzrsv.supabase.co";
 const PAGINA = 1000;
@@ -67,6 +67,11 @@ export async function rodadaCopiaStorage(
 
   while (cursor && r.copiados < limite && Date.now() - inicio < tempoMs) {
     const bucket = cursor.buckets[0];
+    if (bucketIgnorado(bucket)) {
+      const resto = cursor.buckets.slice(1);
+      cursor = resto.length ? { buckets: resto, pastas: [""], offset: 0 } : null;
+      continue;
+    }
     const pasta = cursor.pastas[0];
     r.bucket = bucket;
     r.pasta = pasta;
