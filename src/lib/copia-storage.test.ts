@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avancar, caminhoNaUrl, cursorInicial, ehPasta, juntarCaminho } from "./copia-storage";
+import { avancar, bucketIgnorado, caminhoNaUrl, cursorInicial, ehPasta, juntarCaminho } from "./copia-storage";
 
 test("cursorInicial começa na raiz do primeiro bucket", () => {
   assert.deepEqual(cursorInicial(["a", "b"]), { buckets: ["a", "b"], pastas: [""], offset: 0 });
@@ -30,4 +30,10 @@ test("avancar passa para a próxima pasta, depois para o próximo bucket, e term
 
 test("caminhoNaUrl codifica cada parte e mantém as barras", () => {
   assert.equal(caminhoNaUrl("anexos/ação 1/nota fiscal.pdf"), "anexos/a%C3%A7%C3%A3o%201/nota%20fiscal.pdf");
+});
+
+test("exports de banco do Lovable ficam fora da cópia", () => {
+  assert.equal(bucketIgnorado("database_export_01_12_26"), true);
+  assert.equal(bucketIgnorado("fin-comprovantes"), false);
+  assert.deepEqual(cursorInicial(["chat-media", "database_export_26_10_26", "user-signatures"])?.buckets, ["chat-media", "user-signatures"]);
 });

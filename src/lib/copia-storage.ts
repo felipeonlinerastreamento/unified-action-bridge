@@ -16,7 +16,7 @@ export type CursorCopia = {
 export type ItemListado = { name: string; id: string | null };
 
 export function cursorInicial(buckets: string[]): CursorCopia | null {
-  const b = buckets.filter(Boolean);
+  const b = buckets.filter((x) => x && !bucketIgnorado(x));
   return b.length ? { buckets: b, pastas: [""], offset: 0 } : null;
 }
 
@@ -54,4 +54,9 @@ export function avancar(
 /** Codifica o caminho para a URL da API de Storage, mantendo as barras. */
 export function caminhoNaUrl(caminho: string): string {
   return caminho.split("/").map(encodeURIComponent).join("/");
+}
+
+/** Buckets que não devem ser copiados: os exports de banco que o Lovable gera (contêm o banco inteiro). */
+export function bucketIgnorado(bucket: string): boolean {
+  return /^database_export/i.test(bucket);
 }
