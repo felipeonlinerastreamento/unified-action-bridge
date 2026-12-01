@@ -1168,8 +1168,10 @@ export const setupZapiWebhooks = createServerFn({ method: "POST" })
     const secret = (row as any)?.webhook_secret;
     if (!secret) throw new Error("Canal sem webhook_secret configurado");
 
+    // Fora do Lovable o endereço vem de WEBHOOK_BASE_URL (ex.: https://gestao.onlinerastreamento.com.br).
     const projectId = "40ab25b5-cec0-4fe2-8de9-27bfd1074392";
-    const url = `https://project--${projectId}.lovable.app/api/public/zapi-webhook/${data.channelId}?secret=${secret}`;
+    const base = (process.env.WEBHOOK_BASE_URL || "").trim().replace(/\/+$/, "") || `https://project--${projectId}.lovable.app`;
+    const url = `${base}/api/public/zapi-webhook/${data.channelId}?secret=${secret}`;
 
     const results: Record<string, { ok: boolean; error?: string }> = {};
 

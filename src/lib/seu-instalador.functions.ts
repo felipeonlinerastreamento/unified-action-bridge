@@ -2,7 +2,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const API_BASE = "https://seuinstalador-com-br.lovable.app/api/public/integrations/v1";
+/** Base da API do Seu Instalador (SEU_INSTALADOR_API_BASE quando ele sair do Lovable). */
+// Lido só no servidor (dentro das funções), nunca no carregamento do módulo no navegador.
+function apiBase(): string {
+  return (
+    (process.env.SEU_INSTALADOR_API_BASE || "").trim().replace(/\/+$/, "") ||
+    "https://seuinstalador-com-br.lovable.app/api/public/integrations/v1"
+  );
+}
 
 type CallOptions = {
   path: string;
@@ -14,7 +21,7 @@ type CallOptions = {
 };
 
 function buildUrl(path: string, query?: CallOptions["query"]) {
-  const url = new URL(`${API_BASE}${path}`);
+  const url = new URL(`${apiBase()}${path}`);
   for (const [k, v] of Object.entries(query || {})) {
     if (v === undefined || v === null || v === "") continue;
     url.searchParams.set(k, String(v));

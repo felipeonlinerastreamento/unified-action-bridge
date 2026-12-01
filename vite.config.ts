@@ -17,11 +17,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverEnv = loadEnv(process.env.NODE_ENV ?? "development", process.cwd(), "");
 Object.assign(process.env, serverEnv);
 
+// Build fora do Lovable (Fly.io): NITRO_PRESET=node-server. Dentro do Lovable nada disso é usado.
+const buildNode = process.env.NITRO_PRESET === "node-server";
+const stubCloudflare = path.resolve(__dirname, "src/lib/stubs/cloudflare-workers.ts");
+
 export default defineConfig({
+  ...(buildNode ? { nitro: { preset: "node-server", alias: { "cloudflare:workers": stubCloudflare } } } : {}),
   vite: {
     plugins: [mcpPlugin()],
     resolve: {
       alias: {
+        ...(buildNode ? { "cloudflare:workers": stubCloudflare } : {}),
         "entities/lib/decode.js": path.resolve(__dirname, "node_modules/entities/lib/decode.js"),
         "entities/lib/encode.js": path.resolve(__dirname, "node_modules/entities/lib/encode.js"),
         entities: path.resolve(__dirname, "node_modules/entities"),
