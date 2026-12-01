@@ -24,7 +24,8 @@ const stubCloudflare = path.resolve(__dirname, "src/lib/stubs/cloudflare-workers
 export default defineConfig({
   ...(buildNode ? { nitro: { preset: "node-server", alias: { "cloudflare:workers": stubCloudflare } } } : {}),
   vite: {
-    plugins: [mcpPlugin()],
+    // No Fly o Host já chega correto e o proxy não limpa X-Forwarded-Host: só confiar nele dentro do Lovable.
+    plugins: [mcpPlugin(buildNode ? { trustForwardedHost: false } : {})],
     resolve: {
       alias: {
         ...(buildNode ? { "cloudflare:workers": stubCloudflare } : {}),

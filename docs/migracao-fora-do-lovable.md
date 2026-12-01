@@ -34,5 +34,19 @@ Build (`--build-arg`, vão para o navegador, não são segredos): `VITE_SUPABASE
 - Outlook (`src/lib/outlook.server.ts`) e Google Drive/Sheets (`google-drive.server.ts`,
   `chat-controle.functions.ts`) passam pelo connector-gateway do Lovable → app Microsoft Entra e conta de serviço Google.
 - Lib MCP `@lovable.dev/mcp-js`: funciona no Node (o import de `cloudflare:workers` aponta para
-  `src/lib/stubs/cloudflare-workers.ts` só no build Node). Rever `trustForwardedHost` atrás do proxy do Fly.
+  `src/lib/stubs/cloudflare-workers.ts` só no build Node). No build Node o plugin é configurado com
+  `trustForwardedHost: false` (no Fly o Host já é o certo e o proxy não limpa X-Forwarded-Host); as rotas
+  `src/routes/mcp.ts` e `[.well-known]/oauth-protected-resource.ts` são regeneradas pelo plugin, não editar à mão.
+  No Supabase novo: Authentication › OAuth Server ligado, com a tela de autorização em `/.lovable/oauth/consent`.
 - Rotas `src/routes/lovable/email/auth/*` deixam de ser usadas quando o SMTP próprio estiver ativo.
+
+## Rotinas automáticas (pg_cron) — `supabase/virada/rotinas-cron.sql`
+- 18 rotinas recriadas a partir do agendador do Lovable (backup de 01/12/2026), todas apontando para `:base`
+  (na virada, `https://gestao.onlinerastreamento.com.br`, que passa a apontar para o Fly).
+- Sem segredo no texto das rotinas: o CRON_SECRET vai para o Vault (`cron_secret`) e precisa ser o mesmo valor do
+  secret `CRON_SECRET` do servidor; os tokens das demais (`fin_`, `contratos_`, `rh_`, `ge_cron_token`) já vieram no restore.
+- Corrigido em relação ao Lovable: `sync-gsystem-equipamentos` não enviava o segredo (era recusada com 401 toda hora);
+  `/hooks/refresh-tracking` aceitava qualquer `Bearer` e agora exige o CRON_SECRET. Por isso esta branch só deve ir
+  para a `main` na virada (o cron atual do Lovable manda outro Bearer para o refresh-tracking).
+- Testado num Postgres local com cron/vault/net simulados: cria as 18, pode rodar de novo sem duplicar, os 15 comandos HTTP executam.
+- Rodar: `psql -v base=https://gestao.onlinerastreamento.com.br -v cron_secret=<CRON_SECRET> -f supabase/virada/rotinas-cron.sql`.
