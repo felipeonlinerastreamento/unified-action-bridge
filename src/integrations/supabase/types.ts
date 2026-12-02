@@ -2045,26 +2045,35 @@ export type Database = {
       }
       crm_categories: {
         Row: {
+          ativo: boolean
           created_at: string
           description: string | null
           id: string
           name: string
           updated_at: string
+          valor_ideal: number | null
+          valor_minimo: number | null
         }
         ComputedFields: never
         Insert: {
+          ativo?: boolean
           created_at?: string
           description?: string | null
           id?: string
           name: string
           updated_at?: string
+          valor_ideal?: number | null
+          valor_minimo?: number | null
         }
         Update: {
+          ativo?: boolean
           created_at?: string
           description?: string | null
           id?: string
           name?: string
           updated_at?: string
+          valor_ideal?: number | null
+          valor_minimo?: number | null
         }
         Relationships: []
       }
@@ -2935,6 +2944,81 @@ export type Database = {
           },
         ]
       }
+      crm_projeto_anexos: {
+        Row: {
+          created_at: string
+          id: string
+          nome: string
+          path: string
+          projeto_id: string
+          tamanho: number | null
+          tipo: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          nome: string
+          path: string
+          projeto_id: string
+          tamanho?: number | null
+          tipo?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          nome?: string
+          path?: string
+          projeto_id?: string
+          tamanho?: number | null
+          tipo?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_projeto_anexos_projeto_id_fkey"
+            columns: ["projeto_id"]
+            isOneToOne: false
+            referencedRelation: "crm_projetos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      crm_projeto_comentarios: {
+        Row: {
+          created_at: string
+          id: string
+          projeto_id: string
+          texto: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          projeto_id: string
+          texto: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          projeto_id?: string
+          texto?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_projeto_comentarios_projeto_id_fkey"
+            columns: ["projeto_id"]
+            isOneToOne: false
+            referencedRelation: "crm_projetos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       crm_projeto_etapas: {
         Row: {
           color: string | null
@@ -2968,6 +3052,7 @@ export type Database = {
       }
       crm_projetos: {
         Row: {
+          category_id: string | null
           company_id: string | null
           company_name: string | null
           concluido_em: string | null
@@ -2983,6 +3068,7 @@ export type Database = {
           opportunity_id: string | null
           origem: string
           owner_id: string | null
+          previsao_entrega: string | null
           produto: string | null
           status: string
           title: string
@@ -2990,6 +3076,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          category_id?: string | null
           company_id?: string | null
           company_name?: string | null
           concluido_em?: string | null
@@ -3005,12 +3092,14 @@ export type Database = {
           opportunity_id?: string | null
           origem?: string
           owner_id?: string | null
+          previsao_entrega?: string | null
           produto?: string | null
           status?: string
           title: string
           updated_at?: string
         }
         Update: {
+          category_id?: string | null
           company_id?: string | null
           company_name?: string | null
           concluido_em?: string | null
@@ -3026,12 +3115,20 @@ export type Database = {
           opportunity_id?: string | null
           origem?: string
           owner_id?: string | null
+          previsao_entrega?: string | null
           produto?: string | null
           status?: string
           title?: string
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "crm_projetos_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "crm_categories"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "crm_projetos_company_id_fkey"
             columns: ["company_id"]
