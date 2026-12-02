@@ -638,6 +638,48 @@
       "when": 1796052165932,
       "tag": "0090_atendentes_editam_empresas",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796128090163,
+      "tag": "0091_crm_projetos",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796129507874,
+      "tag": "0092_apply_pending_0091",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796129768819,
+      "tag": "0093_crm_projetos_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796219564806,
+      "tag": "0094_crm_parametros_projetos_extras",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796222879241,
+      "tag": "0095_crm_parametros_projetos_extras",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796229192257,
+      "tag": "0096_crm_projetos_responsaveis_lembretes",
+      "breakpoints": true
     }
   ]
 }

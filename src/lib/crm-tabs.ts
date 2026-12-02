@@ -9,7 +9,8 @@ export const CRM_TABS = [
   { key: "fluxos", label: "Fluxos" },
   { key: "aniversarios", label: "Aniversários" },
   { key: "contatos", label: "Contatos" },
-  { key: "categorias", label: "Categorias" },
+  // Chave "categorias" mantida para não perder as liberações dos setores; a tela agora é "Parâmetros".
+  { key: "categorias", label: "Parâmetros" },
   { key: "servicos-tecnicos", label: "Serviços Técnicos" },
 ] as const;
 

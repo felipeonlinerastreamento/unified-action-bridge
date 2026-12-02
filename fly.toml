@@ -7,11 +7,13 @@ primary_region = "gru"
   [build.args]
     VITE_SUPABASE_URL = "https://vxnjegqyrjpowgakzrsv.supabase.co"
     VITE_SUPABASE_PROJECT_ID = "vxnjegqyrjpowgakzrsv"
-    # VITE_SUPABASE_PUBLISHABLE_KEY: passar no deploy com --build-arg (chave pública do projeto novo)
+    # Chave pública (publishable): vai para o navegador, pode ficar aqui. As secretas vão em `fly secrets`.
+    VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_DGKoaGiDx10oDUKLHan9eA_Cx74tHLY"
 
 [env]
   SUPABASE_URL = "https://vxnjegqyrjpowgakzrsv.supabase.co"
   SUPABASE_PROJECT_ID = "vxnjegqyrjpowgakzrsv"
+  SUPABASE_PUBLISHABLE_KEY = "sb_publishable_DGKoaGiDx10oDUKLHan9eA_Cx74tHLY"
 
 [http_service]
   internal_port = 3000

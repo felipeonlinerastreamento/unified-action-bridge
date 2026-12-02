@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CrmProjetosBoard } from "./crm-projetos-board";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -80,7 +81,21 @@ const RiscoBadge = ({ saude }: { saude: number }) => {
   return <Badge variant={r === "alto" ? "destructive" : "outline"} className={r === "medio" ? "border-amber-500 text-amber-600" : ""}>{saude} · {r === "alto" ? "risco alto" : r === "medio" ? "atenção" : "saudável"}</Badge>;
 };
 
+/** Pós-venda em duas seções: o acompanhamento da carteira (como era) e o Kanban de Projetos. */
 export function CrmPosVendaTab() {
+  return (
+    <Tabs defaultValue="posvenda">
+      <TabsList>
+        <TabsTrigger value="posvenda">Pós-venda</TabsTrigger>
+        <TabsTrigger value="projetos">Projetos</TabsTrigger>
+      </TabsList>
+      <TabsContent value="posvenda" className="mt-4"><CrmPosVendaCarteira /></TabsContent>
+      <TabsContent value="projetos" className="mt-4"><CrmProjetosBoard /></TabsContent>
+    </Tabs>
+  );
+}
+
+function CrmPosVendaCarteira() {
   const qc = useQueryClient();
   const { carteira, contatos, isLoading, error } = usePosVenda();
   const atualizar = useServerFn(atualizarCarteira);
