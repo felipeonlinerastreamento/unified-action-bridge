@@ -48,4 +48,7 @@ jobs:
         if: env.FLY_API_TOKEN != ''
       - name: Deploy no Fly (teste)
         if: env.FLY_API_TOKEN != ''
-        run: flyctl deploy -a gestao-online --config fly.toml --remote-only --ha=false --yes
+        run: |
+          # o token pode ter sido colado com quebras de linha (cópia do console do Windows)
+          export FLY_API_TOKEN="$(printf '%s' "$FLY_API_TOKEN" | tr -d '\r\n')"
+          flyctl deploy -a gestao-online --config fly.toml --remote-only --ha=false --yes
