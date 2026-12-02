@@ -165,7 +165,7 @@ export function CrmPipelineTab() {
   const { data: categories = [] } = useQuery({
     queryKey: ["crm-categories"],
     queryFn: async () => {
-      const { data } = await supabase.from("crm_categories").select("id, name").order("name");
+      const { data } = await supabase.from("crm_categories").select("*").order("name");
       return data || [];
     },
   });
@@ -996,7 +996,7 @@ export function CrmPipelineTab() {
             <div className="rounded-md border border-border bg-muted/30 p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <Label className="text-xs uppercase tracking-wide text-muted-foreground">Categoria</Label>
-                <span className="text-[10px] text-muted-foreground">Crie / edite / exclua abaixo</span>
+                <span className="text-[10px] text-muted-foreground">Cadastro e valores em CRM › Parâmetros</span>
               </div>
               <Select
                 value={form.category_id}
@@ -1014,45 +1014,15 @@ export function CrmPipelineTab() {
                 </SelectContent>
               </Select>
 
-              <div className="rounded-md border border-border bg-background p-2 space-y-2">
-                <div className="flex gap-2">
-                  <Input value={catDraft} onChange={(e) => setCatDraft(e.target.value)} placeholder="Nova categoria" className="h-8 text-xs" />
-                  <Button type="button" size="icon" className="h-8 w-8 shrink-0" onClick={() => createCatMut.mutate()} disabled={!catDraft.trim() || createCatMut.isPending}>
-                    {createCatMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
-                  </Button>
-                </div>
-                <div className="max-h-32 overflow-y-auto space-y-1">
-                  {categories.length === 0 ? (
-                    <p className="text-xs text-muted-foreground flex items-center gap-1 py-1"><Tag className="h-3 w-3" /> Nenhuma categoria</p>
-                  ) : categories.map((c: any) => (
-                    <div key={c.id} className="flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-accent/50">
-                      {editingCatId === c.id ? (
-                        <>
-                          <Input value={editingCatName} onChange={(e) => setEditingCatName(e.target.value)} className="h-7 text-xs" autoFocus />
-                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => updateCatMut.mutate()} disabled={!editingCatName.trim() || updateCatMut.isPending}>
-                            {updateCatMut.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
-                          </Button>
-                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditingCatId(null); setEditingCatName(""); }}>
-                            <X className="h-3 w-3" />
-                          </Button>
-                        </>
-                      ) : (
-                        <>
-                          <button type="button" className="flex-1 truncate text-left text-xs py-1" onClick={() => setForm((f: any) => ({ ...f, category_id: c.id }))}>
-                            {form.category_id === c.id ? "✓ " : ""}{c.name}
-                          </button>
-                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => { setEditingCatId(c.id); setEditingCatName(c.name); }}>
-                            <Pencil className="h-3 w-3" />
-                          </Button>
-                          <Button type="button" size="icon" variant="ghost" className="h-7 w-7" onClick={() => { if (confirm("Remover categoria?")) deleteCatMut.mutate(c.id); }} disabled={deleteCatMut.isPending}>
-                            <Trash2 className="h-3 w-3 text-destructive" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {(() => {
+                const c: any = categories.find((x: any) => x.id === form.category_id);
+                return c && (c.valor_minimo != null || c.valor_ideal != null) ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    {c.valor_minimo != null && <>Mínimo R$ {Number(c.valor_minimo).toLocaleString("pt-BR")} </>}
+                    {c.valor_ideal != null && <>· Ideal R$ {Number(c.valor_ideal).toLocaleString("pt-BR")}</>}
+                  </p>
+                ) : null;
+              })()}
             </div>
 
             <ReferralPicker value={form.referral_id} onChange={(id) => setForm((f: any) => ({ ...f, referral_id: id || "" }))} />

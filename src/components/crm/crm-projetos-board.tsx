@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, CheckCircle2, Clock, Loader2, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, CheckCircle2, Clock, Download, Loader2, MessageSquare, MoreHorizontal, Paperclip, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,25 +14,156 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { diasNaEtapa, foraDoPrazo } from "@/lib/crm-projetos";
+import { diasNaEtapa, filtrarProjetos, foraDoPrazo, proximaEtapa, type FiltrosProjeto } from "@/lib/crm-projetos";
 
 const db = supabase as any;
 
 type Etapa = { id: string; name: string; position: number; color: string | null; sla_days: number };
 type Projeto = {
   id: string; opportunity_id: string | null; etapa_id: string | null; etapa_entered_at: string; title: string;
-  produto: string | null; company_name: string | null; contact_name: string | null; contact_phone: string | null;
+  produto: string | null; category_id: string | null; previsao_entrega: string | null; company_id: string | null; company_name: string | null; contact_name: string | null; contact_phone: string | null;
   owner_id: string | null; expected_value: number | null; notes: string | null; status: string; origem: string;
   created_at: string;
 };
 
-const VAZIO = { title: "", produto: "Online 360", company_name: "", contact_name: "", contact_phone: "", owner_id: "", notes: "", etapa_id: "" };
+const VAZIO = { title: "", category_id: "", company_id: "", company_name: "", contact_name: "", contact_phone: "", owner_id: "", notes: "", etapa_id: "", previsao_entrega: "" };
+const FILTROS_VAZIOS: FiltrosProjeto = { busca: "", ownerId: "", categoryId: "", campoData: "created_at", de: "", ate: "", mostrarConcluidos: false };
+
+/** Cliente: busca nas empresas cadastradas ou aceita um nome novo digitado. */
+function ClienteCampo({ id, nome, onChange }: { id: string; nome: string; onChange: (v: { id: string; nome: string }) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const termo = nome.trim();
+  const { data: empresas = [], isFetching } = useQuery({
+    queryKey: ["crm-projetos-empresas", termo],
+    enabled: aberto && termo.length >= 2,
+    queryFn: async () => ((await supabase.from("companies").select("id, name, cnpj").ilike("name", `%${termo}%`).order("name").limit(15)).data ?? []) as { id: string; name: string; cnpj: string | null }[],
+  });
+  return (
+    <div className="relative">
+      <Input value={nome} placeholder="Digite para buscar a empresa ou escreva um nome novo"
+        onFocus={() => setAberto(true)} onBlur={() => setTimeout(() => setAberto(false), 150)}
+        onChange={(e) => onChange({ id: "", nome: e.target.value })} />
+      {id ? <p className="text-[11px] text-green-700 mt-0.5">Empresa cadastrada vinculada.</p>
+        : termo ? <p className="text-[11px] text-muted-foreground mt-0.5">Nome livre (não vinculado a uma empresa cadastrada).</p> : null}
+      {aberto && termo.length >= 2 && (
+        <div className="absolute z-50 mt-1 w-full max-h-56 overflow-y-auto rounded-md border bg-popover shadow">
+          {isFetching && <div className="px-2 py-1.5 text-xs text-muted-foreground">Buscando…</div>}
+          {!isFetching && empresas.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">Nenhuma empresa encontrada; o nome digitado será usado.</div>}
+          {empresas.map((e) => (
+            <button key={e.id} type="button" className="block w-full px-2 py-1.5 text-left text-sm hover:bg-accent"
+              onMouseDown={(ev) => ev.preventDefault()} onClick={() => { onChange({ id: e.id, nome: e.name }); setAberto(false); }}>
+              {e.name}{e.cnpj && <span className="text-xs text-muted-foreground"> · {e.cnpj}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Comentários e anexos de um projeto. */
+function ComentariosAnexos({ projetoId, nomeUsuario }: { projetoId: string; nomeUsuario: Map<string, string> }) {
+  const qc = useQueryClient();
+  const [texto, setTexto] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const comentarios = useQuery({
+    queryKey: ["crm-projeto-comentarios", projetoId],
+    queryFn: async () => {
+      const { data, error } = await db.from("crm_projeto_comentarios").select("*").eq("projeto_id", projetoId).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as { id: string; user_id: string | null; texto: string; created_at: string }[];
+    },
+    retry: false,
+  });
+  const anexos = useQuery({
+    queryKey: ["crm-projeto-anexos", projetoId],
+    queryFn: async () => {
+      const { data, error } = await db.from("crm_projeto_anexos").select("*").eq("projeto_id", projetoId).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as { id: string; nome: string; path: string; tamanho: number | null; user_id: string | null; created_at: string }[];
+    },
+    retry: false,
+  });
+  const comentar = async () => {
+    if (!texto.trim()) return;
+    const { error } = await db.from("crm_projeto_comentarios").insert({ projeto_id: projetoId, texto: texto.trim() });
+    if (error) { toast.error(error.message); return; }
+    setTexto("");
+    qc.invalidateQueries({ queryKey: ["crm-projeto-comentarios", projetoId] });
+  };
+  const enviarArquivos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setEnviando(true);
+    try {
+      for (const f of Array.from(files)) {
+        if (f.size > 25 * 1024 * 1024) { toast.error(`${f.name}: limite de 25 MB.`); continue; }
+        const limpo = f.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "_");
+        const path = `${projetoId}/${Date.now()}_${limpo}`;
+        const up = await supabase.storage.from("crm-projetos").upload(path, f, { contentType: f.type || undefined });
+        if (up.error) throw new Error(up.error.message);
+        const { error } = await db.from("crm_projeto_anexos").insert({ projeto_id: projetoId, nome: f.name, path, tamanho: f.size, tipo: f.type || null });
+        if (error) { await supabase.storage.from("crm-projetos").remove([path]); throw new Error(error.message); }
+      }
+      toast.success("Anexo(s) enviado(s)");
+    } catch (e: any) { toast.error(e?.message ?? "Falha ao enviar o anexo."); }
+    finally { setEnviando(false); qc.invalidateQueries({ queryKey: ["crm-projeto-anexos", projetoId] }); }
+  };
+  const abrir = async (path: string) => {
+    const { data, error } = await supabase.storage.from("crm-projetos").createSignedUrl(path, 600);
+    if (error || !data) { toast.error(error?.message ?? "Não foi possível abrir."); return; }
+    window.open(data.signedUrl, "_blank", "noopener");
+  };
+  const removerAnexo = async (a: { id: string; path: string }) => {
+    if (!confirm("Excluir este anexo?")) return;
+    await supabase.storage.from("crm-projetos").remove([a.path]);
+    const { error } = await db.from("crm_projeto_anexos").delete().eq("id", a.id);
+    if (error) toast.error(error.message);
+    qc.invalidateQueries({ queryKey: ["crm-projeto-anexos", projetoId] });
+  };
+  if (comentarios.error || anexos.error) {
+    return <p className="text-xs text-amber-600">Comentários e anexos precisam da migração 0094 no banco.</p>;
+  }
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="space-y-2">
+        <Label className="flex items-center gap-1"><MessageSquare className="h-4 w-4" />Comentários</Label>
+        <Textarea rows={2} value={texto} placeholder="Escreva um comentário" onChange={(e) => setTexto(e.target.value)} />
+        <Button size="sm" onClick={comentar} disabled={!texto.trim()}>Comentar</Button>
+        <div className="max-h-56 overflow-y-auto space-y-2">
+          {(comentarios.data ?? []).map((c) => (
+            <div key={c.id} className="rounded border p-2 text-xs">
+              <div className="text-muted-foreground">{nomeUsuario.get(c.user_id ?? "") ?? "Usuário"} · {new Date(c.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}</div>
+              <div className="whitespace-pre-wrap">{c.texto}</div>
+            </div>
+          ))}
+          {!comentarios.data?.length && <p className="text-xs text-muted-foreground">Nenhum comentário.</p>}
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Label className="flex items-center gap-1"><Paperclip className="h-4 w-4" />Anexos</Label>
+        <Input type="file" multiple disabled={enviando} onChange={(e) => { void enviarArquivos(e.target.files); e.target.value = ""; }} />
+        {enviando && <p className="text-xs text-muted-foreground flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Enviando…</p>}
+        <div className="max-h-56 overflow-y-auto space-y-1">
+          {(anexos.data ?? []).map((a) => (
+            <div key={a.id} className="flex items-center gap-2 rounded border px-2 py-1 text-xs">
+              <button type="button" className="flex-1 truncate text-left underline" onClick={() => abrir(a.path)} title={a.nome}>{a.nome}</button>
+              <span className="text-muted-foreground shrink-0">{a.tamanho ? `${Math.ceil(a.tamanho / 1024)} KB` : ""}</span>
+              <Button type="button" size="icon" variant="ghost" className="h-6 w-6" onClick={() => abrir(a.path)}><Download className="h-3 w-3" /></Button>
+              <Button type="button" size="icon" variant="ghost" className="h-6 w-6" onClick={() => removerAnexo(a)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+            </div>
+          ))}
+          {!anexos.data?.length && <p className="text-xs text-muted-foreground">Nenhum anexo.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** CRM › Pós-venda › Projetos: Kanban das oportunidades ganhas, no formato do funil de Oportunidades. */
 export function CrmProjetosBoard() {
   const qc = useQueryClient();
-  const [busca, setBusca] = useState("");
-  const [mostrarConcluidos, setMostrarConcluidos] = useState(false);
+  const [filtros, setFiltros] = useState<FiltrosProjeto>(FILTROS_VAZIOS);
+  const setF = (p: Partial<FiltrosProjeto>) => setFiltros((f) => ({ ...f, ...p }));
   const [edit, setEdit] = useState<Projeto | null>(null);
   const [novo, setNovo] = useState(false);
   const [form, setForm] = useState<typeof VAZIO>(VAZIO);
@@ -60,17 +191,20 @@ export function CrmProjetosBoard() {
     queryFn: async () => ((await supabase.from("profiles").select("user_id, name").eq("is_active", true).order("name")).data ?? []) as { user_id: string; name: string }[],
   });
   const nome = useMemo(() => new Map(usuarios.map((u) => [u.user_id, u.name])), [usuarios]);
+  const { data: produtos = [] } = useQuery({
+    queryKey: ["crm-categories"],
+    queryFn: async () => ((await supabase.from("crm_categories").select("*").order("name")).data ?? []) as any[],
+  });
+  const nomeProduto = useMemo(() => new Map(produtos.map((p: any) => [p.id, p.name as string])), [produtos]);
+  const produtoDe = (p: Projeto) => (p.category_id ? nomeProduto.get(p.category_id) : null) ?? p.produto;
   const etapas = etapasQ.data ?? [];
   const recarregar = () => qc.invalidateQueries({ queryKey: ["crm-projetos"] });
 
-  const projetos = useMemo(() => {
-    const t = busca.trim().toLowerCase();
-    return (projetosQ.data ?? []).filter((p) => {
-      if (!mostrarConcluidos && p.status !== "ativo") return false;
-      if (!t) return true;
-      return [p.title, p.company_name, p.contact_name, p.produto].some((x) => (x ?? "").toLowerCase().includes(t));
-    });
-  }, [projetosQ.data, busca, mostrarConcluidos]);
+  const projetos = useMemo(
+    () => filtrarProjetos((projetosQ.data ?? []).map((p) => ({ ...p, produto: produtoDe(p) })), filtros),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [projetosQ.data, filtros, nomeProduto],
+  );
 
   const mover = useMutation({
     mutationFn: async ({ id, etapa_id }: { id: string; etapa_id: string }) => {
@@ -96,11 +230,15 @@ export function CrmProjetosBoard() {
   const salvar = useMutation({
     mutationFn: async () => {
       if (!form.title.trim()) throw new Error("Informe o nome do projeto.");
-      const dados = {
-        title: form.title.trim(), produto: form.produto.trim() || null, company_name: form.company_name.trim() || null,
+      const dados: Record<string, unknown> = {
+        title: form.title.trim(), produto: (form.category_id ? nomeProduto.get(form.category_id) : null) ?? null,
+        company_id: form.company_id || null, company_name: form.company_name.trim() || null,
         contact_name: form.contact_name.trim() || null, contact_phone: form.contact_phone.trim() || null,
         owner_id: form.owner_id || null, notes: form.notes.trim() || null, etapa_id: form.etapa_id || etapas[0]?.id || null,
       };
+      // Colunas da migração 0094: só vão quando preenchidas, para o salvamento funcionar antes dela.
+      if (form.category_id) dados.category_id = form.category_id;
+      if (form.previsao_entrega) dados.previsao_entrega = form.previsao_entrega;
       const { error } = edit
         ? await db.from("crm_projetos").update(dados).eq("id", edit.id)
         : await db.from("crm_projetos").insert(dados);
@@ -114,9 +252,10 @@ export function CrmProjetosBoard() {
     setEdit(p);
     setNovo(!p);
     setForm(p ? {
-      title: p.title, produto: p.produto ?? "", company_name: p.company_name ?? "", contact_name: p.contact_name ?? "",
-      contact_phone: p.contact_phone ?? "", owner_id: p.owner_id ?? "", notes: p.notes ?? "", etapa_id: p.etapa_id ?? "",
-    } : { ...VAZIO, etapa_id: etapas[0]?.id ?? "" });
+      title: p.title, category_id: p.category_id ?? "", company_id: p.company_id ?? "", company_name: p.company_name ?? "",
+      contact_name: p.contact_name ?? "", contact_phone: p.contact_phone ?? "", owner_id: p.owner_id ?? "", notes: p.notes ?? "",
+      etapa_id: p.etapa_id ?? "", previsao_entrega: p.previsao_entrega ?? "",
+    } : { ...VAZIO, etapa_id: etapas[0]?.id ?? "", category_id: produtos.find((x: any) => /online\s*360/i.test(x.name))?.id ?? "" });
   };
 
   if (etapasQ.isLoading || projetosQ.isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
@@ -131,19 +270,57 @@ export function CrmProjetosBoard() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <Search className="h-4 w-4 absolute left-2 top-2.5 text-muted-foreground" />
-          <Input className="pl-8 w-[260px]" placeholder="Buscar projeto, cliente, produto" value={busca} onChange={(e) => setBusca(e.target.value)} />
-        </div>
-        <Button size="sm" variant={mostrarConcluidos ? "default" : "outline"} onClick={() => setMostrarConcluidos((x) => !x)}>
-          {mostrarConcluidos ? "Mostrando concluídos" : "Mostrar concluídos"}
-        </Button>
-        <p className="text-xs text-muted-foreground mr-auto">
-          Oportunidades do Online 360 que chegam à etapa ganha entram sozinhas em "{etapas[0]?.name ?? "primeira etapa"}".
-        </p>
-        <Button size="sm" onClick={() => abrir(null)}><Plus className="h-4 w-4 mr-1" />Novo projeto</Button>
-      </div>
+      <Card>
+        <CardContent className="pt-4 flex flex-wrap items-end gap-2">
+          <div className="relative">
+            <Search className="h-4 w-4 absolute left-2 top-2.5 text-muted-foreground" />
+            <Input className="pl-8 w-[220px]" placeholder="Projeto, cliente, contato" value={filtros.busca} onChange={(e) => setF({ busca: e.target.value })} />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Responsável</Label>
+            <Select value={filtros.ownerId || "all"} onValueChange={(v) => setF({ ownerId: v === "all" ? "" : v })}>
+              <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="none">Sem responsável</SelectItem>
+                {usuarios.map((u) => <SelectItem key={u.user_id} value={u.user_id}>{u.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Produto</Label>
+            <Select value={filtros.categoryId || "all"} onValueChange={(v) => setF({ categoryId: v === "all" ? "" : v })}>
+              <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                {produtos.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Data</Label>
+            <Select value={filtros.campoData} onValueChange={(v) => setF({ campoData: v as FiltrosProjeto["campoData"] })}>
+              <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="created_at">Criação</SelectItem>
+                <SelectItem value="etapa_entered_at">Entrada na etapa</SelectItem>
+                <SelectItem value="previsao_entrega">Previsão de entrega</SelectItem>
+                <SelectItem value="concluido_em">Conclusão</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1"><Label className="text-xs">De</Label><Input type="date" className="w-[150px]" value={filtros.de} onChange={(e) => setF({ de: e.target.value })} /></div>
+          <div className="space-y-1"><Label className="text-xs">Até</Label><Input type="date" className="w-[150px]" value={filtros.ate} onChange={(e) => setF({ ate: e.target.value })} /></div>
+          <Button size="sm" variant={filtros.mostrarConcluidos ? "default" : "outline"} onClick={() => setF({ mostrarConcluidos: !filtros.mostrarConcluidos })}>
+            {filtros.mostrarConcluidos ? "Com concluídos" : "Mostrar concluídos"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setFiltros(FILTROS_VAZIOS)}>Limpar</Button>
+          <Button size="sm" className="ml-auto" onClick={() => abrir(null)}><Plus className="h-4 w-4 mr-1" />Novo projeto</Button>
+        </CardContent>
+      </Card>
+      <p className="text-xs text-muted-foreground">
+        {projetos.length} projeto(s). Oportunidades do Online 360 que chegam à etapa ganha entram sozinhas em "{etapas[0]?.name ?? "primeira etapa"}".
+      </p>
 
       <div className="grid gap-3 overflow-x-auto" style={{ gridTemplateColumns: `repeat(${etapas.length}, minmax(220px, 1fr))` }}>
         {etapas.map((e) => {
@@ -198,13 +375,25 @@ export function CrmProjetosBoard() {
                       <div className="flex items-center justify-between gap-1">
                         <div className="flex items-center gap-1 flex-wrap">
                           {p.produto && <Badge variant="outline" className="text-[10px]">{p.produto}</Badge>}
+                          {p.previsao_entrega && <Badge variant="outline" className="text-[10px]">Entrega {p.previsao_entrega.split("-").reverse().join("/")}</Badge>}
                           {p.status === "concluido" && <Badge className="text-[10px]">Concluído</Badge>}
                         </div>
                         <span className={`text-[11px] flex items-center gap-1 ${atrasado ? "text-destructive font-medium" : "text-muted-foreground"}`}>
                           <Clock className="h-3 w-3" /> {diasNaEtapa(p.etapa_entered_at)}d
                         </span>
                       </div>
-                      {p.owner_id && <div className="text-[11px] text-muted-foreground">Responsável: {nome.get(p.owner_id) ?? "—"}</div>}
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] text-muted-foreground truncate">{p.owner_id ? `Responsável: ${nome.get(p.owner_id) ?? "—"}` : "Sem responsável"}</span>
+                        {(() => {
+                          const prox = proximaEtapa(etapas, p.etapa_id);
+                          return prox && p.status === "ativo" ? (
+                            <Button type="button" size="sm" variant="ghost" className="h-6 px-1.5 text-[11px]" title={`Avançar para ${prox.name}`}
+                              onClick={(ev) => { ev.stopPropagation(); mover.mutate({ id: p.id, etapa_id: prox.id }); }}>
+                              Avançar <ArrowRight className="h-3 w-3 ml-0.5" />
+                            </Button>
+                          ) : null;
+                        })()}
+                      </div>
                     </div>
                   );
                 })}
@@ -216,14 +405,23 @@ export function CrmProjetosBoard() {
       </div>
 
       <Dialog open={novo || !!edit} onOpenChange={(o) => { if (!o) { setEdit(null); setNovo(false); } }}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{edit ? "Projeto" : "Novo projeto"}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-3 text-sm">
             <div className="col-span-2"><Label>Projeto</Label><Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
-            <div className="col-span-2"><Label>Cliente</Label><Input value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} /></div>
+            <div className="col-span-2"><Label>Cliente</Label><ClienteCampo id={form.company_id} nome={form.company_name} onChange={(v) => setForm({ ...form, company_id: v.id, company_name: v.nome })} /></div>
             <div><Label>Contato</Label><Input value={form.contact_name} onChange={(e) => setForm({ ...form, contact_name: e.target.value })} /></div>
             <div><Label>Telefone</Label><Input value={form.contact_phone} onChange={(e) => setForm({ ...form, contact_phone: e.target.value })} /></div>
-            <div><Label>Produto</Label><Input value={form.produto} onChange={(e) => setForm({ ...form, produto: e.target.value })} /></div>
+            <div>
+              <Label>Produto</Label>
+              <Select value={form.category_id || "none"} onValueChange={(v) => setForm({ ...form, category_id: v === "none" ? "" : v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem produto</SelectItem>
+                  {produtos.filter((x: any) => x.ativo !== false || x.id === form.category_id).map((x: any) => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
             <div>
               <Label>Etapa</Label>
               <Select value={form.etapa_id} onValueChange={(v) => setForm({ ...form, etapa_id: v })}>
@@ -231,7 +429,8 @@ export function CrmProjetosBoard() {
                 <SelectContent>{etapas.map((e) => <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="col-span-2">
+            <div><Label>Previsão de entrega</Label><Input type="date" value={form.previsao_entrega} onChange={(e) => setForm({ ...form, previsao_entrega: e.target.value })} /></div>
+            <div>
               <Label>Responsável</Label>
               <Select value={form.owner_id || "none"} onValueChange={(v) => setForm({ ...form, owner_id: v === "none" ? "" : v })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -249,7 +448,16 @@ export function CrmProjetosBoard() {
               </p>
             )}
           </div>
-          <DialogFooter>
+          {edit && <div className="border-t pt-3"><ComentariosAnexos projetoId={edit.id} nomeUsuario={nome} /></div>}
+          <DialogFooter className="gap-2">
+            {edit && (() => {
+              const prox = proximaEtapa(etapas, edit.etapa_id);
+              return prox && edit.status === "ativo" ? (
+                <Button variant="secondary" className="mr-auto" onClick={() => { mover.mutate({ id: edit.id, etapa_id: prox.id }); setEdit(null); }}>
+                  Mover para {prox.name} <ArrowRight className="h-4 w-4 ml-1" />
+                </Button>
+              ) : null;
+            })()}
             <Button variant="outline" onClick={() => { setEdit(null); setNovo(false); }}>Cancelar</Button>
             <Button onClick={() => salvar.mutate()} disabled={salvar.isPending}>{salvar.isPending && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>
           </DialogFooter>

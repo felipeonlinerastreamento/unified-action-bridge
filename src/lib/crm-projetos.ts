@@ -17,3 +17,54 @@ export function foraDoPrazo(desde: string | null | undefined, prazoDias: number 
 export function ehOnline360(...textos: (string | null | undefined)[]): boolean {
   return textos.some((t) => /online\s*360/i.test(t ?? ""));
 }
+
+/** Próxima etapa pela posição (null na última ou sem etapa). */
+export function proximaEtapa<E extends { id: string; position: number }>(etapas: E[], atualId: string | null | undefined): E | null {
+  const ord = [...etapas].sort((a, b) => a.position - b.position);
+  const i = ord.findIndex((e) => e.id === atualId);
+  if (i < 0) return ord[0] ?? null;
+  return ord[i + 1] ?? null;
+}
+
+export type FiltrosProjeto = {
+  busca: string;
+  /** "" = todos, "none" = sem responsável. */
+  ownerId: string;
+  categoryId: string;
+  campoData: "created_at" | "etapa_entered_at" | "previsao_entrega" | "concluido_em";
+  de: string;
+  ate: string;
+  mostrarConcluidos: boolean;
+};
+
+type ProjetoFiltravel = {
+  title: string; company_name?: string | null; contact_name?: string | null; produto?: string | null;
+  owner_id?: string | null; category_id?: string | null; status: string;
+  created_at?: string | null; etapa_entered_at?: string | null; previsao_entrega?: string | null; concluido_em?: string | null;
+};
+
+/** Dia (AAAA-MM-DD) em São Paulo de um timestamp ou data. */
+export function diaSP(v: string | null | undefined): string {
+  if (!v) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+export function filtrarProjetos<P extends ProjetoFiltravel>(lista: P[], f: FiltrosProjeto): P[] {
+  const t = f.busca.trim().toLowerCase();
+  return lista.filter((p) => {
+    if (!f.mostrarConcluidos && p.status !== "ativo") return false;
+    if (f.ownerId === "none" ? !!p.owner_id : f.ownerId && p.owner_id !== f.ownerId) return false;
+    if (f.categoryId && p.category_id !== f.categoryId) return false;
+    if (f.de || f.ate) {
+      const dia = diaSP(p[f.campoData] as string | null | undefined);
+      if (!dia) return false;
+      if (f.de && dia < f.de) return false;
+      if (f.ate && dia > f.ate) return false;
+    }
+    if (!t) return true;
+    return [p.title, p.company_name, p.contact_name, p.produto].some((x) => (x ?? "").toLowerCase().includes(t));
+  });
+}

@@ -18,3 +18,24 @@ test("produto Online 360", () => {
   assert.equal(ehOnline360(null, "Implantação ONLINE360 frota"), true);
   assert.equal(ehOnline360("Rastreamento"), false);
 });
+
+import { filtrarProjetos, proximaEtapa } from "./crm-projetos.ts";
+test("próxima etapa", () => {
+  const e = [{ id: "b", position: 2 }, { id: "a", position: 1 }, { id: "c", position: 3 }];
+  assert.equal(proximaEtapa(e, "a")?.id, "b");
+  assert.equal(proximaEtapa(e, "c"), null);
+  assert.equal(proximaEtapa(e, null)?.id, "a");
+});
+test("filtros de projetos", () => {
+  const base = { busca: "", ownerId: "", categoryId: "", campoData: "created_at" as const, de: "", ate: "", mostrarConcluidos: false };
+  const l = [
+    { title: "A", status: "ativo", owner_id: "u1", category_id: "p1", created_at: "2026-11-30T23:30:00-03:00" },
+    { title: "B", status: "ativo", owner_id: null, category_id: "p2", created_at: "2026-12-01T10:00:00-03:00" },
+    { title: "C", status: "concluido", owner_id: "u1", category_id: "p1", created_at: "2026-12-01T10:00:00-03:00" },
+  ];
+  assert.deepEqual(filtrarProjetos(l, base).map((x) => x.title), ["A", "B"]);
+  assert.deepEqual(filtrarProjetos(l, { ...base, ownerId: "none" }).map((x) => x.title), ["B"]);
+  assert.deepEqual(filtrarProjetos(l, { ...base, ownerId: "u1", mostrarConcluidos: true }).map((x) => x.title), ["A", "C"]);
+  assert.deepEqual(filtrarProjetos(l, { ...base, de: "2026-12-01" }).map((x) => x.title), ["B"]);
+  assert.deepEqual(filtrarProjetos(l, { ...base, ate: "2026-11-30" }).map((x) => x.title), ["A"]);
+});
