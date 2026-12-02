@@ -33,3 +33,19 @@ jobs:
           done
           test "$code" != "000"
           ls -la .output/server | head
+
+  deploy-teste:
+    # Publica no app de TESTE do Fly (gestao-online, São Paulo) quando o build passa.
+    # Só roda se o segredo FLY_API_TOKEN estiver cadastrado no repositório.
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.FLY_API_TOKEN != ''
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != ''
+      - name: Deploy no Fly (teste)
+        if: env.FLY_API_TOKEN != ''
+        run: flyctl deploy -a gestao-online --config fly.toml --remote-only --ha=false --yes
