@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ArrowRightLeft, CheckCircle2, Clock, Download, Loader2, MessageSquare, MoreHorizontal, Paperclip, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { ArrowRight, ArrowRightLeft, Bell, CheckCircle2, Clock, Download, Loader2, MessageSquare, MoreHorizontal, Paperclip, Pencil, Plus, Search, Thermometer, Trash2, Users } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { diasNaEtapa, filtrarProjetos, foraDoPrazo, proximaEtapa, type FiltrosProjeto } from "@/lib/crm-projetos";
+import { RECORRENCIAS, TERMOMETROS, diasNaEtapa, envolvidos, filtrarProjetos, foraDoPrazo, proximaEtapa, proximoLembrete, type FiltrosProjeto, type Recorrencia } from "@/lib/crm-projetos";
 
 const db = supabase as any;
 
@@ -22,12 +24,12 @@ type Etapa = { id: string; name: string; position: number; color: string | null;
 type Projeto = {
   id: string; opportunity_id: string | null; etapa_id: string | null; etapa_entered_at: string; title: string;
   produto: string | null; category_id: string | null; previsao_entrega: string | null; company_id: string | null; company_name: string | null; contact_name: string | null; contact_phone: string | null;
-  owner_id: string | null; expected_value: number | null; notes: string | null; status: string; origem: string;
+  owner_id: string | null; responsaveis?: string[] | null; termometro?: string | null; expected_value: number | null; notes: string | null; status: string; origem: string;
   created_at: string;
 };
 
-const VAZIO = { title: "", category_id: "", company_id: "", company_name: "", contact_name: "", contact_phone: "", owner_id: "", notes: "", etapa_id: "", previsao_entrega: "" };
-const FILTROS_VAZIOS: FiltrosProjeto = { busca: "", ownerId: "", categoryId: "", campoData: "created_at", de: "", ate: "", mostrarConcluidos: false };
+const VAZIO = { responsaveis: [] as string[], termometro: "", title: "", category_id: "", company_id: "", company_name: "", contact_name: "", contact_phone: "", owner_id: "", notes: "", etapa_id: "", previsao_entrega: "" };
+const FILTROS_VAZIOS: FiltrosProjeto = { busca: "", ownerId: "", termometro: "", categoryId: "", campoData: "created_at", de: "", ate: "", mostrarConcluidos: false };
 
 /** Cliente: busca nas empresas cadastradas ou aceita um nome novo digitado. */
 function ClienteCampo({ id, nome, onChange }: { id: string; nome: string; onChange: (v: { id: string; nome: string }) => void }) {
@@ -57,6 +59,116 @@ function ClienteCampo({ id, nome, onChange }: { id: string; nome: string; onChan
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const termometroInfo = (t?: string | null) => TERMOMETROS.find((x) => x.key === t);
+
+/** Vários responsáveis: lista de usuários com caixas de seleção. */
+function ResponsaveisCampo({ valor, onChange, usuarios }: { valor: string[]; onChange: (v: string[]) => void; usuarios: { user_id: string; name: string }[] }) {
+  const nomes = usuarios.filter((u) => valor.includes(u.user_id)).map((u) => u.name);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="outline" className="w-full justify-start font-normal">
+          <Users className="h-4 w-4 mr-2 shrink-0" />
+          <span className="truncate">{nomes.length ? nomes.join(", ") : "Escolher responsáveis"}</span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 p-2 max-h-72 overflow-y-auto">
+        {usuarios.map((u) => (
+          <label key={u.user_id} className="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-accent cursor-pointer">
+            <Checkbox checked={valor.includes(u.user_id)} onCheckedChange={(c) => onChange(c ? [...valor, u.user_id] : valor.filter((x) => x !== u.user_id))} />
+            {u.name}
+          </label>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const agoraLocal = () => {
+  const d = new Date(Date.now() + 60 * 60_000);
+  d.setMinutes(0, 0, 0);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const quando = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
+
+/** Lembretes do projeto: avisam no sino (com pop-up) os envolvidos ou quem for escolhido. */
+function LembretesProjeto({ projetoId, envolvidosIds, usuarios }: { projetoId: string; envolvidosIds: string[]; usuarios: { user_id: string; name: string }[] }) {
+  const qc = useQueryClient();
+  const [novo, setNovo] = useState({ titulo: "", mensagem: "", recorrencia: "unica" as Recorrencia, inicio: agoraLocal(), termina: "", destinatarios: [] as string[] });
+  const nomeU = new Map(usuarios.map((u) => [u.user_id, u.name]));
+  const lista = useQuery({
+    queryKey: ["crm-projeto-lembretes", projetoId],
+    queryFn: async () => {
+      const { data, error } = await db.from("crm_projeto_lembretes").select("*").eq("projeto_id", projetoId).order("proxima_em");
+      if (error) throw error;
+      return (data ?? []) as { id: string; titulo: string; mensagem: string | null; recorrencia: Recorrencia; proxima_em: string; termina_em: string | null; destinatarios: string[]; ativo: boolean; envios: number; ultimo_envio: string | null }[];
+    },
+    retry: false,
+  });
+  const recarregar = () => qc.invalidateQueries({ queryKey: ["crm-projeto-lembretes", projetoId] });
+  const criar = async () => {
+    if (!novo.titulo.trim()) { toast.error("Informe o assunto do lembrete."); return; }
+    const inicio = new Date(novo.inicio);
+    if (Number.isNaN(inicio.getTime())) { toast.error("Data e hora inválidas."); return; }
+    if (novo.recorrencia === "unica" && inicio <= new Date()) { toast.error("Escolha uma data futura."); return; }
+    const proxima = inicio > new Date() ? inicio : proximoLembrete(inicio, novo.recorrencia) ?? inicio;
+    const { error } = await db.from("crm_projeto_lembretes").insert({
+      projeto_id: projetoId, titulo: novo.titulo.trim(), mensagem: novo.mensagem.trim() || null, recorrencia: novo.recorrencia,
+      proxima_em: proxima.toISOString(), termina_em: novo.termina || null, destinatarios: novo.destinatarios,
+    });
+    if (error) { toast.error(error.message); return; }
+    toast.success("Lembrete criado");
+    setNovo({ titulo: "", mensagem: "", recorrencia: "unica", inicio: agoraLocal(), termina: "", destinatarios: [] });
+    recarregar();
+  };
+  const alternar = async (id: string, ativo: boolean) => { const { error } = await db.from("crm_projeto_lembretes").update({ ativo }).eq("id", id); if (error) toast.error(error.message); recarregar(); };
+  const remover = async (id: string) => { if (!confirm("Excluir lembrete?")) return; const { error } = await db.from("crm_projeto_lembretes").delete().eq("id", id); if (error) toast.error(error.message); recarregar(); };
+
+  if (lista.error) return <p className="text-xs text-amber-600">Lembretes precisam da migração 0096 no banco.</p>;
+  const para = (d: string[]) => (d.length ? d : envolvidosIds).map((u) => nomeU.get(u) ?? "—").join(", ") || "ninguém (defina responsáveis)";
+  return (
+    <div className="space-y-2">
+      <Label className="flex items-center gap-1"><Bell className="h-4 w-4" />Lembretes</Label>
+      <div className="grid gap-2 rounded border p-2 md:grid-cols-2">
+        <Input placeholder="Assunto (ex.: Cobrar retorno do cliente)" value={novo.titulo} onChange={(e) => setNovo({ ...novo, titulo: e.target.value })} className="md:col-span-2" />
+        <Textarea rows={2} placeholder="Mensagem (opcional)" value={novo.mensagem} onChange={(e) => setNovo({ ...novo, mensagem: e.target.value })} className="md:col-span-2" />
+        <div>
+          <Label className="text-xs">Repetir</Label>
+          <Select value={novo.recorrencia} onValueChange={(v) => setNovo({ ...novo, recorrencia: v as Recorrencia })}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>{RECORRENCIAS.map((r) => <SelectItem key={r.key} value={r.key}>{r.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </div>
+        <div><Label className="text-xs">{novo.recorrencia === "unica" ? "Data e hora" : "Primeiro aviso"}</Label><Input type="datetime-local" value={novo.inicio} onChange={(e) => setNovo({ ...novo, inicio: e.target.value })} /></div>
+        {novo.recorrencia !== "unica" && <div><Label className="text-xs">Repetir até (opcional)</Label><Input type="date" value={novo.termina} onChange={(e) => setNovo({ ...novo, termina: e.target.value })} /></div>}
+        <div className={novo.recorrencia === "unica" ? "md:col-span-2" : ""}>
+          <Label className="text-xs">Avisar</Label>
+          <ResponsaveisCampo valor={novo.destinatarios} onChange={(d) => setNovo({ ...novo, destinatarios: d })} usuarios={usuarios} />
+          <p className="text-[10px] text-muted-foreground mt-0.5">Sem ninguém marcado, avisa todos os envolvidos no projeto.</p>
+        </div>
+        <Button size="sm" onClick={criar} className="md:col-span-2"><Plus className="h-4 w-4 mr-1" />Criar lembrete</Button>
+      </div>
+      <div className="space-y-1">
+        {(lista.data ?? []).map((l) => (
+          <div key={l.id} className={`flex items-start gap-2 rounded border px-2 py-1.5 text-xs ${l.ativo ? "" : "opacity-60"}`}>
+            <div className="flex-1 min-w-0">
+              <div className="font-medium">{l.titulo} <Badge variant="outline" className="text-[10px] ml-1">{RECORRENCIAS.find((r) => r.key === l.recorrencia)?.label}</Badge></div>
+              <div className="text-muted-foreground">
+                {l.ativo ? `Próximo aviso: ${quando(l.proxima_em)}` : "Encerrado"}{l.termina_em ? ` · até ${l.termina_em.split("-").reverse().join("/")}` : ""} · {l.envios} enviado(s)
+              </div>
+              <div className="text-muted-foreground truncate">Para: {para(l.destinatarios)}</div>
+            </div>
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => alternar(l.id, !l.ativo)}>{l.ativo ? "Pausar" : "Reativar"}</Button>
+            <Button size="icon" variant="ghost" className="h-6 w-6" onClick={() => remover(l.id)}><Trash2 className="h-3 w-3 text-destructive" /></Button>
+          </div>
+        ))}
+        {!lista.data?.length && <p className="text-xs text-muted-foreground">Nenhum lembrete.</p>}
+      </div>
     </div>
   );
 }
@@ -239,6 +351,9 @@ export function CrmProjetosBoard() {
       // Colunas da migração 0094: só vão quando preenchidas, para o salvamento funcionar antes dela.
       if (form.category_id) dados.category_id = form.category_id;
       if (form.previsao_entrega) dados.previsao_entrega = form.previsao_entrega;
+      if (!edit && !form.termometro) throw new Error("Escolha o termômetro do projeto.");
+      if (form.termometro) dados.termometro = form.termometro;
+      if (form.responsaveis.length || edit?.responsaveis?.length) dados.responsaveis = form.responsaveis;
       const { error } = edit
         ? await db.from("crm_projetos").update(dados).eq("id", edit.id)
         : await db.from("crm_projetos").insert(dados);
@@ -255,6 +370,7 @@ export function CrmProjetosBoard() {
       title: p.title, category_id: p.category_id ?? "", company_id: p.company_id ?? "", company_name: p.company_name ?? "",
       contact_name: p.contact_name ?? "", contact_phone: p.contact_phone ?? "", owner_id: p.owner_id ?? "", notes: p.notes ?? "",
       etapa_id: p.etapa_id ?? "", previsao_entrega: p.previsao_entrega ?? "",
+      responsaveis: p.responsaveis ?? [], termometro: p.termometro ?? "",
     } : { ...VAZIO, etapa_id: etapas[0]?.id ?? "", category_id: produtos.find((x: any) => /online\s*360/i.test(x.name))?.id ?? "" });
   };
 
@@ -284,6 +400,16 @@ export function CrmProjetosBoard() {
                 <SelectItem value="all">Todos</SelectItem>
                 <SelectItem value="none">Sem responsável</SelectItem>
                 {usuarios.map((u) => <SelectItem key={u.user_id} value={u.user_id}>{u.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Termômetro</Label>
+            <Select value={filtros.termometro || "all"} onValueChange={(v) => setF({ termometro: v === "all" ? "" : v })}>
+              <SelectTrigger className="w-[130px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                {TERMOMETROS.map((t) => <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>
@@ -374,6 +500,9 @@ export function CrmProjetosBoard() {
                       {(p.company_name || p.contact_name) && <div className="text-xs text-muted-foreground truncate">{p.company_name || p.contact_name}</div>}
                       <div className="flex items-center justify-between gap-1">
                         <div className="flex items-center gap-1 flex-wrap">
+                          {termometroInfo(p.termometro) && (
+                            <Badge variant="outline" className={`text-[10px] ${termometroInfo(p.termometro)!.cor}`}><Thermometer className="h-3 w-3 mr-0.5" />{termometroInfo(p.termometro)!.label}</Badge>
+                          )}
                           {p.produto && <Badge variant="outline" className="text-[10px]">{p.produto}</Badge>}
                           {p.previsao_entrega && <Badge variant="outline" className="text-[10px]">Entrega {p.previsao_entrega.split("-").reverse().join("/")}</Badge>}
                           {p.status === "concluido" && <Badge className="text-[10px]">Concluído</Badge>}
@@ -383,7 +512,9 @@ export function CrmProjetosBoard() {
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11px] text-muted-foreground truncate">{p.owner_id ? `Responsável: ${nome.get(p.owner_id) ?? "—"}` : "Sem responsável"}</span>
+                        <span className="text-[11px] text-muted-foreground truncate" title={envolvidos(p).map((u) => nome.get(u) ?? "—").join(", ")}>
+                          {(() => { const e = envolvidos(p); return e.length ? `${nome.get(e[0]) ?? "—"}${e.length > 1 ? ` +${e.length - 1}` : ""}` : "Sem responsável"; })()}
+                        </span>
                         {(() => {
                           const prox = proximaEtapa(etapas, p.etapa_id);
                           return prox && p.status === "ativo" ? (
@@ -429,9 +560,24 @@ export function CrmProjetosBoard() {
                 <SelectContent>{etapas.map((e) => <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div><Label>Previsão de entrega</Label><Input type="date" value={form.previsao_entrega} onChange={(e) => setForm({ ...form, previsao_entrega: e.target.value })} /></div>
             <div>
-              <Label>Responsável</Label>
+              <Label>Termômetro{!edit && " *"}</Label>
+              <Select value={form.termometro || "none"} onValueChange={(v) => setForm({ ...form, termometro: v === "none" ? "" : v })}>
+                <SelectTrigger><SelectValue placeholder="Chance de dar certo" /></SelectTrigger>
+                <SelectContent>
+                  {!!edit && <SelectItem value="none">Não definido</SelectItem>}
+                  {!edit && <SelectItem value="none" disabled>Escolha</SelectItem>}
+                  {TERMOMETROS.map((t) => <SelectItem key={t.key} value={t.key}>{t.label} — {t.dica}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div><Label>Previsão de entrega</Label><Input type="date" value={form.previsao_entrega} onChange={(e) => setForm({ ...form, previsao_entrega: e.target.value })} /></div>
+            <div className="col-span-2">
+              <Label>Responsáveis</Label>
+              <ResponsaveisCampo valor={form.responsaveis} onChange={(v) => setForm({ ...form, responsaveis: v })} usuarios={usuarios} />
+            </div>
+            <div>
+              <Label>Responsável principal</Label>
               <Select value={form.owner_id || "none"} onValueChange={(v) => setForm({ ...form, owner_id: v === "none" ? "" : v })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -448,6 +594,7 @@ export function CrmProjetosBoard() {
               </p>
             )}
           </div>
+          {edit && <div className="border-t pt-3"><LembretesProjeto projetoId={edit.id} envolvidosIds={envolvidos({ owner_id: form.owner_id || null, responsaveis: form.responsaveis })} usuarios={usuarios} /></div>}
           {edit && <div className="border-t pt-3"><ComentariosAnexos projetoId={edit.id} nomeUsuario={nome} /></div>}
           <DialogFooter className="gap-2">
             {edit && (() => {

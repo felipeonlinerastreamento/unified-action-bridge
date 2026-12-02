@@ -31,6 +31,8 @@ export type FiltrosProjeto = {
   /** "" = todos, "none" = sem responsável. */
   ownerId: string;
   categoryId: string;
+  /** "" = todos. */
+  termometro?: string;
   campoData: "created_at" | "etapa_entered_at" | "previsao_entrega" | "concluido_em";
   de: string;
   ate: string;
@@ -39,7 +41,7 @@ export type FiltrosProjeto = {
 
 type ProjetoFiltravel = {
   title: string; company_name?: string | null; contact_name?: string | null; produto?: string | null;
-  owner_id?: string | null; category_id?: string | null; status: string;
+  owner_id?: string | null; responsaveis?: string[] | null; termometro?: string | null; category_id?: string | null; status: string;
   created_at?: string | null; etapa_entered_at?: string | null; previsao_entrega?: string | null; concluido_em?: string | null;
 };
 
@@ -56,7 +58,9 @@ export function filtrarProjetos<P extends ProjetoFiltravel>(lista: P[], f: Filtr
   const t = f.busca.trim().toLowerCase();
   return lista.filter((p) => {
     if (!f.mostrarConcluidos && p.status !== "ativo") return false;
-    if (f.ownerId === "none" ? !!p.owner_id : f.ownerId && p.owner_id !== f.ownerId) return false;
+    const env = [p.owner_id, ...(p.responsaveis ?? [])].filter(Boolean);
+    if (f.ownerId === "none" ? env.length > 0 : f.ownerId && !env.includes(f.ownerId)) return false;
+    if (f.termometro && p.termometro !== f.termometro) return false;
     if (f.categoryId && p.category_id !== f.categoryId) return false;
     if (f.de || f.ate) {
       const dia = diaSP(p[f.campoData] as string | null | undefined);
@@ -67,4 +71,36 @@ export function filtrarProjetos<P extends ProjetoFiltravel>(lista: P[], f: Filtr
     if (!t) return true;
     return [p.title, p.company_name, p.contact_name, p.produto].some((x) => (x ?? "").toLowerCase().includes(t));
   });
+}
+
+export type Termometro = "frio" | "morno" | "quente";
+export const TERMOMETROS: { key: Termometro; label: string; dica: string; cor: string }[] = [
+  { key: "quente", label: "Quente", dica: "Alta chance: cliente engajado, prazo e escopo claros", cor: "bg-red-500/15 text-red-700 border-red-300" },
+  { key: "morno", label: "Morno", dica: "Chance média: há pendências ou dúvidas do cliente", cor: "bg-amber-500/15 text-amber-700 border-amber-300" },
+  { key: "frio", label: "Frio", dica: "Baixa chance: cliente parado ou sem retorno", cor: "bg-sky-500/15 text-sky-700 border-sky-300" },
+];
+
+export type Recorrencia = "unica" | "diaria" | "semanal" | "mensal";
+export const RECORRENCIAS: { key: Recorrencia; label: string }[] = [
+  { key: "unica", label: "Uma vez (data)" },
+  { key: "diaria", label: "Diário" },
+  { key: "semanal", label: "Semanal" },
+  { key: "mensal", label: "Mensal" },
+];
+
+/** Mesma regra do banco (crm_lembrete_proxima): próxima ocorrência depois de `agora`. */
+export function proximoLembrete(atual: Date, recorrencia: Recorrencia, agora: Date = new Date()): Date | null {
+  if (recorrencia === "unica") return null;
+  let n = new Date(atual);
+  for (let i = 1; i <= 5000; i++) {
+    if (recorrencia === "mensal") { n = new Date(atual); n.setMonth(n.getMonth() + i); }
+    else n = new Date(n.getTime() + (recorrencia === "diaria" ? 1 : 7) * 86_400_000);
+    if (n > agora) return n;
+  }
+  return null;
+}
+
+/** Envolvidos no projeto: responsável principal + responsáveis, sem repetir. */
+export function envolvidos(p: { owner_id?: string | null; responsaveis?: string[] | null }): string[] {
+  return [...new Set([p.owner_id, ...(p.responsaveis ?? [])].filter((x): x is string => !!x))];
 }

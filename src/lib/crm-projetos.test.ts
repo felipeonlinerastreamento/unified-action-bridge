@@ -39,3 +39,23 @@ test("filtros de projetos", () => {
   assert.deepEqual(filtrarProjetos(l, { ...base, de: "2026-12-01" }).map((x) => x.title), ["B"]);
   assert.deepEqual(filtrarProjetos(l, { ...base, ate: "2026-11-30" }).map((x) => x.title), ["A"]);
 });
+
+import { envolvidos, proximoLembrete } from "./crm-projetos.ts";
+test("lembretes recorrentes", () => {
+  const ini = new Date("2026-12-01T12:00:00Z");
+  const agora = new Date("2026-12-03T13:00:00Z");
+  assert.equal(proximoLembrete(ini, "diaria", agora)?.toISOString(), "2026-12-04T12:00:00.000Z");
+  assert.equal(proximoLembrete(ini, "semanal", agora)?.toISOString(), "2026-12-08T12:00:00.000Z");
+  assert.equal(proximoLembrete(ini, "mensal", agora)?.toISOString(), "2027-01-01T12:00:00.000Z");
+  assert.equal(proximoLembrete(ini, "unica", agora), null);
+});
+test("envolvidos sem repetir", () => {
+  assert.deepEqual(envolvidos({ owner_id: "a", responsaveis: ["b", "a"] }), ["a", "b"]);
+  assert.deepEqual(envolvidos({ owner_id: null, responsaveis: [] }), []);
+});
+test("filtro de responsável inclui os corresponsáveis", () => {
+  const base = { busca: "", ownerId: "u2", categoryId: "", campoData: "created_at" as const, de: "", ate: "", mostrarConcluidos: false };
+  const l = [{ title: "A", status: "ativo", owner_id: "u1", responsaveis: ["u2"], termometro: "quente" }, { title: "B", status: "ativo", owner_id: "u1", termometro: "frio" }];
+  assert.deepEqual(filtrarProjetos(l, base).map((x) => x.title), ["A"]);
+  assert.deepEqual(filtrarProjetos(l, { ...base, ownerId: "", termometro: "frio" }).map((x) => x.title), ["B"]);
+});
