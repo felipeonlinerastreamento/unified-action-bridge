@@ -32,7 +32,6 @@ const tabs = [
   { to: "/gamificacao/loja", label: "Loja" },
   { to: "/gamificacao/historico", label: "Histórico" },
   { to: "/gamificacao/metricas", label: "Métricas" },
-  { to: "/gamificacao/processos", label: "Processos" },
   { to: "/gamificacao/sugestoes", label: "Sugestões" },
   { to: "/gamificacao/notificacoes", label: "Notificações" },
   { to: "/gamificacao/perfil", label: "Perfil" },
