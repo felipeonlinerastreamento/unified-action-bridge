@@ -72,7 +72,6 @@ const mainItems = [
   { title: "Chat", url: "/central", icon: Headphones },
   { title: "CRM", url: "/crm", icon: UserPlus },
   { title: "Contatos", url: "/contatos", icon: Users },
-  { title: "Estoque", url: "/estoque", icon: Boxes },
 ];
 
 const atendimentosSubItems: { title: string; url: string; icon: typeof List }[] = [
@@ -179,6 +178,7 @@ export function AppSidebar() {
     { show: isAdmin, title: "RH", url: "/rh", icon: UserCog },
     { show: canSeeUrl("/contratos"), title: "Contratos", url: "/contratos", icon: FileSignature },
     { show: canFinance, title: "Financeiro", url: "/financeiro", icon: Wallet },
+    { show: canSeeUrl("/estoque"), title: "Estoque", url: "/estoque", icon: Boxes },
     { show: canSeeUrl("/relatorios"), title: "Relatórios", url: "/relatorios", icon: BarChart3 },
   ];
 
@@ -296,7 +296,7 @@ export function AppSidebar() {
                 </Collapsible>
               )}
 
-              {/* Gestão: RH (admin), Contratos, Financeiro (lista fin_acesso) e Relatórios */}
+              {/* Gestão: RH (admin), Contratos, Financeiro (lista fin_acesso), Estoque e Relatórios */}
               {gestaoLinks.some((g) => g.show) && (
                 <Collapsible open={gestaoOpen} onOpenChange={setGestaoOpen} className="group/gestao">
                   <SidebarMenuItem>

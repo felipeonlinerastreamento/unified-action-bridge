@@ -108,8 +108,8 @@ export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect"
 
 // Grupo "Gestão" do menu lateral: RH (só admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
 // RH e Financeiro não entram na liberação por setor; Contratos e Relatórios seguem pelo slug de sempre.
-export const GESTAO_MENU_URLS = ["/rh", "/contratos", "/financeiro", "/relatorios"] as const;
-export const GESTAO_MENU_SLUGS = ["contratos", "relatorios"];
+export const GESTAO_MENU_URLS = ["/rh", "/contratos", "/financeiro", "/estoque", "/relatorios"] as const;
+export const GESTAO_MENU_SLUGS = ["contratos", "estoque", "relatorios"];
 
 export function isGestaoPath(pathname: string): boolean {
   return GESTAO_MENU_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));

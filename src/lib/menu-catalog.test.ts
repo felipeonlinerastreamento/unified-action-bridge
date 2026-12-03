@@ -48,6 +48,8 @@ describe("Grupo Gestão e abas de Contatos", () => {
   test("Contratos e Relatórios ficam em Gestão, com o mesmo slug de permissão", () => {
     assert.equal(section("contratos"), "gestao");
     assert.equal(section("relatorios"), "gestao");
+    assert.equal(section("estoque"), "gestao");
+    assert.equal(isGestaoPath("/estoque/produtos"), true);
     assert.equal(URL_TO_MENU_SLUG["/contratos"], "contratos");
     assert.equal(URL_TO_MENU_SLUG["/relatorios"], "relatorios");
   });
