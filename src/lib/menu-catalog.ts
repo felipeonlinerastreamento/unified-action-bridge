@@ -12,7 +12,6 @@ export interface MenuEntry {
 
 export const MENU_CATALOG: MenuEntry[] = [
   // Principais
-  { slug: "dashboard", label: "Dashboard", category: "main" },
   { slug: "central", label: "Chat / Central de Atendimento", category: "main" },
   // CRM: uma entrada por aba (gerada da lista de abas do CRM).
   ...CRM_TABS.map((t) => ({ slug: crmTabSlug(t.key), label: `CRM — ${t.label}`, category: "main" as const })),
@@ -30,7 +29,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   { slug: "agenda.solicitacoes", label: "Agenda — Solicitações", category: "main" },
   { slug: "chat-operadores", label: "Comunicação interna — Chat", category: "main" },
   { slug: "painel-tv", label: "Painel TV (Monitoramento)", category: "main" },
-  { slug: "gamificacao", label: "Gamificação", category: "main" },
+  { slug: "gamificacao", label: "Gamificação", category: "config" },
   { slug: "assistente-ia", label: "Assistente IA", category: "main" },
 
   // Configurações
@@ -67,7 +66,6 @@ export const DEFAULT_OPERATOR_MENUS: string[] = [
 
 // Mapeia URL do menu (em app-sidebar) → slug do catálogo.
 export const URL_TO_MENU_SLUG: Record<string, string> = {
-  "/dashboard": "dashboard",
   "/central": "central",
   "/crm": "crm",
   "/contatos": "contatos",
@@ -104,8 +102,9 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 };
 
 // Itens do grupo "Aplicações" do menu lateral (a Agenda entra com seus submenus).
-export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
-export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos", "gamificacao"];
+// Gamificação fica dentro de Configurações (pedido do Felipe, 03/12/2026).
+export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda"] as const;
+export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos"];
 
 // Grupo "Gestão" do menu lateral: RH (só admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
 // RH e Financeiro não entram na liberação por setor; Contratos e Relatórios seguem pelo slug de sempre.

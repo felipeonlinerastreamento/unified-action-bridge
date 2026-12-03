@@ -23,19 +23,20 @@ describe("Liberação individual da Agenda", () => {
 });
 describe("Grupo Aplicações", () => {
   const section = (slug: string) => menuSectionOf(MENU_CATALOG.find((m) => m.slug === slug)!);
-  test("Painel TV, Assistente IA e Gamificação ficam em Aplicações", () => {
-    for (const slug of ["painel-tv", "assistente-ia", "gamificacao"]) assert.equal(section(slug), "apps");
+  test("Painel TV e Assistente IA ficam em Aplicações; Gamificação em Configurações", () => {
+    for (const slug of ["painel-tv", "assistente-ia"]) assert.equal(section(slug), "apps");
+    assert.equal(section("gamificacao"), "config");
   });
   test("Agenda continua com permissão por submenu dentro de Aplicações", () => {
     assert.equal(section("agenda.mapa"), "agenda");
   });
   test("outros menus não mudam de lugar", () => {
-    assert.equal(section("dashboard"), "main");
+    assert.equal(section("estoque"), "main");
     assert.equal(section("config.assistente-ia"), "config");
   });
   test("grupo abre nas páginas das aplicações", () => {
     assert.equal(isApplicationPath("/agenda/timeline"), true);
-    assert.equal(isApplicationPath("/gamificacao/loja"), true);
+    assert.equal(isApplicationPath("/gamificacao/loja"), false);
     assert.equal(isApplicationPath("/painel-tv"), true);
     assert.equal(isApplicationPath("/configuracoes/assistente-ia"), false);
     assert.equal(isApplicationPath("/crm"), false);
