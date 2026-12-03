@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { getOutlookProfile, listOutlookConnectionKeys, DEFAULT_CONNECTION_KEY } from "./outlook.server";
+import { getOutlookProfile, listOutlookConnectionKeys, DEFAULT_CONNECTION_KEY, graphDiretoConfigurado } from "./outlook.server";
 import { pollEmailChannel, pollAllActiveEmailChannels } from "./email-poll.server";
 
 async function assertAdminOrGestor(context: any): Promise<void> {
@@ -79,7 +79,8 @@ export const checkOutlookConnection = createServerFn({ method: "GET" })
       return {
         connected: false,
         accounts: [] as Array<{ key: string; email: string | null; name: string | null; error?: string }>,
-        error: "Nenhuma conta Microsoft vinculada a este projeto.",
+        error: "Integração de e-mail não configurada (aplicativo da empresa no Microsoft Entra).",
+        direto: false,
       };
     }
     const accounts = await Promise.all(
@@ -105,6 +106,7 @@ export const checkOutlookConnection = createServerFn({ method: "GET" })
       name: first?.name ?? null,
       error: ok.length ? undefined : accounts[0]?.error,
       defaultKey: DEFAULT_CONNECTION_KEY,
+      direto: graphDiretoConfigurado(),
     };
   });
 

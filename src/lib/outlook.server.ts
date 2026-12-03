@@ -1,6 +1,12 @@
-// Helpers para Microsoft Graph (Outlook) via Lovable Connector Gateway
+// Helpers para Microsoft Graph (Outlook).
+// Dois modos:
+//  - Direto (recomendado, fora do Lovable): aplicativo da empresa no Microsoft Entra
+//    com MS_GRAPH_TENANT_ID, MS_GRAPH_CLIENT_ID e MS_GRAPH_CLIENT_SECRET. Usa permissões de
+//    aplicativo (Mail.ReadWrite, Mail.Send) e acessa cada caixa por /users/<e-mail>.
+//  - Antigo: Lovable Connector Gateway (MICROSOFT_OUTLOOK_API_KEY*), só funciona hospedado no Lovable.
 
 const GATEWAY_URL = "https://connector-gateway.lovable.dev/microsoft_outlook";
+const GRAPH_URL = "https://graph.microsoft.com/v1.0";
 
 export const DEFAULT_CONNECTION_KEY = "MICROSOFT_OUTLOOK_API_KEY";
 
@@ -14,29 +20,71 @@ const CONNECTION_KEY_NAMES = [
   "MICROSOFT_OUTLOOK_API_KEY_5",
 ];
 
-export function listOutlookConnectionKeys(): string[] {
-  return CONNECTION_KEY_NAMES.filter((name) => (process.env[name] || "").trim().length > 0);
+function env(name: string): string {
+  return (process.env[name] || "").trim();
 }
 
-function getAuthHeaders(connectionKey: string = DEFAULT_CONNECTION_KEY) {
-  const lovableKey =
-    (process.env["LOVABLE_API_KEY"] || "").trim() ||
-    (process.env["CUSTOM_LOVABLE_API_KEY"] || "").trim();
+/** Aplicativo da empresa no Microsoft Entra configurado no servidor. */
+export function graphDiretoConfigurado(): boolean {
+  return !!(env("MS_GRAPH_TENANT_ID") && env("MS_GRAPH_CLIENT_ID") && env("MS_GRAPH_CLIENT_SECRET"));
+}
+
+export function listOutlookConnectionKeys(): string[] {
+  // No modo direto há uma conexão só (o aplicativo da empresa); canais antigos com outras chaves continuam valendo.
+  if (graphDiretoConfigurado()) return [DEFAULT_CONNECTION_KEY];
+  return CONNECTION_KEY_NAMES.filter((name) => env(name).length > 0);
+}
+
+let tokenCache: { token: string; expira: number } | null = null;
+
+async function tokenDoAplicativo(): Promise<string> {
+  if (tokenCache && tokenCache.expira > Date.now() + 60_000) return tokenCache.token;
+  const tenant = env("MS_GRAPH_TENANT_ID");
+  const body = new URLSearchParams({
+    client_id: env("MS_GRAPH_CLIENT_ID"),
+    client_secret: env("MS_GRAPH_CLIENT_SECRET"),
+    scope: "https://graph.microsoft.com/.default",
+    grant_type: "client_credentials",
+  });
+  const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+  });
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.access_token) {
+    const codigo = String(data?.error_codes?.[0] ?? data?.error ?? res.status);
+    const motivo =
+      codigo === "7000215" || codigo === "invalid_client" ? "segredo do aplicativo inválido ou vencido" :
+      codigo === "700016" ? "ID do aplicativo não encontrado nesse diretório" :
+      codigo === "90002" || codigo === "900023" ? "ID do diretório (tenant) inválido" :
+      `código ${codigo}`;
+    throw new Error(`Microsoft recusou o login do aplicativo da empresa (${motivo}). Confira MS_GRAPH_* no servidor.`);
+  }
+  tokenCache = { token: data.access_token, expira: Date.now() + (Number(data.expires_in) || 3600) * 1000 };
+  return tokenCache.token;
+}
+
+/** Endereço base e cabeçalhos para falar com o Graph, conforme o modo configurado. */
+async function graph(connectionKey: string = DEFAULT_CONNECTION_KEY): Promise<{ url: string; headers: Record<string, string> }> {
+  if (graphDiretoConfigurado()) {
+    return { url: GRAPH_URL, headers: { Authorization: `Bearer ${await tokenDoAplicativo()}`, "Content-Type": "application/json" } };
+  }
+  const lovableKey = env("LOVABLE_API_KEY") || env("CUSTOM_LOVABLE_API_KEY");
   if (!lovableKey) {
     throw new Error(
-      "Chave da plataforma indisponível no servidor. Publique o app novamente para reativar a integração.",
+      "Integração de e-mail não configurada: falta o aplicativo da empresa no Microsoft (MS_GRAPH_TENANT_ID, MS_GRAPH_CLIENT_ID e MS_GRAPH_CLIENT_SECRET).",
     );
   }
-  const connKey = (process.env[connectionKey] || "").trim();
+  const connKey = env(connectionKey);
   if (!connKey) {
     throw new Error(
       `Conta Microsoft não vinculada a este projeto (${connectionKey}). Abra Integrações e conecte a conta desta caixa de e-mail.`,
     );
   }
   return {
-    Authorization: `Bearer ${lovableKey}`,
-    "X-Connection-Api-Key": connKey,
-    "Content-Type": "application/json",
+    url: GATEWAY_URL,
+    headers: { Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": connKey, "Content-Type": "application/json" },
   };
 }
 
@@ -62,6 +110,11 @@ export interface OutlookProfile {
 
 function friendlyError(prefix: string, status: number, data: any): Error {
   const code = data?.error?.code || data?.type || "";
+  if (graphDiretoConfigurado() && (status === 401 || status === 403 || code === "ErrorAccessDenied")) {
+    return new Error(
+      `${prefix}: a Microsoft negou acesso a esta caixa. Confira no Entra se o aplicativo tem Mail.ReadWrite e Mail.Send (permissões de aplicativo) com consentimento do administrador.`,
+    );
+  }
   if (status === 401) {
     return new Error(
       `${prefix}: acesso recusado pela Microsoft. A conta desta caixa precisa ser reconectada em Integrações.`,
@@ -76,16 +129,22 @@ function friendlyError(prefix: string, status: number, data: any): Error {
     return new Error(`${prefix}: o e-mail original não foi encontrado na caixa (pode ter sido excluído).`);
   }
   if (status === 404) {
-    return new Error(`${prefix}: caixa de e-mail não encontrada na conta conectada.`);
+    return new Error(graphDiretoConfigurado()
+      ? `${prefix}: caixa de e-mail não encontrada no Microsoft 365 (confira o endereço do canal).`
+      : `${prefix}: caixa de e-mail não encontrada na conta conectada.`);
   }
   const msg = data?.error?.message || data?.message || JSON.stringify(data);
   return new Error(`${prefix} [${status}]: ${msg}`);
 }
 
 export async function getOutlookProfile(connectionKey: string = DEFAULT_CONNECTION_KEY): Promise<OutlookProfile> {
-  const res = await fetch(`${GATEWAY_URL}/me?$select=id,displayName,mail,userPrincipalName`, {
-    headers: getAuthHeaders(connectionKey),
-  });
+  if (graphDiretoConfigurado()) {
+    // O aplicativo da empresa não é uma caixa: valida o login e devolve sem e-mail (cada canal usa a própria caixa).
+    await tokenDoAplicativo();
+    return { displayName: "Aplicativo da empresa (Microsoft 365)" };
+  }
+  const g = await graph(connectionKey);
+  const res = await fetch(`${g.url}/me?$select=id,displayName,mail,userPrincipalName`, { headers: g.headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw friendlyError("Falha ao consultar a conta Microsoft", res.status, data);
   return data;
@@ -95,6 +154,10 @@ export async function getOutlookProfile(connectionKey: string = DEFAULT_CONNECTI
 function mailboxPath(mailbox: string | null | undefined, connectedEmail: string | null | undefined) {
   const target = (mailbox || "").trim().toLowerCase();
   const own = (connectedEmail || "").trim().toLowerCase();
+  if (graphDiretoConfigurado()) {
+    if (!target) throw new Error("Caixa de e-mail não informada no canal.");
+    return `/users/${encodeURIComponent(target)}`;
+  }
   if (!target || target === own) return "/me";
   return `/users/${encodeURIComponent(target)}`;
 }
@@ -113,8 +176,9 @@ export async function listUnreadMessages(ctx: MailboxContext, limit = 25): Promi
     "$select": "id,internetMessageId,subject,bodyPreview,body,from,toRecipients,receivedDateTime,hasAttachments,isRead,conversationId",
   });
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const res = await fetch(`${GATEWAY_URL}${base}/mailFolders/inbox/messages?${params.toString()}`, {
-    headers: getAuthHeaders(ctx.connectionKey),
+  const g = await graph(ctx.connectionKey);
+  const res = await fetch(`${g.url}${base}/mailFolders/inbox/messages?${params.toString()}`, {
+    headers: g.headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw friendlyError("Falha ao ler a caixa de entrada", res.status, data);
@@ -123,9 +187,10 @@ export async function listUnreadMessages(ctx: MailboxContext, limit = 25): Promi
 
 export async function markMessageAsRead(ctx: MailboxContext, messageId: string): Promise<void> {
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const res = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(messageId)}`, {
+  const g = await graph(ctx.connectionKey);
+  const res = await fetch(`${g.url}${base}/messages/${encodeURIComponent(messageId)}`, {
     method: "PATCH",
-    headers: getAuthHeaders(ctx.connectionKey),
+    headers: g.headers,
     body: JSON.stringify({ isRead: true }),
   });
   if (!res.ok) {
@@ -164,13 +229,14 @@ export async function resolveMessageId(
   internetMessageId?: string | null,
 ): Promise<string> {
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const headers = getAuthHeaders(ctx.connectionKey);
-  const res = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(messageId)}?$select=id`, { headers });
+  const g = await graph(ctx.connectionKey);
+  const headers = g.headers;
+  const res = await fetch(`${g.url}${base}/messages/${encodeURIComponent(messageId)}?$select=id`, { headers });
   if (res.ok) return messageId;
   const data = await res.json().catch(() => ({}));
   if (res.status !== 404 || !internetMessageId) throw friendlyError("Falha ao localizar e-mail", res.status, data);
   const filter = `internetMessageId eq '${internetMessageId.replace(/'/g, "''")}'`;
-  const sRes = await fetch(`${GATEWAY_URL}${base}/messages?$filter=${encodeURIComponent(filter)}&$select=id&$top=1`, { headers });
+  const sRes = await fetch(`${g.url}${base}/messages?$filter=${encodeURIComponent(filter)}&$select=id&$top=1`, { headers });
   const sData = await sRes.json().catch(() => ({}));
   if (!sRes.ok) throw friendlyError("Falha ao localizar e-mail", sRes.status, sData);
   const found = sData?.value?.[0]?.id;
@@ -194,23 +260,24 @@ export async function replyToMessage(
     }
   }
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const headers = getAuthHeaders(ctx.connectionKey);
+  const g = await graph(ctx.connectionKey);
+  const headers = g.headers;
   // 1) cria rascunho de resposta
-  const draftRes = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(messageId)}/${replyAll ? "createReplyAll" : "createReply"}`, {
+  const draftRes = await fetch(`${g.url}${base}/messages/${encodeURIComponent(messageId)}/${replyAll ? "createReplyAll" : "createReply"}`, {
     method: "POST", headers, body: JSON.stringify({}),
   });
   const draft = await draftRes.json().catch(() => ({}));
   if (!draftRes.ok) throw friendlyError("Falha ao criar resposta", draftRes.status, draft);
   const quoted = draft?.body?.content || "";
   // 2) define corpo (nova resposta + histórico citado)
-  const patchRes = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(draft.id)}`, {
+  const patchRes = await fetch(`${g.url}${base}/messages/${encodeURIComponent(draft.id)}`, {
     method: "PATCH", headers,
     body: JSON.stringify({ body: { contentType: "HTML", content: `${html}<br/>${quoted}` } }),
   });
   if (!patchRes.ok) throw friendlyError("Falha ao montar resposta", patchRes.status, await patchRes.json().catch(() => ({})));
   // 3) anexa imagens inline (assinatura)
   for (const img of images) {
-    const aRes = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(draft.id)}/attachments`, {
+    const aRes = await fetch(`${g.url}${base}/messages/${encodeURIComponent(draft.id)}/attachments`, {
       method: "POST", headers,
       body: JSON.stringify({
         "@odata.type": "#microsoft.graph.fileAttachment",
@@ -221,7 +288,7 @@ export async function replyToMessage(
     if (!aRes.ok) throw friendlyError("Falha ao anexar assinatura", aRes.status, await aRes.json().catch(() => ({})));
   }
   // 4) envia
-  const sendRes = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(draft.id)}/send`, {
+  const sendRes = await fetch(`${g.url}${base}/messages/${encodeURIComponent(draft.id)}/send`, {
     method: "POST", headers,
   });
   if (!sendRes.ok) throw friendlyError("Falha ao enviar e-mail", sendRes.status, await sendRes.json().catch(() => ({})));
@@ -232,8 +299,9 @@ export interface Recipient { address: string; name?: string; kind: "to" | "cc" }
 /** Lê destinatários (Para e Cópia) de uma mensagem. */
 export async function getMessageRecipients(ctx: MailboxContext, messageId: string): Promise<Recipient[]> {
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const res = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(messageId)}?$select=toRecipients,ccRecipients`, {
-    headers: getAuthHeaders(ctx.connectionKey),
+  const g = await graph(ctx.connectionKey);
+  const res = await fetch(`${g.url}${base}/messages/${encodeURIComponent(messageId)}?$select=toRecipients,ccRecipients`, {
+    headers: g.headers,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw friendlyError("Falha ao ler destinatários", res.status, data);
@@ -256,6 +324,7 @@ export async function sendNewMail(
     }
   }
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
+  const g = await graph(ctx.connectionKey);
   const message: Record<string, unknown> = {
     subject: opts.subject,
     body: { contentType: "HTML", content: opts.html },
@@ -268,9 +337,9 @@ export async function sendNewMail(
       isInline: true, contentId: img.cid,
     }));
   }
-  const res = await fetch(`${GATEWAY_URL}${base}/sendMail`, {
+  const res = await fetch(`${g.url}${base}/sendMail`, {
     method: "POST",
-    headers: getAuthHeaders(ctx.connectionKey),
+    headers: g.headers,
     body: JSON.stringify({ message, saveToSentItems: true }),
   });
   if (!res.ok) throw friendlyError("Falha ao enviar e-mail", res.status, await res.json().catch(() => ({})));
@@ -285,7 +354,8 @@ export async function listMessagesSince(ctx: MailboxContext, desdeIso: string, l
     "$select": "id,internetMessageId,subject,bodyPreview,from,receivedDateTime,hasAttachments,isRead",
   });
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const res = await fetch(`${GATEWAY_URL}${base}/mailFolders/inbox/messages?${params.toString()}`, { headers: getAuthHeaders(ctx.connectionKey) });
+  const g = await graph(ctx.connectionKey);
+  const res = await fetch(`${g.url}${base}/mailFolders/inbox/messages?${params.toString()}`, { headers: g.headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw friendlyError("Falha ao ler a caixa de entrada", res.status, data);
   return (data?.value ?? []) as OutlookMessage[];
@@ -296,7 +366,8 @@ export type OutlookAnexo = { id: string; name: string; contentType: string; size
 /** Anexos de arquivo de um e-mail (conteúdo em base64). */
 export async function listFileAttachments(ctx: MailboxContext, messageId: string): Promise<OutlookAnexo[]> {
   const base = mailboxPath(ctx.mailbox, ctx.connectedEmail);
-  const res = await fetch(`${GATEWAY_URL}${base}/messages/${encodeURIComponent(messageId)}/attachments`, { headers: getAuthHeaders(ctx.connectionKey) });
+  const g = await graph(ctx.connectionKey);
+  const res = await fetch(`${g.url}${base}/messages/${encodeURIComponent(messageId)}/attachments`, { headers: g.headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw friendlyError("Falha ao ler os anexos", res.status, data);
   return ((data?.value ?? []) as any[])

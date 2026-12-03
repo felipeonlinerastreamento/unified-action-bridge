@@ -143,15 +143,16 @@ export function EmailChannelsConfig() {
                       <span className="text-destructive">⚠ {a.key}: {a.error}</span>
                     ) : (
                       <>
-                        {a.name ? `${a.name} • ` : ""}
-                        <span className="font-medium text-foreground">{a.email}</span>
+                        {a.name ? `${a.name}${a.email ? " • " : ""}` : ""}
+                        {a.email && <span className="font-medium text-foreground">{a.email}</span>}
                       </>
                     )}
                   </div>
                 ))}
                 <div className="text-xs text-muted-foreground pt-1">
-                  Cada caixa (suporte@, comercial@…) precisa ter a sua própria conta conectada em Integrações — uma conta
-                  só consegue ler a própria caixa.
+                  {conn.data.direto
+                    ? "Aplicativo da empresa no Microsoft 365: lê e envia por qualquer caixa da empresa (suporte@, comercial@…). Basta cadastrar o canal com o endereço da caixa."
+                    : "Cada caixa (suporte@, comercial@…) precisa ter a sua própria conta conectada em Integrações — uma conta só consegue ler a própria caixa."}
                 </div>
               </div>
             </>
@@ -163,7 +164,7 @@ export function EmailChannelsConfig() {
                   Nenhuma conta Microsoft conectada
                 </div>
                 <div className="text-xs text-muted-foreground max-w-2xl">
-                  Abra as Integrações do projeto e conecte a conta Microsoft de cada caixa que deve virar atendimento.
+                  Falta o aplicativo da empresa no Microsoft Entra (MS_GRAPH_TENANT_ID, MS_GRAPH_CLIENT_ID e MS_GRAPH_CLIENT_SECRET nos segredos do servidor).
                 </div>
                 {conn.data?.error && (
                   <div className="text-[11px] text-muted-foreground bg-muted-foreground/10 p-2 rounded max-w-2xl">
