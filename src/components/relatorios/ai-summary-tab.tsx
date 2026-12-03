@@ -15,6 +15,7 @@ import { exportToCSV } from "@/components/relatorios/export-utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useServerFn } from "@tanstack/react-start";
 import { ehPerguntaFinanceira } from "@/lib/finance";
+import { agruparAbertos, ehPerguntaAbertos, resumoAbertosParaIa, tabelaAbertosMarkdown, type GrupoOperador, type TicketAberto } from "@/lib/relatorio-abertos";
 import { contextoFinanceiroIA } from "@/lib/finance.functions";
 
 type Interaction = {
@@ -35,6 +36,7 @@ const SUGGESTIONS_FIN = [
 ];
 
 const SUGGESTIONS = [
+  "Relatório dos atendimentos em aberto por operador, com data de abertura e dias em aberto.",
   "Faça um resumo geral da operação no período.",
   "Quais operadores tiveram melhor e pior desempenho?",
   "Quais os principais motivos de atendimento e como reduzi-los?",
@@ -47,6 +49,9 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<Interaction[]>([]);
+  // Relatório de atendimentos em aberto: tabela real (fora da IA), mostrada abaixo da resposta.
+  const [abertos, setAbertos] = useState<GrupoOperador[] | null>(null);
+  const [abertosMd, setAbertosMd] = useState("");
   const answerRef = useRef<HTMLDivElement>(null);
   const { hasRole } = useAuth();
   const isAdmin = hasRole("admin");
@@ -125,6 +130,8 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
     if (!text || loading) return;
     setLoading(true);
     setAnswer("");
+    setAbertos(null);
+    setAbertosMd("");
     try {
       const { data: sess } = await supabase.auth.getSession();
       // Perguntas financeiras: só administradores; os números vêm calculados do Financeiro.
@@ -139,11 +146,44 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
         const r = await finContexto({ data: { dateFrom, dateTo } });
         finText = r.texto;
       }
+      // Atendimentos em aberto: a lista vem do banco (todos os abertos, não só os do período) e a
+      // tabela é montada aqui; a IA só escreve o resumo. Assim nada é inventado nem cortado.
+      let abertosTabela = "";
+      let abertosTexto = "";
+      if (ehPerguntaAbertos(text)) {
+        const lista: any[] = [];
+        for (let de = 0; de < 5000; de += 1000) {
+          const { data, error } = await supabase
+            .from("service_tickets")
+            .select("protocol_number, attendance_id, contact_name, sector, status, assigned_to, created_at")
+            .in("status", ["aberto", "em_andamento", "reaberto"] as any)
+            .order("created_at", { ascending: true })
+            .range(de, de + 999);
+          if (error) throw error;
+          lista.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        const { data: perfis } = await supabase.from("profiles").select("user_id, name");
+        const nomes = new Map<string, string>(((perfis || []) as any[]).map((p) => [p.user_id, p.name || "Sem nome"]));
+        const itens: TicketAberto[] = lista.map((t) => ({
+          protocolo: String(t.protocol_number ?? t.attendance_id ?? "—"),
+          operador: t.assigned_to ? nomes.get(t.assigned_to) || "Sem nome" : "Sem responsável",
+          setor: t.sector ?? null,
+          contato: t.contact_name ?? null,
+          status: String(t.status || "").replace("_", " "),
+          abertoEm: t.created_at,
+        }));
+        const grupos = agruparAbertos(itens);
+        abertosTabela = tabelaAbertosMarkdown(grupos);
+        setAbertos(grupos);
+        setAbertosMd(abertosTabela);
+        abertosTexto = `## Atendimentos em aberto hoje (todos, qualquer data de abertura), por operador:\n${resumoAbertosParaIa(grupos) || "nenhum"}\n\nA TABELA COMPLETA (protocolo, contato, setor, status, data de abertura e dias em aberto) SERÁ ANEXADA AUTOMATICAMENTE abaixo da sua resposta. NÃO repita a tabela: escreva só um resumo curto (até 8 linhas) com o total, quem tem mais pendências e os casos mais antigos.`;
+      }
       const prompt = `Você é um analista ${finText ? "financeiro e de operação" : "de operação"}. Responda em português, de forma objetiva, com bullets, tabelas em markdown e números quando possível.${finText ? " Use SOMENTE os números dos dados financeiros abaixo; não invente valores. Quando pedirem um relatório (DRE, inadimplentes, contas), traga a tabela/lista completa e um resumo no topo." : ""}
 
 ## Dados do sistema (relatórios) no período:
 ${contextText || "(sem dados carregados)"}
-${finText ? `\n${finText}\n` : ""}
+${finText ? `\n${finText}\n` : ""}${abertosTexto ? `\n${abertosTexto}\n` : ""}
 
 ## Pergunta do gestor:
 ${text}`;
@@ -194,10 +234,10 @@ ${text}`;
           }
         }
       }
-      if (!acc) acc = "Sem resposta da IA.";
+      if (!acc) acc = abertosTabela ? "Lista de atendimentos em aberto abaixo." : "Sem resposta da IA.";
       setAnswer(acc);
       persist([
-        { id: crypto.randomUUID(), question: text, answer: acc, createdAt: new Date().toISOString() },
+        { id: crypto.randomUUID(), question: text, answer: abertosTabela ? `${acc}\n\n${abertosTabela}` : acc, createdAt: new Date().toISOString() },
         ...history,
       ]);
       setQuestion("");
@@ -221,7 +261,7 @@ ${text}`;
 
   function exportAnswer() {
     if (!answer) { toast.error("Sem resposta para exportar"); return; }
-    const content = `Resumo IA — ${dateFrom} a ${dateTo}\n\n${answer}`;
+    const content = `Resumo IA — ${dateFrom} a ${dateTo}\n\n${answer}${abertosMd ? `\n\n${abertosMd}` : ""}`;
     const blob = new Blob(["\uFEFF" + content], { type: "text/plain;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -289,7 +329,7 @@ ${text}`;
               {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               Perguntar
             </Button>
-            <Button size="sm" variant="outline" onClick={() => copyText(answer)} disabled={!answer} className="gap-1.5">
+            <Button size="sm" variant="outline" onClick={() => copyText(abertosMd ? `${answer}\n\n${abertosMd}` : answer)} disabled={!answer} className="gap-1.5">
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
               Copiar resposta
             </Button>
@@ -307,9 +347,12 @@ ${text}`;
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div ref={answerRef} className="max-h-[420px] overflow-y-auto text-sm prose prose-sm dark:prose-invert max-w-none">
+          <div ref={answerRef} className="max-h-[640px] overflow-y-auto text-sm prose prose-sm dark:prose-invert max-w-none">
             {answer ? (
-              <ReactMarkdown>{answer}</ReactMarkdown>
+              <>
+                <ReactMarkdown>{answer}</ReactMarkdown>
+                {abertos && <TabelaAbertos grupos={abertos} />}
+              </>
             ) : (
               <p className="text-muted-foreground text-sm">
                 {loading ? "Analisando dados do período…" : "Faça uma pergunta para gerar o resumo."}
@@ -383,6 +426,53 @@ ${text}`;
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
+
+
+/** Tabela dos atendimentos em aberto, por operador, com exportação para planilha (CSV). */
+function TabelaAbertos({ grupos }: { grupos: GrupoOperador[] }) {
+  const total = grupos.reduce((n, g) => n + g.itens.length, 0);
+  const exportar = () =>
+    exportToCSV(
+      grupos.flatMap((g) => g.itens.map((t) => ({
+        Operador: g.operador, Protocolo: t.protocolo, Contato: t.contato ?? "", Setor: t.setor ?? "", Status: t.status,
+        "Aberto em": new Date(t.abertoEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }), "Dias em aberto": t.dias,
+      }))),
+      "atendimentos-em-aberto",
+    );
+  return (
+    <div className="not-prose mt-3 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">{total} atendimento(s) em aberto · {grupos.length} operador(es)</span>
+        <Button size="sm" variant="outline" className="gap-1.5" onClick={exportar}><Download className="h-3.5 w-3.5" /> Exportar planilha</Button>
+      </div>
+      {grupos.map((g) => (
+        <div key={g.operador} className="rounded-md border">
+          <div className="flex items-center justify-between bg-muted/50 px-2 py-1.5 text-xs font-semibold">
+            <span>{g.operador}</span>
+            <span className="text-muted-foreground">{g.itens.length} em aberto · mais antigo {g.maiorAtraso} dia(s)</span>
+          </div>
+          <table className="w-full text-xs">
+            <thead><tr className="text-left text-muted-foreground">
+              <th className="px-2 py-1 font-medium">Protocolo</th><th className="px-2 py-1 font-medium">Contato</th>
+              <th className="px-2 py-1 font-medium">Setor</th><th className="px-2 py-1 font-medium">Status</th>
+              <th className="px-2 py-1 font-medium">Aberto em</th><th className="px-2 py-1 text-right font-medium">Dias em aberto</th>
+            </tr></thead>
+            <tbody>
+              {g.itens.map((t) => (
+                <tr key={t.protocolo + t.abertoEm} className="border-t">
+                  <td className="px-2 py-1">{t.protocolo}</td><td className="px-2 py-1">{t.contato ?? "—"}</td>
+                  <td className="px-2 py-1">{t.setor ?? "—"}</td><td className="px-2 py-1">{t.status}</td>
+                  <td className="px-2 py-1">{new Date(t.abertoEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
+                  <td className={`px-2 py-1 text-right ${t.dias > 7 ? "font-semibold text-destructive" : ""}`}>{t.dias}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
     </div>
   );
 }
