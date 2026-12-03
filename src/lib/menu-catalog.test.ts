@@ -31,7 +31,7 @@ describe("Grupo Aplicações", () => {
     assert.equal(section("agenda.mapa"), "agenda");
   });
   test("outros menus não mudam de lugar", () => {
-    assert.equal(section("estoque"), "main");
+    assert.equal(section("contatos"), "main");
     assert.equal(section("config.assistente-ia"), "config");
   });
   test("grupo abre nas páginas das aplicações", () => {
