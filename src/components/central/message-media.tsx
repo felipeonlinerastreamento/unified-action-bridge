@@ -1,4 +1,5 @@
 import { FileText, Download, User, Phone, MapPin, PhoneMissed, PhoneIncoming } from "lucide-react";
+import { AudioPlayer } from "./audio-player";
 
 type Props = {
   mediaUrl?: string | null;
@@ -80,14 +81,7 @@ export function MessageMediaContent({ mediaUrl, mediaType, className, compact }:
   if (!mediaUrl) return null;
 
   if (mediaType === "audio") {
-    return (
-      <audio
-        controls
-        preload="metadata"
-        src={mediaUrl}
-        className={`w-full ${compact ? "max-w-[220px] h-9" : "max-w-[280px]"} ${className || ""}`}
-      />
-    );
+    return <AudioPlayer src={mediaUrl} compact={compact} className={className} />;
   }
 
   if (mediaType === "image") {
