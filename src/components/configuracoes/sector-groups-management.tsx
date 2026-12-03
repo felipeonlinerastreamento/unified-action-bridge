@@ -451,7 +451,7 @@ export function SectorGroupsManagement() {
                 </div>
 
                   <div className="space-y-4">
-                    {(["main", "crm", "apps", "agenda", "config"] as const).map((cat) => {
+                    {(["main", "gestao", "crm", "apps", "agenda", "config"] as const).map((cat) => {
                       const items = MENU_CATALOG.filter((m) => menuSectionOf(m) === cat);
                       const catLabel = MENU_SECTION_LABELS[cat];
                       const catSlugs = items.map((i) => i.slug);

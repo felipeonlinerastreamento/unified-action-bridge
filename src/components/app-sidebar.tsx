@@ -1,6 +1,6 @@
 import logoPin from "@/assets/logo-online-pin.png";
 import logoFull from "@/assets/logo-online-horizontal.png";
-import { Wallet, WifiOff, ShieldAlert } from "lucide-react";
+import { Wallet, WifiOff, ShieldAlert, Briefcase } from "lucide-react";
 import { useFinanceAccess } from "@/components/financeiro/use-fin";
 import {
   LayoutDashboard,
@@ -11,7 +11,6 @@ import {
   BarChart3,
   Settings,
   LogOut,
-  Building2,
   UserPlus,
   Bot,
   MessageCircle,
@@ -45,7 +44,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
-import { URL_TO_MENU_SLUG, isApplicationPath } from "@/lib/menu-catalog";
+import { URL_TO_MENU_SLUG, isApplicationPath, isContatosPath, isGestaoPath } from "@/lib/menu-catalog";
 import { useEffect, useState } from "react";
 import { useSidebarCounters } from "@/hooks/use-sidebar-counters";
 import { useTheme } from "@/hooks/use-theme";
@@ -74,11 +73,7 @@ const mainItems = [
   { title: "Chat", url: "/central", icon: Headphones },
   { title: "CRM", url: "/crm", icon: UserPlus },
   { title: "Contatos", url: "/contatos", icon: Users },
-  { title: "Empresas", url: "/empresas", icon: Building2 },
   { title: "Estoque", url: "/estoque", icon: Boxes },
-  { title: "Contratos", url: "/contratos", icon: FileSignature },
-  { title: "Relatórios", url: "/relatorios", icon: BarChart3 },
-  
   { title: "Chat com Operadores", url: "/chat-operadores", icon: MessageCircle },
 ];
 
@@ -161,6 +156,23 @@ export function AppSidebar() {
   const [agendaOpen, setAgendaOpen] = useState(isAgendaActive);
   useEffect(() => { if (isAppsActive) setAppsOpen(true); }, [isAppsActive]);
   useEffect(() => { if (isAgendaActive) setAgendaOpen(true); }, [isAgendaActive]);
+  // Contatos: aba Contatos e aba Empresas, cada uma com sua permissão.
+  const canContatos = canSeeUrl("/contatos");
+  const canEmpresas = canSeeUrl("/empresas");
+  const showContatos = canContatos || canEmpresas;
+  const contatosUrl = canContatos ? "/contatos" : "/empresas";
+
+  // Gestão: RH (admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
+  const isGestaoActive = isGestaoPath(location.pathname);
+  const [gestaoOpen, setGestaoOpen] = useState(isGestaoActive);
+  useEffect(() => { if (isGestaoActive) setGestaoOpen(true); }, [isGestaoActive]);
+  const gestaoLinks = [
+    { show: isAdmin, title: "RH", url: "/rh", icon: UserCog },
+    { show: canSeeUrl("/contratos"), title: "Contratos", url: "/contratos", icon: FileSignature },
+    { show: canFinance, title: "Financeiro", url: "/financeiro", icon: Wallet },
+    { show: canSeeUrl("/relatorios"), title: "Relatórios", url: "/relatorios", icon: BarChart3 },
+  ];
+
   const appLinks = [
     { show: showPainelTv, title: "Painel TV", url: "/painel-tv", icon: Monitor },
     { show: showAssistente, title: "Assistente IA", url: "/assistente-ia", icon: Bot },
@@ -226,15 +238,15 @@ export function AppSidebar() {
 
               {/* Demais itens (pulando Dashboard) */}
               {mainItems.slice(1)
-                .filter((item) => canSeeUrl(item.url))
+                .filter((item) => (item.url === "/contatos" ? showContatos : canSeeUrl(item.url)))
                 .map((item) => (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
-                    isActive={location.pathname.startsWith(item.url)}
+                    isActive={item.url === "/contatos" ? isContatosPath(location.pathname) : location.pathname.startsWith(item.url)}
                     tooltip={item.title}
                   >
-                    <Link to={item.url}>
+                    <Link to={item.url === "/contatos" ? contatosUrl : item.url}>
                       <item.icon className="h-4 w-4" />
                       <span>{item.title}</span>
                       {item.url === "/central" && assignedChats > 0 && (
@@ -252,26 +264,33 @@ export function AppSidebar() {
                 </SidebarMenuItem>
               ))}
 
-              {isAdmin && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={location.pathname.startsWith("/rh")} tooltip="RH">
-                    <Link to="/rh">
-                      <UserCog className="h-4 w-4" />
-                      <span>RH</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
-
-              {canFinance && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={location.pathname.startsWith("/financeiro")} tooltip="Financeiro">
-                    <Link to="/financeiro">
-                      <Wallet className="h-4 w-4" />
-                      <span>Financeiro</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
+              {/* Gestão: RH (admin), Contratos, Financeiro (lista fin_acesso) e Relatórios */}
+              {gestaoLinks.some((g) => g.show) && (
+                <Collapsible open={gestaoOpen} onOpenChange={setGestaoOpen} className="group/gestao">
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton isActive={isGestaoActive} tooltip="Gestão">
+                        <Briefcase className="h-4 w-4" />
+                        <span>Gestão</span>
+                        <ChevronDown className="ml-auto h-4 w-4 transition-transform group-data-[state=open]/gestao:rotate-180" />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {gestaoLinks.filter((g) => g.show).map((g) => (
+                          <SidebarMenuSubItem key={g.url}>
+                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith(g.url)}>
+                              <Link to={g.url}>
+                                <g.icon className="h-3.5 w-3.5" />
+                                <span>{g.title}</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
               )}
 
               {/* Auditoria — visível para Admin e Gestor (atalho fora de Configurações) */}

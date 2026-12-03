@@ -1,6 +1,6 @@
 import { describe, it as test } from "node:test";
 import { strict as assert } from "node:assert";
-import { MENU_CATALOG, URL_TO_MENU_SLUG, DEFAULT_OPERATOR_MENUS, canAccessAgendaPath, isApplicationPath, menuSectionOf } from "./menu-catalog";
+import { MENU_CATALOG, URL_TO_MENU_SLUG, DEFAULT_OPERATOR_MENUS, canAccessAgendaPath, isApplicationPath, isContatosPath, isGestaoPath, menuSectionOf } from "./menu-catalog";
 
 describe("Liberação individual da Agenda", () => {
   for (const submenu of ["atividades", "timeline", "mapa", "solicitacoes"]) {
@@ -39,5 +39,26 @@ describe("Grupo Aplicações", () => {
     assert.equal(isApplicationPath("/painel-tv"), true);
     assert.equal(isApplicationPath("/configuracoes/assistente-ia"), false);
     assert.equal(isApplicationPath("/crm"), false);
+  });
+});
+
+describe("Grupo Gestão e abas de Contatos", () => {
+  const section = (slug: string) => menuSectionOf(MENU_CATALOG.find((m) => m.slug === slug)!);
+  test("Contratos e Relatórios ficam em Gestão, com o mesmo slug de permissão", () => {
+    assert.equal(section("contratos"), "gestao");
+    assert.equal(section("relatorios"), "gestao");
+    assert.equal(URL_TO_MENU_SLUG["/contratos"], "contratos");
+    assert.equal(URL_TO_MENU_SLUG["/relatorios"], "relatorios");
+  });
+  test("grupo Gestão abre nas páginas dele", () => {
+    for (const p of ["/rh", "/contratos", "/financeiro/agenda", "/relatorios"]) assert.equal(isGestaoPath(p), true);
+    assert.equal(isGestaoPath("/contatos"), false);
+  });
+  test("Empresas é aba de Contatos e mantém a permissão própria", () => {
+    assert.equal(URL_TO_MENU_SLUG["/empresas"], "empresas");
+    assert.equal(section("empresas"), "main");
+    assert.equal(isContatosPath("/empresas"), true);
+    assert.equal(isContatosPath("/contatos"), true);
+    assert.equal(isContatosPath("/contratos"), false);
   });
 });

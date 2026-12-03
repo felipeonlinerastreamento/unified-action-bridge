@@ -17,7 +17,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   // CRM: uma entrada por aba (gerada da lista de abas do CRM).
   ...CRM_TABS.map((t) => ({ slug: crmTabSlug(t.key), label: `CRM — ${t.label}`, category: "main" as const })),
   { slug: "contatos", label: "Contatos", category: "main" },
-  { slug: "empresas", label: "Empresas", category: "main" },
+  { slug: "empresas", label: "Contatos — aba Empresas", category: "main" },
   { slug: "estoque", label: "Estoque", category: "main" },
   { slug: "contratos", label: "Contratos", category: "main" },
   { slug: "reconnect", label: "Reconnect", category: "main" },
@@ -107,13 +107,29 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
 export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos", "gamificacao"];
 
+// Grupo "Gestão" do menu lateral: RH (só admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
+// RH e Financeiro não entram na liberação por setor; Contratos e Relatórios seguem pelo slug de sempre.
+export const GESTAO_MENU_URLS = ["/rh", "/contratos", "/financeiro", "/relatorios"] as const;
+export const GESTAO_MENU_SLUGS = ["contratos", "relatorios"];
+
+export function isGestaoPath(pathname: string): boolean {
+  return GESTAO_MENU_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));
+}
+
+/** Contatos e Empresas são abas do mesmo menu "Contatos". */
+export const CONTATOS_TAB_URLS = ["/contatos", "/empresas"] as const;
+export function isContatosPath(pathname: string): boolean {
+  return CONTATOS_TAB_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));
+}
+
 export function isApplicationPath(pathname: string): boolean {
   return APPLICATION_MENU_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));
 }
 
-export type MenuSection = "main" | "crm" | "apps" | "agenda" | "config";
+export type MenuSection = "main" | "gestao" | "crm" | "apps" | "agenda" | "config";
 export const MENU_SECTION_LABELS: Record<MenuSection, string> = {
   main: "Menu Principal",
+  gestao: "Gestão",
   crm: "CRM (abas)",
   apps: "Aplicações",
   agenda: "Aplicações — Agenda",
@@ -125,6 +141,7 @@ export function menuSectionOf(entry: MenuEntry): MenuSection {
   if (entry.slug.startsWith("crm.")) return "crm";
   if (entry.slug.startsWith("agenda.")) return "agenda";
   if (APPLICATION_MENU_SLUGS.includes(entry.slug)) return "apps";
+  if (GESTAO_MENU_SLUGS.includes(entry.slug)) return "gestao";
   return entry.category;
 }
 
