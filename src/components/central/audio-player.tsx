@@ -2,15 +2,17 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Play, Pause, Download, Loader2 } from "lucide-react";
 import { formatarTempoAudio, proximaVelocidade } from "@/lib/audio-player";
 
-type Props = { src: string; compact?: boolean; className?: string };
+type Props = { src: string; compact?: boolean; className?: string; duracaoConhecida?: number };
 
 /** Player de áudio no estilo do WhatsApp: botão de play, barra, tempo e velocidade. */
-export function AudioPlayer({ src, compact, className }: Props) {
+export function AudioPlayer({ src, compact, className, duracaoConhecida }: Props) {
   const ref = useRef<HTMLAudioElement | null>(null);
   const [tocando, setTocando] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [atual, setAtual] = useState(0);
-  const [duracao, setDuracao] = useState(0);
+  const [duracaoMeta, setDuracao] = useState(0);
+  // Áudio gravado no navegador às vezes não informa a duração (Infinity): usa a medida na gravação.
+  const duracao = duracaoMeta || duracaoConhecida || 0;
   const [velocidade, setVelocidade] = useState(1);
   const [erro, setErro] = useState(false);
 
