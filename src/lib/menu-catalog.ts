@@ -29,6 +29,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   { slug: "agenda.solicitacoes", label: "Agenda — Solicitações", category: "main" },
   { slug: "chat-operadores", label: "Comunicação interna — Chat", category: "main" },
   { slug: "painel-tv", label: "Painel TV (Monitoramento)", category: "main" },
+  { slug: "online360", label: "Online 360 (abre em nova aba)", category: "main" },
   { slug: "gamificacao", label: "Gamificação", category: "config" },
   { slug: "assistente-ia", label: "Assistente IA", category: "main" },
 
@@ -104,7 +105,10 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 // Itens do grupo "Aplicações" do menu lateral (a Agenda entra com seus submenus).
 // Gamificação fica dentro de Configurações (pedido do Felipe, 03/12/2026).
 export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda"] as const;
-export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos"];
+export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos", "online360"];
+
+/** Online 360 (PCM e gestão de frota) roda em outro endereço; o menu abre em nova aba. */
+export const ONLINE360_URL = "https://online360-rastreamento.fly.dev";
 
 // Grupo "Gestão" do menu lateral: RH (só admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
 // RH e Financeiro não entram na liberação por setor; Contratos e Relatórios seguem pelo slug de sempre.
