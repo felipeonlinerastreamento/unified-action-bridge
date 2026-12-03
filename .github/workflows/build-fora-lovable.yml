@@ -51,4 +51,4 @@ jobs:
         run: |
           # o token pode ter sido colado com quebras de linha (cópia do console do Windows)
           export FLY_API_TOKEN="$(printf '%s' "$FLY_API_TOKEN" | tr -d '\r\n')"
-          flyctl deploy -a gestao-online --config fly.toml --remote-only --ha=false --yes
+          flyctl deploy -a gestao-online --config fly.toml --local-only --ha=false --yes  # build no runner do GitHub (o builder remoto travava)
