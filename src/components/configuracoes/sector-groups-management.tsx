@@ -39,6 +39,7 @@ interface Sector {
   description: string | null;
   is_active: boolean;
   group_id: string | null;
+  restringir_atendimentos?: boolean | null;
 }
 
 export function SectorGroupsManagement() {
@@ -63,6 +64,9 @@ export function SectorGroupsManagement() {
   const [deleteSectorId, setDeleteSectorId] = useState<string | null>(null);
 
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  // Janela única do setor: nome, ativo, atendimentos restritos e menus (o grupo fica por trás, um por setor).
+  const [setorAtual, setSetorAtual] = useState<Sector | null>(null);
+  const [restringir, setRestringir] = useState(false);
 
   const { data: groups = [], isLoading } = useQuery({
     queryKey: ["sector-groups"],
@@ -95,9 +99,14 @@ export function SectorGroupsManagement() {
   const resetForm = () => {
     setName(""); setDescription(""); setIsActive(true);
     setRestrictMenus(false); setAllowedMenus([]); setCanFinalizeWithoutMessage(false);
-    setEditing(null);
+    setEditing(null); setSetorAtual(null); setRestringir(false);
   };
-  const openCreate = () => { resetForm(); setDialogOpen(true); };
+  /** Novo setor: já com os menus padrão de operador. */
+  const openCreate = () => {
+    resetForm();
+    setRestrictMenus(true); setAllowedMenus(DEFAULT_OPERATOR_MENUS);
+    setDialogOpen(true);
+  };
   const openEdit = (g: SectorGroup) => {
     setEditing(g);
     setName(g.name); setDescription(g.description || ""); setIsActive(g.is_active);
@@ -105,6 +114,22 @@ export function SectorGroupsManagement() {
     setAllowedMenus(Array.isArray(g.allowed_menus) ? g.allowed_menus : []);
     setCanFinalizeWithoutMessage(!!g.can_finalize_without_message);
     setDialogOpen(true);
+  };
+
+  /** Grava o setor ligado à janela (nome, descrição, ativo, restrição); tolera banco sem a coluna nova (migração 0098). */
+  const gravarSetor = async (groupId: string) => {
+    const base: any = { name: name.trim(), description: description.trim(), is_active: isActive, group_id: groupId };
+    const comRestricao = { ...base, restringir_atendimentos: restringir };
+    const tentar = async (payload: any) =>
+      setorAtual
+        ? supabase.from("sectors").update(payload).eq("id", setorAtual.id)
+        : supabase.from("sectors").insert(payload);
+    let { error } = await tentar(comRestricao);
+    if (error && /restringir_atendimentos/.test(error.message || "")) {
+      ({ error } = await tentar(base));
+      if (!error) toast.warning("Setor salvo. A opção de atendimentos restritos passa a valer depois da atualização do banco (script 9).");
+    }
+    if (error) throw error;
   };
 
   const saveMutation = useMutation({
@@ -117,17 +142,22 @@ export function SectorGroupsManagement() {
         allowed_menus: restrictMenus ? allowedMenus : null,
         can_finalize_without_message: canFinalizeWithoutMessage,
       };
+      let groupId = editing?.id || null;
       if (editing) {
         const { error } = await supabase.from("sector_groups").update(payload).eq("id", editing.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("sector_groups").insert(payload);
+        const { data, error } = await supabase.from("sector_groups").insert(payload).select("id").single();
         if (error) throw error;
+        groupId = (data as any).id;
       }
+      await gravarSetor(groupId!);
     },
     onSuccess: () => {
-      toast.success(editing ? "Grupo atualizado" : "Grupo criado");
+      toast.success(setorAtual ? "Setor atualizado" : "Setor criado");
       queryClient.invalidateQueries({ queryKey: ["sector-groups"] });
+      queryClient.invalidateQueries({ queryKey: ["local-sectors"] });
+      queryClient.invalidateQueries({ queryKey: ["local-sectors-active"] });
       queryClient.invalidateQueries({ queryKey: ["user-permissions"] });
       setDialogOpen(false); resetForm();
     },
@@ -171,14 +201,16 @@ export function SectorGroupsManagement() {
         g = data as any;
         queryClient.invalidateQueries({ queryKey: ["sector-groups"] });
         queryClient.invalidateQueries({ queryKey: ["local-sectors"] });
-        toast.success(`Grupo "${s.name}" criado para o setor. Marque os menus liberados e salve.`);
       } else {
         const outros = sectors.filter((x) => x.group_id === g!.id && x.id !== s.id).length;
-        if (outros > 0) toast.info(`Os menus são do grupo "${g.name}" e valem também para os outros ${outros} setor(es) dele.`);
+        if (outros > 0) toast.info(`Os menus deste setor valem também para outros ${outros} setor(es) que dividem as mesmas permissões.`);
       }
       openEdit(g!);
+      setSetorAtual(s);
+      setName(s.name); setDescription(s.description || ""); setIsActive(s.is_active);
+      setRestringir(!!s.restringir_atendimentos);
     } catch (e: any) {
-      toast.error(e?.message || "Não foi possível abrir os menus do setor.");
+      toast.error(e?.message || "Não foi possível abrir o setor.");
     }
   };
 
@@ -260,14 +292,14 @@ export function SectorGroupsManagement() {
             <div>
               <CardTitle className="flex items-center gap-2">
                 <FolderTree className="h-5 w-5" />
-                Grupos de Setores
+                Setores
               </CardTitle>
               <CardDescription>
-                Gerencie grupos e seus setores. Clique no grupo para expandir e ver/criar setores.
+                Cada setor tem os menus liberados e as permissões dos operadores dele. Clique no lápis para editar.
               </CardDescription>
             </div>
             <Button onClick={openCreate} size="sm">
-              <Plus className="h-4 w-4 mr-2" /> Novo Grupo
+              <Plus className="h-4 w-4 mr-2" /> Novo setor
             </Button>
           </div>
         </CardHeader>
@@ -276,106 +308,34 @@ export function SectorGroupsManagement() {
             <div className="flex items-center justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
-          ) : groups.length === 0 && ungroupedSectors.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              Nenhum grupo cadastrado. Clique em "Novo Grupo" para começar.
-            </div>
+          ) : sectors.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">Nenhum setor cadastrado. Clique em "Novo setor" para começar.</div>
           ) : (
-            <div className="space-y-2">
-              {groups.map((g) => {
-                const groupSectors = sectors.filter((s) => s.group_id === g.id);
-                const isExpanded = expandedGroups.has(g.id);
-                return (
-                  <Collapsible key={g.id} open={isExpanded} onOpenChange={() => toggleGroup(g.id)}>
-                    <div className="rounded-lg border border-border">
-                      <div className="flex items-center justify-between p-3 bg-muted/30">
-                        <CollapsibleTrigger asChild>
-                          <button className="flex items-center gap-2 text-left flex-1 min-w-0">
-                            {isExpanded ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
-                            <span className="font-medium truncate">{g.name}</span>
-                            <Badge variant="secondary" className="text-xs shrink-0">{groupSectors.length} setor{groupSectors.length !== 1 ? "es" : ""}</Badge>
-                            {!g.is_active && <Badge variant="outline" className="text-xs text-muted-foreground">Inativo</Badge>}
-                          </button>
-                        </CollapsibleTrigger>
-                        <div className="flex items-center gap-1 shrink-0 ml-2">
-                          <Switch
-                            checked={g.is_active}
-                            onCheckedChange={(checked) => toggleGroupMutation.mutate({ id: g.id, active: checked })}
-                          />
-                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Editar grupo ${g.name}`} onClick={(e) => { e.stopPropagation(); openEdit(g); }}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={(e) => { e.stopPropagation(); setDeleteId(g.id); }}>
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
-                        </div>
-                      </div>
-                      <CollapsibleContent>
-                        <div className="p-3 pt-1 space-y-2 border-t border-border">
-                          {groupSectors.length === 0 ? (
-                            <p className="text-sm text-muted-foreground py-2">Nenhum setor neste grupo.</p>
-                          ) : (
-                            groupSectors.map((s) => (
-                              <div key={s.id} className="flex items-center justify-between rounded-md border border-border p-2.5 bg-card">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                                  <span className="text-sm font-medium truncate">{s.name}</span>
-                                  {s.description && <span className="text-xs text-muted-foreground truncate hidden sm:inline">— {s.description}</span>}
-                                  {!s.is_active && <Badge variant="outline" className="text-xs text-muted-foreground">Inativo</Badge>}
-                                </div>
-                                <div className="flex items-center gap-1 shrink-0 ml-2">
-                                  <Switch
-                                    checked={s.is_active}
-                                    onCheckedChange={(checked) => toggleSectorMutation.mutate({ id: s.id, active: checked })}
-                                  />
-                                  <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => menusDoSetor(s)}>Menus</Button>
-                                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditSector(s)}>
-                                    <Pencil className="h-3 w-3" />
-                                  </Button>
-                                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setDeleteSectorId(s.id)}>
-                                    <Trash2 className="h-3 w-3 text-destructive" />
-                                  </Button>
-                                </div>
-                              </div>
-                            ))
-                          )}
-                          <Button variant="outline" size="sm" className="w-full" onClick={() => openCreateSector(g.id)}>
-                            <Plus className="h-3.5 w-3.5 mr-1" /> Adicionar Setor
-                          </Button>
-                        </div>
-                      </CollapsibleContent>
-                    </div>
-                  </Collapsible>
-                );
-              })}
-
-              {ungroupedSectors.length > 0 && (
-                <div className="rounded-lg border border-dashed border-border p-3 space-y-2">
-                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Setores sem grupo</p>
-                  {ungroupedSectors.map((s) => (
-                    <div key={s.id} className="flex items-center justify-between rounded-md border border-border p-2.5 bg-card">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <span className="text-sm font-medium truncate">{s.name}</span>
-                        {!s.is_active && <Badge variant="outline" className="text-xs text-muted-foreground">Inativo</Badge>}
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0 ml-2">
-                        <Switch
-                          checked={s.is_active}
-                          onCheckedChange={(checked) => toggleSectorMutation.mutate({ id: s.id, active: checked })}
-                        />
-                        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => menusDoSetor(s)}>Liberar menus</Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditSector(s)}>
-                          <Pencil className="h-3 w-3" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setDeleteSectorId(s.id)}>
-                          <Trash2 className="h-3 w-3 text-destructive" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
+            <div className="divide-y rounded-lg border border-border">
+              {sectors.map((s) => (
+                <div key={s.id} className="flex items-center justify-between gap-2 p-2.5">
+                  <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => menusDoSetor(s)}>
+                    <Building2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate text-sm font-medium">{s.name}</span>
+                    {s.restringir_atendimentos && <Badge variant="secondary" className="shrink-0 text-xs">Atendimentos restritos</Badge>}
+                    {!s.is_active && <Badge variant="outline" className="shrink-0 text-xs text-muted-foreground">Inativo</Badge>}
+                    {s.description && <span className="hidden truncate text-xs text-muted-foreground sm:inline">— {s.description}</span>}
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Switch
+                      checked={s.is_active}
+                      onCheckedChange={(checked) => toggleSectorMutation.mutate({ id: s.id, active: checked })}
+                      aria-label={`Setor ${s.name} ativo`}
+                    />
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Editar setor ${s.name}`} onClick={() => menusDoSetor(s)}>
+                      <Pencil className="h-3 w-3" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Excluir setor ${s.name}`} onClick={() => setDeleteSectorId(s.id)}>
+                      <Trash2 className="h-3 w-3 text-destructive" />
+                    </Button>
+                  </div>
                 </div>
-              )}
+              ))}
             </div>
           )}
         </CardContent>
@@ -385,31 +345,40 @@ export function SectorGroupsManagement() {
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) { setDialogOpen(false); resetForm(); } else setDialogOpen(true); }}>
         <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? "Editar Grupo" : "Novo Grupo de Setores"}</DialogTitle>
-            <DialogDescription>Preencha as informações e as permissões do grupo.</DialogDescription>
+            <DialogTitle>{setorAtual ? "Editar setor" : editing ? "Editar permissões" : "Novo setor"}</DialogTitle>
+            <DialogDescription>Nome, atendimentos e menus liberados para os operadores deste setor.</DialogDescription>
           </DialogHeader>
           <div className="space-y-5 py-2">
             <div className="space-y-2">
-              <Label>Nome do Grupo</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Administrativo" />
+              <Label>Nome do setor</Label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Financeiro" />
             </div>
             <div className="space-y-2">
               <Label>Descrição (opcional)</Label>
-              <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Descrição do grupo..." />
+              <Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Descrição do setor..." />
             </div>
             <div className="flex items-center gap-3">
               <Switch checked={isActive} onCheckedChange={setIsActive} />
-              <Label>Grupo ativo</Label>
+              <Label>Setor ativo</Label>
+            </div>
+            <div className="flex items-start gap-3 rounded-md border border-border p-3">
+              <Switch id="restringir-atendimentos" checked={restringir} onCheckedChange={setRestringir} />
+              <div>
+                <Label htmlFor="restringir-atendimentos" className="cursor-pointer text-sm">Atendimentos visíveis só para este setor</Label>
+                <p className="text-xs text-muted-foreground">
+                  Operadores de outros setores não veem os atendimentos deste setor (nem buscando pelo número), a não ser os que eles abriram ou de que são responsáveis. Administradores e gestores veem tudo.
+                </p>
+              </div>
             </div>
 
             {/* Permissões */}
             <div className="rounded-lg border border-border p-4 space-y-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-primary" />
-                <h3 className="text-sm font-semibold">Permissões do grupo</h3>
+                <h3 className="text-sm font-semibold">Permissões do setor</h3>
               </div>
               <p className="text-xs text-muted-foreground">
-                Aplica-se a operadores atribuídos a setores deste grupo. Administradores e gestores ignoram restrições.
+                Vale para os operadores deste setor. Administradores e gestores ignoram restrições.
               </p>
 
               {/* Finalização */}
@@ -445,7 +414,7 @@ export function SectorGroupsManagement() {
                       Restringir menus do sistema
                     </Label>
                     <p className="text-[11px] text-muted-foreground">
-                      Quando desligado, o grupo usa o conjunto padrão de menus para operadores (marcados abaixo). Marcar ou desmarcar qualquer menu já liga a restrição.
+                      Quando desligado, o setor usa o conjunto padrão de menus para operadores (marcados abaixo). Marcar ou desmarcar qualquer menu já liga a restrição.
                     </p>
                   </div>
                 </div>
@@ -501,7 +470,7 @@ export function SectorGroupsManagement() {
             <Button variant="outline" onClick={() => { setDialogOpen(false); resetForm(); }}>Cancelar</Button>
             <Button onClick={() => saveMutation.mutate()} disabled={!name.trim() || saveMutation.isPending}>
               {saveMutation.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {editing ? "Salvar" : "Criar"}
+              {editing || setorAtual ? "Salvar" : "Criar"}
             </Button>
           </DialogFooter>
         </DialogContent>

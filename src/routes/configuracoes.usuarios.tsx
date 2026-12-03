@@ -215,7 +215,13 @@ function UsuariosConfigPage() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const result = await createUser({ data: { email: newEmail, password: newPassword, name: newName, role: newRole, groupId: newGroupId === "none" ? null : newGroupId } });
+      // "newGroupId" guarda o SETOR escolhido: as permissões vêm dos setores do usuário.
+      const result = await createUser({ data: { email: newEmail, password: newPassword, name: newName, role: newRole, groupId: null } });
+      if (newGroupId !== "none" && (result as any)?.userId) {
+        const { error } = await supabase.from("user_sector_assignments").insert({ user_id: (result as any).userId, sector_id: newGroupId });
+        if (error) toast.warning(`Usuário criado, mas não consegui ligar ao setor: ${error.message}`);
+        queryClient.invalidateQueries({ queryKey: ["user-sector-assignments"] });
+      }
       return result;
     },
     onSuccess: () => {
@@ -703,12 +709,12 @@ function UsuariosConfigPage() {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Grupo de Setor</Label>
+              <Label>Setor</Label>
               <Select value={newGroupId} onValueChange={setNewGroupId}>
-                <SelectTrigger><SelectValue placeholder="Selecionar grupo" /></SelectTrigger>
+                <SelectTrigger><SelectValue placeholder="Selecionar setor" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="none">Sem grupo</SelectItem>
-                  {sectorGroups.map((g) => (
+                  <SelectItem value="none">Sem setor (definir depois)</SelectItem>
+                  {localSectors.map((g) => (
                     <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>
                   ))}
                 </SelectContent>
@@ -1017,54 +1023,21 @@ function UsuariosConfigPage() {
               <p className="text-sm text-muted-foreground">Nenhum setor cadastrado. Cadastre setores em Configurações &gt; Encaminhamento.</p>
             ) : (
               <>
-                {sectorGroups.map((group) => {
-                  const groupSectors = localSectors.filter((s) => s.group_id === group.id);
-                  if (groupSectors.length === 0) return null;
-                  return (
-                    <div key={group.id} className="space-y-2">
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">{group.name}</p>
-                      <div className="space-y-1.5">
-                        {groupSectors.map((sector) => (
-                          <label key={sector.id} className="flex items-center gap-2 cursor-pointer rounded-md border border-border p-2 hover:bg-accent/50">
-                            <Checkbox
-                              checked={selectedSectorIds.includes(sector.id)}
-                              onCheckedChange={(checked) => {
-                                setSelectedSectorIds((prev) =>
-                                  checked ? [...prev, sector.id] : prev.filter((id) => id !== sector.id)
-                                );
-                              }}
-                            />
-                            <span className="text-sm">{sector.name}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-                {(() => {
-                  const ungrouped = localSectors.filter((s) => !s.group_id);
-                  if (ungrouped.length === 0) return null;
-                  return (
-                    <div className="space-y-2">
-                      <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Sem grupo</p>
-                      <div className="space-y-1.5">
-                        {ungrouped.map((sector) => (
-                          <label key={sector.id} className="flex items-center gap-2 cursor-pointer rounded-md border border-border p-2 hover:bg-accent/50">
-                            <Checkbox
-                              checked={selectedSectorIds.includes(sector.id)}
-                              onCheckedChange={(checked) => {
-                                setSelectedSectorIds((prev) =>
-                                  checked ? [...prev, sector.id] : prev.filter((id) => id !== sector.id)
-                                );
-                              }}
-                            />
-                            <span className="text-sm">{sector.name}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
+                <div className="space-y-1.5">
+                  {localSectors.map((sector) => (
+                    <label key={sector.id} className="flex items-center gap-2 cursor-pointer rounded-md border border-border p-2 hover:bg-accent/50">
+                      <Checkbox
+                        checked={selectedSectorIds.includes(sector.id)}
+                        onCheckedChange={(checked) => {
+                          setSelectedSectorIds((prev) =>
+                            checked ? [...prev, sector.id] : prev.filter((id) => id !== sector.id)
+                          );
+                        }}
+                      />
+                      <span className="text-sm">{sector.name}</span>
+                    </label>
+                  ))}
+                </div>
               </>
             )}
             <div className="flex justify-end gap-2 pt-2">
