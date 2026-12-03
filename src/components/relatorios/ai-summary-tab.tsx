@@ -149,7 +149,7 @@ ${finText ? `\n${finText}\n` : ""}
 ${text}`;
 
       const resp = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ai-assistant`,
+        "/api/ai-assistant",
         {
           method: "POST",
           headers: {

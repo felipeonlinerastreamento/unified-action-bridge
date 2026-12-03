@@ -82,6 +82,7 @@ import { Route as ApiPublicBotAutoReplyScannerRouteImport } from './routes/api.p
 import { Route as ApiPublicChatIdleScannerRouteImport } from './routes/api.public.chat-idle-scanner'
 import { Route as ApiPublicCrmDailyRouteImport } from './routes/api.public.crm-daily'
 import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.email-poll'
+import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
 import { Route as GestaoEventosAdminApisRouteImport } from './routes/gestao-eventos.admin.apis'
 import { Route as GestaoEventosAdminClientsRouteImport } from './routes/gestao-eventos.admin.clients'
@@ -487,6 +488,11 @@ const ApiPublicEmailPollRoute = ApiPublicEmailPollRouteImport.update({
   path: '/api/public/email-poll',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAiAssistantRoute = ApiAiAssistantRouteImport.update({
+  id: '/api/ai-assistant',
+  path: '/api/ai-assistant',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicSystemHealthScanRoute =
   ApiPublicSystemHealthScanRouteImport.update({
     id: '/api/public/system-health-scan',
@@ -712,6 +718,7 @@ export interface FileRoutesByFullPath {
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
+  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
   '/gestao-eventos/admin/clients': typeof GestaoEventosAdminClientsRoute
@@ -809,6 +816,7 @@ export interface FileRoutesByTo {
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
+  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
   '/gestao-eventos/admin/clients': typeof GestaoEventosAdminClientsRoute
@@ -911,6 +919,7 @@ export interface FileRoutesById {
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
+  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
   '/gestao-eventos/admin/clients': typeof GestaoEventosAdminClientsRoute
@@ -1014,6 +1023,7 @@ export interface FileRouteTypes {
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
     | '/api/public/email-poll'
+    | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
     | '/gestao-eventos/admin/clients'
@@ -1111,6 +1121,7 @@ export interface FileRouteTypes {
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
     | '/api/public/email-poll'
+    | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
     | '/gestao-eventos/admin/clients'
@@ -1212,6 +1223,7 @@ export interface FileRouteTypes {
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
     | '/api/public/email-poll'
+    | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
     | '/gestao-eventos/admin/clients'
@@ -1277,6 +1289,7 @@ export interface RootRouteChildren {
   ApiPublicChatIdleScannerRoute: typeof ApiPublicChatIdleScannerRoute
   ApiPublicCrmDailyRoute: typeof ApiPublicCrmDailyRoute
   ApiPublicEmailPollRoute: typeof ApiPublicEmailPollRoute
+  ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
   ApiPublicHooksContratosDiarioRoute: typeof ApiPublicHooksContratosDiarioRoute
@@ -1806,6 +1819,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicEmailPollRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ai-assistant': {
+      id: '/api/ai-assistant'
+      path: '/api/ai-assistant'
+      fullPath: '/api/ai-assistant'
+      preLoaderRoute: typeof ApiAiAssistantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/system-health-scan': {
       id: '/api/public/system-health-scan'
       path: '/api/public/system-health-scan'
@@ -2168,6 +2188,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicChatIdleScannerRoute: ApiPublicChatIdleScannerRoute,
   ApiPublicCrmDailyRoute: ApiPublicCrmDailyRoute,
   ApiPublicEmailPollRoute: ApiPublicEmailPollRoute,
+  ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,
   ApiPublicHooksContratosDiarioRoute: ApiPublicHooksContratosDiarioRoute,
