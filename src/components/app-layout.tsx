@@ -7,6 +7,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { NotificationsBell } from "@/components/notifications-bell";
 import { FloatingNotificationsBell } from "@/components/floating-notifications-bell";
 import { DailyWelcomeDialog } from "@/components/daily-welcome-dialog";
+import { ComunicadoObrigatorio } from "@/components/comunicados/comunicado-obrigatorio";
 import { PendingReminderPopup } from "@/components/pending-reminder-popup";
 import { NotificationPopup } from "@/components/notification-popup";
 import { OperatorChatLockOverlay } from "@/components/operator-chat/operator-chat-lock-overlay";
@@ -101,6 +102,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <DailyWelcomeDialog />
+        <ComunicadoObrigatorio />
         <PendingReminderPopup />
         <NotificationPopup />
         <OperatorChatLockOverlay />

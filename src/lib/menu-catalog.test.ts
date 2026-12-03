@@ -1,6 +1,6 @@
 import { describe, it as test } from "node:test";
 import { strict as assert } from "node:assert";
-import { MENU_CATALOG, URL_TO_MENU_SLUG, DEFAULT_OPERATOR_MENUS, canAccessAgendaPath, isApplicationPath, isContatosPath, isGestaoPath, menuSectionOf } from "./menu-catalog";
+import { MENU_CATALOG, URL_TO_MENU_SLUG, DEFAULT_OPERATOR_MENUS, canAccessAgendaPath, isApplicationPath, isComunicacaoPath, isContatosPath, isGestaoPath, menuSectionOf } from "./menu-catalog";
 
 describe("Liberação individual da Agenda", () => {
   for (const submenu of ["atividades", "timeline", "mapa", "solicitacoes"]) {
@@ -60,5 +60,17 @@ describe("Grupo Gestão e abas de Contatos", () => {
     assert.equal(isContatosPath("/empresas"), true);
     assert.equal(isContatosPath("/contatos"), true);
     assert.equal(isContatosPath("/contratos"), false);
+  });
+});
+
+describe("Comunicação interna", () => {
+  test("Comunicados vale para toda a equipe (sem slug de liberação por setor)", () => {
+    assert.equal(URL_TO_MENU_SLUG["/comunicados"], undefined);
+    assert.equal(MENU_CATALOG.some((m) => m.slug === "comunicados"), false);
+  });
+  test("grupo abre no Chat e nos Comunicados", () => {
+    assert.equal(isComunicacaoPath("/chat-operadores"), true);
+    assert.equal(isComunicacaoPath("/comunicados"), true);
+    assert.equal(isComunicacaoPath("/central"), false);
   });
 });

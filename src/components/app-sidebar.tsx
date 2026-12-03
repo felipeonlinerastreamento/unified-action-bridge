@@ -44,7 +44,8 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
-import { URL_TO_MENU_SLUG, isApplicationPath, isContatosPath, isGestaoPath } from "@/lib/menu-catalog";
+import { URL_TO_MENU_SLUG, isApplicationPath, isComunicacaoPath, isContatosPath, isGestaoPath } from "@/lib/menu-catalog";
+import { useComunicadosPendentes } from "@/components/comunicados/dados";
 import { useEffect, useState } from "react";
 import { useSidebarCounters } from "@/hooks/use-sidebar-counters";
 import { useTheme } from "@/hooks/use-theme";
@@ -74,7 +75,6 @@ const mainItems = [
   { title: "CRM", url: "/crm", icon: UserPlus },
   { title: "Contatos", url: "/contatos", icon: Users },
   { title: "Estoque", url: "/estoque", icon: Boxes },
-  { title: "Chat com Operadores", url: "/chat-operadores", icon: MessageCircle },
 ];
 
 const atendimentosSubItems: { title: string; url: string; icon: typeof List }[] = [
@@ -161,6 +161,17 @@ export function AppSidebar() {
   const canEmpresas = canSeeUrl("/empresas");
   const showContatos = canContatos || canEmpresas;
   const contatosUrl = canContatos ? "/contatos" : "/empresas";
+
+  // Comunicação interna: Chat entre operadores e Comunicados (pendentes de ciência no contador).
+  const comunicadosPendentes = useComunicadosPendentes().length;
+  const isComunicacaoActive = isComunicacaoPath(location.pathname);
+  const [comunicacaoOpen, setComunicacaoOpen] = useState(isComunicacaoActive);
+  useEffect(() => { if (isComunicacaoActive) setComunicacaoOpen(true); }, [isComunicacaoActive]);
+  const comunicacaoLinks = [
+    { show: canSeeUrl("/chat-operadores"), title: "Chat", url: "/chat-operadores", icon: MessageCircle, badge: unreadOperatorMsgs },
+    { show: canSeeUrl("/comunicados"), title: "Comunicados", url: "/comunicados", icon: Megaphone, badge: comunicadosPendentes },
+  ];
+  const comunicacaoBadge = comunicacaoLinks.reduce((t, g) => t + (g.show ? g.badge : 0), 0);
 
   // Gestão: RH (admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
   const isGestaoActive = isGestaoPath(location.pathname);
@@ -263,6 +274,45 @@ export function AppSidebar() {
                   </SidebarMenuButton>
                 </SidebarMenuItem>
               ))}
+
+              {/* Comunicação interna: Chat entre operadores e Comunicados */}
+              {comunicacaoLinks.some((g) => g.show) && (
+                <Collapsible open={comunicacaoOpen} onOpenChange={setComunicacaoOpen} className="group/comunicacao">
+                  <SidebarMenuItem>
+                    <CollapsibleTrigger asChild>
+                      <SidebarMenuButton isActive={isComunicacaoActive} tooltip="Comunicação interna">
+                        <Megaphone className="h-4 w-4" />
+                        <span>Comunicação interna</span>
+                        {comunicacaoBadge > 0 && !comunicacaoOpen && (
+                          <Badge className="ml-auto h-5 min-w-[20px] px-1 bg-red-600 text-white text-[11px] font-bold">
+                            {comunicacaoBadge > 99 ? "99+" : comunicacaoBadge}
+                          </Badge>
+                        )}
+                        <ChevronDown className={`${comunicacaoBadge > 0 && !comunicacaoOpen ? "" : "ml-auto "}h-4 w-4 transition-transform group-data-[state=open]/comunicacao:rotate-180`} />
+                      </SidebarMenuButton>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <SidebarMenuSub>
+                        {comunicacaoLinks.filter((g) => g.show).map((g) => (
+                          <SidebarMenuSubItem key={g.url}>
+                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith(g.url)}>
+                              <Link to={g.url}>
+                                <g.icon className="h-3.5 w-3.5" />
+                                <span>{g.title}</span>
+                                {g.badge > 0 && (
+                                  <Badge className="ml-auto h-5 min-w-[20px] px-1 bg-red-600 text-white text-[11px] font-bold">
+                                    {g.badge > 99 ? "99+" : g.badge}
+                                  </Badge>
+                                )}
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    </CollapsibleContent>
+                  </SidebarMenuItem>
+                </Collapsible>
+              )}
 
               {/* Gestão: RH (admin), Contratos, Financeiro (lista fin_acesso) e Relatórios */}
               {gestaoLinks.some((g) => g.show) && (

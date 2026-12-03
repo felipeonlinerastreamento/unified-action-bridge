@@ -28,7 +28,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   { slug: "agenda.timeline", label: "Agenda — Timeline", category: "main" },
   { slug: "agenda.mapa", label: "Agenda — Mapa", category: "main" },
   { slug: "agenda.solicitacoes", label: "Agenda — Solicitações", category: "main" },
-  { slug: "chat-operadores", label: "Chat com Operadores", category: "main" },
+  { slug: "chat-operadores", label: "Comunicação interna — Chat", category: "main" },
   { slug: "painel-tv", label: "Painel TV (Monitoramento)", category: "main" },
   { slug: "gamificacao", label: "Gamificação", category: "main" },
   { slug: "assistente-ia", label: "Assistente IA", category: "main" },
@@ -118,6 +118,13 @@ export function isGestaoPath(pathname: string): boolean {
 
 /** Contatos e Empresas são abas do mesmo menu "Contatos". */
 export const CONTATOS_TAB_URLS = ["/contatos", "/empresas"] as const;
+/** Comunicação interna: Chat (entre operadores) e Comunicados.
+ * Comunicados não entra na liberação por setor: todo usuário da equipe vê os que são para ele. */
+export const COMUNICACAO_MENU_URLS = ["/chat-operadores", "/comunicados"] as const;
+export function isComunicacaoPath(pathname: string): boolean {
+  return COMUNICACAO_MENU_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));
+}
+
 export function isContatosPath(pathname: string): boolean {
   return CONTATOS_TAB_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));
 }
