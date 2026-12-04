@@ -93,7 +93,6 @@ const configSubItems = [
   { title: "Assistente IA", url: "/configuracoes/assistente-ia", icon: Bot },
   { title: "Z-API & Bot", url: "/configuracoes/zapi", icon: MessageCircle },
   { title: "Encaminhamento", url: "/configuracoes/encaminhamento", icon: ArrowRightLeft },
-  { title: "Automação Sem Comunicação", url: "/configuracoes/automacao-sem-comunicacao", icon: Megaphone },
   { title: "Robô de Atendimento", url: "/configuracoes/robo-atendimento", icon: Bot },
   { title: "Popup Diário", url: "/configuracoes/popup-diario", icon: Sun },
   { title: "Usuários", url: "/configuracoes/usuarios", icon: UserCog },
