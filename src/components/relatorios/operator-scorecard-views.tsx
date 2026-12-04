@@ -54,12 +54,15 @@ function corNota(n: number | null | undefined) {
 }
 
 // ---------------------------------------------------------------------------
-export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOperador }: {
+export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOperador, fixo = false, rotuloEquipe = "equipe" }: {
   boletins: Boletim[];
   valores: ValoresOperador[];
   detalhe: (id: string) => { semanas: Semana[]; categorias: PorCategoria[]; horas: PorHora[] };
   operadorId: string;
   onOperador: (id: string) => void;
+  /** Operador vendo o próprio boletim: sem escolher outro operador. */
+  fixo?: boolean;
+  rotuloEquipe?: string;
 }) {
   const media = useMemo(() => mediaEquipe(valores), [valores]);
   const ordenados = [...boletins].sort((a, b) => a.operatorName.localeCompare(b.operatorName));
@@ -75,27 +78,27 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
     <div className="space-y-4 print:space-y-2">
       <Card className="print:hidden">
         <CardContent className="pt-4 flex flex-wrap items-end gap-3">
-          <div className="space-y-1 min-w-[260px]">
+          {!fixo && <div className="space-y-1 min-w-[260px]">
             <Label className="text-xs">Operador</Label>
             <Select value={operadorId} onValueChange={onOperador}>
               <SelectTrigger><SelectValue placeholder="Escolha o operador" /></SelectTrigger>
               <SelectContent>{ordenados.map((o) => <SelectItem key={o.operatorId} value={o.operatorId}>{o.operatorName}</SelectItem>)}</SelectContent>
             </Select>
-          </div>
+          </div>}
           {b && <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" />Imprimir / salvar PDF</Button>}
-          <p className="text-xs text-muted-foreground">As comparações usam a média da equipe com os mesmos filtros (setor, categoria, origem e período).</p>
+          <p className="text-xs text-muted-foreground">{fixo ? `As setas comparam com a média do ${rotuloEquipe} no mesmo período.` : "As comparações usam a média da equipe com os mesmos filtros (setor, categoria, origem e período)."}</p>
         </CardContent>
       </Card>
 
       {!b ? (
-        <p className="text-sm text-muted-foreground">Escolha um operador para ver o boletim.</p>
+        <p className="text-sm text-muted-foreground">{fixo ? "Ainda não há atendimentos seus no período para montar o boletim." : "Escolha um operador para ver o boletim."}</p>
       ) : (
         <>
           <Card>
             <CardContent className="pt-4 flex flex-wrap items-center gap-6">
               <div>
                 <div className="text-lg font-semibold">{b.operatorName}</div>
-                <div className="text-xs text-muted-foreground">{posicao ? `${posicao}º de ${comNota} na nota composta` : "Sem dados suficientes para a nota"}</div>
+                <div className="text-xs text-muted-foreground">{posicao ? `${posicao}º de ${comNota} na nota composta${fixo ? ` (${rotuloEquipe})` : ""}` : "Sem dados suficientes para a nota"}</div>
               </div>
               <div className="text-center">
                 <div className={`text-3xl font-bold ${corNota(b.nota)}`}>{b.nota ?? "—"}</div>
@@ -120,7 +123,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
                   <CardContent className="p-3 space-y-1">
                     <div className="text-[11px] text-muted-foreground leading-tight">{m.rotulo}</div>
                     <div className="flex items-center gap-1 text-lg font-semibold">{formatarValor(v, m.formato)}<Seta c={c} /></div>
-                    <div className="text-[11px] text-muted-foreground">Equipe: {formatarValor(media[m.id], m.formato)}</div>
+                    <div className="text-[11px] text-muted-foreground">{fixo ? "Média" : "Equipe"}: {formatarValor(media[m.id], m.formato)}</div>
                   </CardContent>
                 </Card>
               );

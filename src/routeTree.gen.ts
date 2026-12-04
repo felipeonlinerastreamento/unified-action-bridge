@@ -16,6 +16,7 @@ import { Route as AtendimentosRouteImport } from './routes/atendimentos'
 import { Route as CentralRouteImport } from './routes/central'
 import { Route as ChatOperadoresRouteImport } from './routes/chat-operadores'
 import { Route as ComunicadosRouteImport } from './routes/comunicados'
+import { Route as MeuDesempenhoRouteImport } from './routes/meu-desempenho'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ContatosRouteImport } from './routes/contatos'
 import { Route as ContratosRouteImport } from './routes/contratos'
@@ -143,6 +144,11 @@ const ChatOperadoresRoute = ChatOperadoresRouteImport.update({
 const ComunicadosRoute = ComunicadosRouteImport.update({
   id: '/comunicados',
   path: '/comunicados',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MeuDesempenhoRoute = MeuDesempenhoRouteImport.update({
+  id: '/meu-desempenho',
+  path: '/meu-desempenho',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -652,6 +658,7 @@ export interface FileRoutesByFullPath {
   '/central': typeof CentralRoute
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
+  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/configuracoes': typeof ConfiguracoesRouteWithChildren
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
@@ -753,6 +760,7 @@ export interface FileRoutesByTo {
   '/central': typeof CentralRoute
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
+  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
   '/crm': typeof CrmRoute
@@ -853,6 +861,7 @@ export interface FileRoutesById {
   '/central': typeof CentralRoute
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
+  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/configuracoes': typeof ConfiguracoesRouteWithChildren
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
@@ -957,6 +966,7 @@ export interface FileRouteTypes {
     | '/central'
     | '/chat-operadores'
     | '/comunicados'
+    | '/meu-desempenho'
     | '/configuracoes'
     | '/contatos'
     | '/contratos'
@@ -1058,6 +1068,7 @@ export interface FileRouteTypes {
     | '/central'
     | '/chat-operadores'
     | '/comunicados'
+    | '/meu-desempenho'
     | '/contatos'
     | '/contratos'
     | '/crm'
@@ -1157,6 +1168,7 @@ export interface FileRouteTypes {
     | '/central'
     | '/chat-operadores'
     | '/comunicados'
+    | '/meu-desempenho'
     | '/configuracoes'
     | '/contatos'
     | '/contratos'
@@ -1260,6 +1272,7 @@ export interface RootRouteChildren {
   CentralRoute: typeof CentralRoute
   ChatOperadoresRoute: typeof ChatOperadoresRoute
   ComunicadosRoute: typeof ComunicadosRoute
+  MeuDesempenhoRoute: typeof MeuDesempenhoRoute
   ConfiguracoesRoute: typeof ConfiguracoesRouteWithChildren
   ContatosRoute: typeof ContatosRoute
   ContratosRoute: typeof ContratosRoute
@@ -1355,6 +1368,13 @@ declare module '@tanstack/react-router' {
       path: '/comunicados'
       fullPath: '/comunicados'
       preLoaderRoute: typeof ComunicadosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/meu-desempenho': {
+      id: '/meu-desempenho'
+      path: '/meu-desempenho'
+      fullPath: '/meu-desempenho'
+      preLoaderRoute: typeof MeuDesempenhoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -2158,6 +2178,7 @@ const rootRouteChildren: RootRouteChildren = {
   CentralRoute: CentralRoute,
   ChatOperadoresRoute: ChatOperadoresRoute,
   ComunicadosRoute: ComunicadosRoute,
+  MeuDesempenhoRoute: MeuDesempenhoRoute,
   ConfiguracoesRoute: ConfiguracoesRouteWithChildren,
   ContatosRoute: ContatosRoute,
   ContratosRoute: ContratosRoute,

@@ -16,6 +16,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   // CRM: uma entrada por aba (gerada da lista de abas do CRM).
   ...CRM_TABS.map((t) => ({ slug: crmTabSlug(t.key), label: `CRM — ${t.label}`, category: "main" as const })),
   { slug: "contatos", label: "Contatos", category: "main" },
+  { slug: "meu-desempenho", label: "Meu Desempenho", category: "main" },
   { slug: "empresas", label: "Contatos — aba Empresas", category: "main" },
   { slug: "estoque", label: "Estoque", category: "main" },
   { slug: "contratos", label: "Contratos", category: "main" },
@@ -74,6 +75,7 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
   "/estoque": "estoque",
   "/contratos": "contratos",
   "/reconnect": "reconnect",
+  "/meu-desempenho": "meu-desempenho",
   "/gestao-eventos": "gestao-eventos",
   "/relatorios": "relatorios",
   "/atendimentos": "atendimentos",

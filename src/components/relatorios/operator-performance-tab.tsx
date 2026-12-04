@@ -2,7 +2,7 @@ import { ChartFrame } from "./chart-frame";
 import { BoletimIndividual, ComparativoOperadores, usePesos, type PorCategoria, type PorHora, type Semana } from "./operator-scorecard-views";
 import { horasLogadas, montarBoletins, semanaDe, type ValoresOperador } from "@/lib/operator-scorecard";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -36,9 +36,11 @@ import {
 interface Props {
   dateFrom: string;
   dateTo: string;
+  /** Modo "Meu Desempenho": mostra só o boletim deste operador, comparado ao setor dele. */
+  individual?: { operadorId: string; podeTrocar?: boolean; onOperador?: (id: string) => void };
 }
 
-export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
+export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) {
   const [source, setSource] = useState<DataSource>("ambos");
   const [sector, setSector] = useState<string>("__all__");
   const [category, setCategory] = useState<string>("__all__");
@@ -71,7 +73,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   // Tickets in range
   const { data: tickets = [], isLoading: ticketsLoading } = useQuery({
     queryKey: ["perf-tickets", dateFrom, dateTo],
-    refetchInterval: 10_000,
+    refetchInterval: individual ? false : 10_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("service_tickets")
@@ -87,7 +89,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   // Chats in range
   const { data: chats = [], isLoading: chatsLoading } = useQuery({
     queryKey: ["perf-chats", dateFrom, dateTo],
-    refetchInterval: 10_000,
+    refetchInterval: individual ? false : 10_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("zapi_chats")
@@ -105,7 +107,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   const { data: messages = [], isLoading: msgsLoading } = useQuery({
     queryKey: ["perf-messages", chatIds.length, dateFrom, dateTo],
     enabled: chatIds.length > 0,
-    refetchInterval: 10_000,
+    refetchInterval: individual ? false : 10_000,
     queryFn: async () => {
       // Chunk to avoid URL length limits
       const out: any[] = [];
@@ -143,7 +145,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   // Open chats snapshot (status != finalizado) — para tempo sem interação atual
   const { data: openChats = [] } = useQuery({
     queryKey: ["perf-open-chats"],
-    refetchInterval: 30_000,
+    refetchInterval: individual ? false : 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("zapi_chats")
@@ -158,7 +160,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   // Open tickets snapshot
   const { data: openTickets = [] } = useQuery({
     queryKey: ["perf-open-tickets"],
-    refetchInterval: 30_000,
+    refetchInterval: individual ? false : 30_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("service_tickets")
@@ -192,6 +194,9 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
     }
     return m;
   }, [sectorHeadcountRows]);
+  // Meu Desempenho: compara com a média do setor do próprio operador.
+  const setorAlvo = individual ? (setoresDoOperador.get(individual.operadorId) ?? [])[0] : undefined;
+  useEffect(() => { if (individual) setSector(setorAlvo ?? "__all__"); }, [individual?.operadorId, setorAlvo]);
   const setorDe = (id: string) => (setoresDoOperador.get(id) ?? []).join(", ") || "Sem setor";
   // O filtro de setor vale para o setor do OPERADOR: só entra quem é do setor escolhido.
   // Com "Todos", o nome sai com o setor ao lado, para comparar por setor.
@@ -476,6 +481,19 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
       .map((r) => ({ setor: r.setor, operadores: r.operadores, resolvidos: r.resolvidos, tma: r.tmaN ? r.tmaSoma / r.tmaN : null, csat: r.csatN ? r.csatSoma / r.csatN : null }))
       .sort((a, b) => b.resolvidos - a.resolvidos);
   }, [valoresOperadores, setoresDoOperador]);
+
+  if (individual) {
+    return isLoading ? (
+      <div className="flex items-center justify-center py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando seus números...</div>
+    ) : (
+      <BoletimIndividual
+        boletins={boletins} valores={valoresOperadores} detalhe={detalheOperador}
+        operadorId={individual.operadorId} onOperador={individual.onOperador ?? (() => {})}
+        fixo={!individual.podeTrocar}
+        rotuloEquipe={setorAlvo ? `setor ${setorAlvo}` : "equipe"}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
