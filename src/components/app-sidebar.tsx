@@ -450,7 +450,7 @@ export function AppSidebar() {
                         )}
                         {(isAdmin || isGestor) && (
                           <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith("/meu-desempenho") && location.search.includes("operador")}>
+                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith("/meu-desempenho") && !!(location.search as any)?.operador}>
                               <Link to="/meu-desempenho" search={{ operador: profile?.user_id ?? undefined } as any}>
                                 <Gauge className="h-3.5 w-3.5" />
                                 <span>Desempenho da equipe</span>
