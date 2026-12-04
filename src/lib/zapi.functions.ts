@@ -923,6 +923,8 @@ export const createChat = createServerFn({ method: "POST" })
       contactPhone: z.string().min(8).max(20),
       message: z.string().min(1).max(5000).optional(),
       sectorId: z.string().max(255).optional(),
+      // Central de Agendamento: conversa iniciada já entra no setor (ex.: "Agendamento").
+      sectorName: z.string().trim().max(60).optional(),
     }).parse
   )
   .handler(async ({ data, context }) => {
@@ -972,6 +974,7 @@ export const createChat = createServerFn({ method: "POST" })
           status: "em_atendimento",
           assigned_to: context.userId,
           last_message_at: new Date().toISOString(),
+          ...(data.sectorName ? { sector_name: data.sectorName } : {}),
         })
         .select("id")
         .single();
@@ -993,6 +996,7 @@ export const createChat = createServerFn({ method: "POST" })
           status: "em_atendimento",
           assigned_to: context.userId,
           last_message_at: new Date().toISOString(),
+          ...(data.sectorName ? { sector_name: data.sectorName } : {}),
         })
         .eq("id", chatId);
     }

@@ -26,6 +26,10 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onCreated?: () => void;
+  /** Central de Agendamento: conversa do WhatsApp do Seu Instalador (dispensa o termo da Online). */
+  conversaSeuInstaladorId?: string;
+  /** Dados do contato da conversa, para já vir preenchido. */
+  contatoInicial?: { nome?: string; telefone?: string };
 }
 
 const DEFAULT_DESCRIPTION =
@@ -45,10 +49,10 @@ function addMinutes(time: string, mins: number) {
   return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
-export function NovoAgendamentoDialog({ open, onClose, onCreated }: Props) {
+export function NovoAgendamentoDialog({ open, onClose, onCreated, conversaSeuInstaladorId, contatoInicial }: Props) {
   const { hasRole } = useAuth();
   // Sem termo aceito, só admin/gestor abre OS direto (contingência). O servidor confere de novo.
-  const blocked = !hasRole("admin") && !hasRole("gestor");
+  const blocked = !conversaSeuInstaladorId && !hasRole("admin") && !hasRole("gestor");
   const searchClients = useServerFn(buscarClientes);
   const loadServiceTypes = useServerFn(tiposDeServicoDoCliente);
   const loadTechnicians = useServerFn(listarTecnicos);
@@ -117,6 +121,14 @@ export function NovoAgendamentoDialog({ open, onClose, onCreated }: Props) {
   const activeQuery = thirdParty ? thirdQuery : techniciansQuery;
   const technicians = useMemo(() => asList(activeQuery.data), [activeQuery.data]);
 
+  // Contato da conversa já preenchido ao abrir.
+  useEffect(() => {
+    if (!open || !contatoInicial) return;
+    if (contatoInicial.nome) setContactName(contatoInicial.nome);
+    if (contatoInicial.telefone) setContactPhone(maskPhone(contatoInicial.telefone.replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const reset = () => {
     setSearch(""); setDebounced(""); setClientId(""); setClientLabel("");
     setServiceTypeId(""); setTechnicianId(""); setIdentifier("");
@@ -156,6 +168,7 @@ export function NovoAgendamentoDialog({ open, onClose, onCreated }: Props) {
       contactName: contactName.trim() || undefined,
       contactPhone: contactPhone.replace(/\D/g, "") || undefined,
       notifyContact,
+      ...(conversaSeuInstaladorId ? { conversaSeuInstaladorId } : {}),
     };
     return thirdParty
       ? await createThirdParty({ data: { ...common, thirdPartyTechnicianId: technicianId } })

@@ -116,6 +116,26 @@ async function resolveUserName(context: any): Promise<string> {
   return name as string;
 }
 
+/**
+ * OS aberta a partir de uma conversa do WhatsApp do próprio Seu Instalador (Central de Agendamento):
+ * o cliente é do Seu Instalador, então não passa pelo termo técnico da Online. Confere no servidor
+ * que a conversa existe, é visível ao usuário e é de um canal do Seu Instalador.
+ */
+async function conversaDoSeuInstalador(context: any, chatId?: string): Promise<boolean> {
+  if (!chatId) return false;
+  const { data: chat } = await context.supabase.from("zapi_chats").select("channel_id").eq("id", chatId).maybeSingle();
+  if (!chat?.channel_id) return false;
+  const { data: canais } = await context.supabase.rpc("list_channel_empresas");
+  const canal = ((canais || []) as any[]).find((c) => c.id === chat.channel_id);
+  return /instalador/i.test(String(canal?.empresa || ""));
+}
+
+async function liberarAgendamento(context: any, termId?: string, conversaSeuInstaladorId?: string) {
+  if (!termId && (await conversaDoSeuInstalador(context, conversaSeuInstaladorId))) return;
+  const { assertSchedulingAllowed } = await import("./technical-terms.functions");
+  await assertSchedulingAllowed(context, termId);
+}
+
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 
 export const consultarTimeline = createServerFn({ method: "POST" })
@@ -226,14 +246,15 @@ export const criarAgendamento = createServerFn({ method: "POST" })
         contactPhone: z.string().max(30).optional(),
         notifyContact: z.boolean().optional(),
         technicalTermId: z.string().uuid().optional(),
+        conversaSeuInstaladorId: z.string().uuid().optional(),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
-    const { assertSchedulingAllowed, markTermScheduled } = await import("./technical-terms.functions");
-    await assertSchedulingAllowed(context, data.technicalTermId);
+    const { markTermScheduled } = await import("./technical-terms.functions");
+    await liberarAgendamento(context, data.technicalTermId, data.conversaSeuInstaladorId);
     const userName = await resolveUserName(context);
-    const { idempotencyKey, technicalTermId, ...body } = data;
+    const { idempotencyKey, technicalTermId, conversaSeuInstaladorId: _conv, ...body } = data;
     if (technicalTermId) {
       const { protocolPrefixForTerm } = await import("./technical-terms.functions");
       const { ensureProtocolPrefix } = await import("./technical-service-cycle");
@@ -413,15 +434,16 @@ const thirdPartySchema = z.object({
   contactPhone: z.string().max(30).optional(),
   notifyContact: z.boolean().optional(),
   technicalTermId: z.string().uuid().optional(),
+  conversaSeuInstaladorId: z.string().uuid().optional(),
 });
 export const criarAgendamentoTerceiro = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => thirdPartySchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { assertSchedulingAllowed, markTermScheduled } = await import("./technical-terms.functions");
-    await assertSchedulingAllowed(context, data.technicalTermId);
+    const { markTermScheduled } = await import("./technical-terms.functions");
+    await liberarAgendamento(context, data.technicalTermId, data.conversaSeuInstaladorId);
     const userName = await resolveUserName(context);
-    const { idempotencyKey, technicalTermId, ...body } = data;
+    const { idempotencyKey, technicalTermId, conversaSeuInstaladorId: _conv, ...body } = data;
     if (technicalTermId) {
       const { protocolPrefixForTerm } = await import("./technical-terms.functions");
       const { ensureProtocolPrefix } = await import("./technical-service-cycle");

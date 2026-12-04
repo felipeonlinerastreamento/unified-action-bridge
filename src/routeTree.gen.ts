@@ -84,6 +84,7 @@ import { Route as ApiPublicAutoRouteAguardandoRouteImport } from './routes/api.p
 import { Route as ApiPublicBotAutoReplyScannerRouteImport } from './routes/api.public.bot-auto-reply-scanner'
 import { Route as ApiPublicChatIdleScannerRouteImport } from './routes/api.public.chat-idle-scanner'
 import { Route as ApiPublicCrmDailyRouteImport } from './routes/api.public.crm-daily'
+import { Route as ApiPublicSeuInstaladorConversaFinalizadaRouteImport } from './routes/api.public.seu-instalador-conversa-finalizada'
 import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.email-poll'
 import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
@@ -503,6 +504,11 @@ const ApiPublicCrmDailyRoute = ApiPublicCrmDailyRouteImport.update({
   path: '/api/public/crm-daily',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicSeuInstaladorConversaFinalizadaRoute = ApiPublicSeuInstaladorConversaFinalizadaRouteImport.update({
+  id: '/api/public/seu-instalador-conversa-finalizada',
+  path: '/api/public/seu-instalador-conversa-finalizada',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicEmailPollRoute = ApiPublicEmailPollRouteImport.update({
   id: '/api/public/email-poll',
   path: '/api/public/email-poll',
@@ -746,6 +752,7 @@ export interface FileRoutesByFullPath {
   '/api/public/bot-auto-reply-scanner': typeof ApiPublicBotAutoReplyScannerRoute
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
+  '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -848,6 +855,7 @@ export interface FileRoutesByTo {
   '/api/public/bot-auto-reply-scanner': typeof ApiPublicBotAutoReplyScannerRoute
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
+  '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -955,6 +963,7 @@ export interface FileRoutesById {
   '/api/public/bot-auto-reply-scanner': typeof ApiPublicBotAutoReplyScannerRoute
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
+  '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -1063,6 +1072,7 @@ export interface FileRouteTypes {
     | '/api/public/bot-auto-reply-scanner'
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
+    | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1165,6 +1175,7 @@ export interface FileRouteTypes {
     | '/api/public/bot-auto-reply-scanner'
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
+    | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1271,6 +1282,7 @@ export interface FileRouteTypes {
     | '/api/public/bot-auto-reply-scanner'
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
+    | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1340,6 +1352,7 @@ export interface RootRouteChildren {
   ApiPublicBotAutoReplyScannerRoute: typeof ApiPublicBotAutoReplyScannerRoute
   ApiPublicChatIdleScannerRoute: typeof ApiPublicChatIdleScannerRoute
   ApiPublicCrmDailyRoute: typeof ApiPublicCrmDailyRoute
+  ApiPublicSeuInstaladorConversaFinalizadaRoute: typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   ApiPublicEmailPollRoute: typeof ApiPublicEmailPollRoute
   ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
@@ -1886,6 +1899,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicCrmDailyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/seu-instalador-conversa-finalizada': {
+      id: '/api/public/seu-instalador-conversa-finalizada'
+      path: '/api/public/seu-instalador-conversa-finalizada'
+      fullPath: '/api/public/seu-instalador-conversa-finalizada'
+      preLoaderRoute: typeof ApiPublicSeuInstaladorConversaFinalizadaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/email-poll': {
       id: '/api/public/email-poll'
       path: '/api/public/email-poll'
@@ -2272,6 +2292,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicBotAutoReplyScannerRoute: ApiPublicBotAutoReplyScannerRoute,
   ApiPublicChatIdleScannerRoute: ApiPublicChatIdleScannerRoute,
   ApiPublicCrmDailyRoute: ApiPublicCrmDailyRoute,
+  ApiPublicSeuInstaladorConversaFinalizadaRoute: ApiPublicSeuInstaladorConversaFinalizadaRoute,
   ApiPublicEmailPollRoute: ApiPublicEmailPollRoute,
   ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,

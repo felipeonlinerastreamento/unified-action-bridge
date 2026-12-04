@@ -119,6 +119,7 @@ import {
   ShieldAlert,
   Wrench,
   AlertTriangle,
+  CalendarPlus,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -133,6 +134,9 @@ import { ChatQueueList } from "@/components/central/chat-queue-list";
 import { MyAttendanceKpis } from "@/components/central/my-attendance-kpis";
 import { FloatingChatsProvider } from "@/components/central/floating-chats-context";
 import { FinalizarOutraEmpresa } from "@/components/central/finalizar-outra-empresa";
+import { ContatosDoCanal } from "@/components/central/contatos-do-canal";
+import { PainelSeuInstalador } from "@/components/central/painel-seu-instalador";
+import { NovoAgendamentoDialog } from "@/components/agenda/novo-agendamento-dialog";
 import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -430,10 +434,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [newChatMessage, setNewChatMessage] = useState("");
   const [newChatSector, setNewChatSector] = useState("");
   const [newChatTab, setNewChatTab] = useState<"saved" | "manual" | "groups">("saved");
+  // Central de Agendamento: nova conversa começa escolhendo a empresa (número de onde a mensagem sai).
+  const [newChatCanal, setNewChatCanal] = useState("");
   const [groupsSearch, setGroupsSearch] = useState("");
   const [newChatPickedContact, setNewChatPickedContact] = useState<PickedContact | null>(null);
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
   const [finalizarOutraEmpresa, setFinalizarOutraEmpresa] = useState(false);
+  const [painelAgendar, setPainelAgendar] = useState(false);
   const [showFinalizeReview, setShowFinalizeReview] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
   const [finalizeFinancial, setFinalizeFinancial] = useState(false);
@@ -619,6 +626,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     },
   });
   const idsCanais = (channels as any[]).map((c: any) => c.id).join(",");
+  // Conversa de outra empresa (ex.: Seu Instalador): cabeçalho e painel sem os itens da Online.
+  const empresaDaConversa = empresaDosCanais[selectedChannelId] || "";
+  const ehOutraEmpresa = !!empresaDaConversa;
   const { data: openChatsData, isLoading: chatsLoading, refetch: refetchChats } = useQuery({
     queryKey: modoAgendamento ? ["all-open-chats", "agendamento", idsCanais, JSON.stringify(empresaDosCanais)] : ["all-open-chats", selectedChannelId],
     queryFn: async () => {
@@ -3147,6 +3157,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           contactPhone: newChatPhone.replace(/\D/g, ""),
           message: newChatMessage || undefined,
           sectorId: newChatSector || undefined,
+          sectorName: modoAgendamento ? "Agendamento" : undefined,
         },
         ...await getAuthHeaders(),
       });
@@ -3456,7 +3467,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   <Button variant="outline" size="icon" className={`h-7 w-7 ${showFilters ? "bg-accent" : ""}`} onClick={() => setShowFilters(!showFilters)}>
                     <Filter className="h-3.5 w-3.5" />
                   </Button>
-                  <Button size="icon" className="h-7 w-7" onClick={() => setShowNewChatModal(true)} title="Nova conversa">
+                  <Button size="icon" className="h-7 w-7" onClick={() => { setNewChatCanal(""); setShowNewChatModal(true); }} title="Nova conversa">
                     <Plus className="h-3.5 w-3.5" />
                   </Button>
                 </div>
@@ -3669,7 +3680,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           <History className="h-4 w-4" />
                           <span className="hidden 2xl:inline">Histórico</span>
                         </Button>
-                        {isAdmin && (
+                        {isAdmin && !ehOutraEmpresa && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -3725,7 +3736,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             <span className="hidden 2xl:inline">Atribuir a mim</span>
                           </Button>
                         )}
-                        {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {selectedChatId && !ehOutraEmpresa && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            title={`Agendar OS no ${empresaDaConversa}`}
+                            onClick={() => setPainelAgendar(true)}
+                            className="gap-1 h-8"
+                          >
+                            <CalendarPlus className="h-4 w-4" />
+                            <span className="hidden sm:inline">Agendar</span>
+                          </Button>
+                        )}
                         <Button
                           variant="outline"
                           size="sm"
@@ -3894,6 +3917,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             🚗 {detectedPlates[detectedPlates.length - 1]}
                           </Badge>
                         )}
+                        {!ehOutraEmpresa && (<>
                         <Popover>
                           <PopoverTrigger asChild>
                             <Button variant="outline" role="combobox" className="w-[180px] h-7 text-xs justify-between">
@@ -3990,6 +4014,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           <LinkIcon className="h-3.5 w-3.5" />
                           Vincular chamado
                         </Button>
+                        </>)}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -4554,7 +4579,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             </div>
                           )}
                         </div>
-                        {companyPanelData && !changingCompany && !linkingSubClient ? (
+                        {ehOutraEmpresa ? (
+                          <PainelSeuInstalador
+                            chatId={selectedChatId}
+                            channelId={selectedChannelId}
+                            empresa={empresaDaConversa}
+                            aoAgendar={/instalador/i.test(empresaDaConversa) ? () => setPainelAgendar(true) : undefined}
+                          />
+                        ) : companyPanelData && !changingCompany && !linkingSubClient ? (
                           <>
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
@@ -6332,10 +6364,41 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               Nova Conversa
             </DialogTitle>
             <DialogDescription>
-              Selecione um contato salvo ou informe o telefone manualmente.
+              {modoAgendamento && !newChatCanal
+                ? "Por qual empresa a conversa vai sair?"
+                : "Selecione um contato salvo ou informe o telefone manualmente."}
             </DialogDescription>
           </DialogHeader>
 
+          {modoAgendamento && !newChatCanal ? (
+            <div className="grid gap-2 mt-2">
+              {(channels as any[]).map((ch: any) => (
+                <Button
+                  key={ch.id}
+                  variant="outline"
+                  className="h-auto py-3 justify-start"
+                  onClick={() => {
+                    setNewChatCanal(ch.id);
+                    setSelectedChannelId(ch.id);
+                    setNewChatTab("saved");
+                    setNewChatPickedContact(null);
+                    setNewChatPhone("");
+                  }}
+                >
+                  <div className="text-left">
+                    <p className="font-medium">{empresaDosCanais[ch.id] || "Online Rastreamento"}</p>
+                    <p className="text-[11px] text-muted-foreground">WhatsApp {ch.name}</p>
+                  </div>
+                </Button>
+              ))}
+            </div>
+          ) : (<>
+          {modoAgendamento && (
+            <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-1.5 text-xs mt-1">
+              <span>Saindo por: <strong>{empresaDosCanais[newChatCanal] || "Online Rastreamento"}</strong></span>
+              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setNewChatCanal("")}>Trocar</Button>
+            </div>
+          )}
           <Tabs value={newChatTab} onValueChange={(v) => setNewChatTab(v as "saved" | "manual" | "groups")} className="mt-2">
             <TabsList className="grid grid-cols-3 w-full">
               <TabsTrigger value="saved" className="gap-1.5">
@@ -6350,13 +6413,24 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             </TabsList>
 
             <TabsContent value="saved" className="space-y-3 mt-3">
-              <ContactPicker
-                selectedId={newChatPickedContact?.id}
-                onSelect={(c) => {
-                  setNewChatPickedContact(c);
-                  setNewChatPhone(c.phone);
-                }}
-              />
+              {empresaDosCanais[selectedChannelId] ? (
+                <ContatosDoCanal
+                  channelId={selectedChannelId}
+                  selectedId={newChatPickedContact?.id}
+                  onSelect={(c) => {
+                    setNewChatPickedContact(c);
+                    setNewChatPhone(c.phone);
+                  }}
+                />
+              ) : (
+                <ContactPicker
+                  selectedId={newChatPickedContact?.id}
+                  onSelect={(c) => {
+                    setNewChatPickedContact(c);
+                    setNewChatPhone(c.phone);
+                  }}
+                />
+              )}
               {newChatPickedContact && (
                 <div className="rounded-md border bg-accent/40 px-3 py-2 text-xs flex items-center justify-between">
                   <div className="min-w-0">
@@ -6486,6 +6560,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               </Button>
             </div>
           )}
+          </>)}
         </DialogContent>
       </Dialog>
 
@@ -6581,6 +6656,17 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <NovoAgendamentoDialog
+        open={painelAgendar}
+        onClose={() => setPainelAgendar(false)}
+        onCreated={() => toast.success(`OS criada no ${empresaDaConversa || "Seu Instalador"}.`)}
+        conversaSeuInstaladorId={ehOutraEmpresa ? selectedChatId : undefined}
+        contatoInicial={{
+          nome: String(chatDetail?.contact?.name || chatDetail?.description || "").split("|")[0].trim() || undefined,
+          telefone: contactPhone || undefined,
+        }}
+      />
 
       <FinalizarOutraEmpresa
         aberto={finalizarOutraEmpresa}
