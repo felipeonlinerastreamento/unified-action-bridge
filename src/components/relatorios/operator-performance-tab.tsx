@@ -45,15 +45,16 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   const [idleThresholdMin, setIdleThresholdMin] = useState<number>(10);
 
   // Operators
-  const { data: operators = [] } = useQuery({
+  const { data: todosOperadores = [] } = useQuery({
     queryKey: ["perf-operators"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("user_id, name")
+        .select("user_id, name, is_active")
         .order("name");
       if (error) throw error;
-      return (data || []).map((p: any) => ({ id: p.user_id, name: p.name || "Sem nome" }));
+      // Usuário inativado não entra no desempenho (mesmo com atendimentos antigos no período).
+      return (data || []).filter((p: any) => p.is_active !== false).map((p: any) => ({ id: p.user_id, name: p.name || "Sem nome" }));
     },
   });
 
@@ -181,6 +182,25 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
     },
   });
 
+  // Setor de cada operador (pela atribuição em Configurações › Usuários).
+  const setoresDoOperador = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const r of sectorHeadcountRows as any[]) {
+      const nome = r?.sectors?.name;
+      if (!r?.user_id || !nome) continue;
+      m.set(r.user_id, [...(m.get(r.user_id) ?? []), nome]);
+    }
+    return m;
+  }, [sectorHeadcountRows]);
+  const setorDe = (id: string) => (setoresDoOperador.get(id) ?? []).join(", ") || "Sem setor";
+  // O filtro de setor vale para o setor do OPERADOR: só entra quem é do setor escolhido.
+  // Com "Todos", o nome sai com o setor ao lado, para comparar por setor.
+  const operators = useMemo(() => (todosOperadores as any[])
+    .filter((o) => sector === "__all__" || (setoresDoOperador.get(o.id) ?? []).includes(sector))
+    .map((o) => ({ ...o, name: sector === "__all__" ? `${o.name} · ${setorDe(o.id)}` : o.name })),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [todosOperadores, sector, setoresDoOperador]);
+
   // Horas logadas (sessões de presença), oportunidades do CRM e contatos de pós-venda no período
   const { data: sessoes = [] } = useQuery({
     queryKey: ["perf-sessoes", dateFrom, dateTo],
@@ -229,20 +249,20 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
   // Filtered datasets
   const filteredTickets = useMemo(() => {
     return (tickets as any[]).filter((t) => {
-      if (sector !== "__all__" && (t.sector || "") !== sector) return false;
+      if (sector !== "__all__" && !(t.assigned_to && (setoresDoOperador.get(t.assigned_to) ?? []).includes(sector))) return false;
       if (category !== "__all__" && (t.category || "") !== category) return false;
       return true;
     });
-  }, [tickets, sector, category]);
+  }, [tickets, sector, category, setoresDoOperador]);
 
   const filteredChats = useMemo(() => {
     return (chats as any[]).filter((c) => {
-      if (sector !== "__all__" && (c.sector_name || "") !== sector) return false;
+      if (sector !== "__all__" && !(c.assigned_to && (setoresDoOperador.get(c.assigned_to) ?? []).includes(sector))) return false;
       // Chats don't have category — when category filter is set, skip chats
       if (category !== "__all__") return false;
       return true;
     });
-  }, [chats, sector, category]);
+  }, [chats, sector, category, setoresDoOperador]);
 
   const filteredChatIds = useMemo(
     () => new Set(filteredChats.map((c: any) => c.id)),
@@ -283,12 +303,12 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
 
   const silence = useMemo(
     () => computeOpenSilence(
-      (openChats as any[]).filter((c) => sector === "__all__" || (c.sector_name || "") === sector),
-      (openTickets as any[]).filter((t) => sector === "__all__" || (t.sector || "") === sector),
+      (openChats as any[]).filter((c) => sector === "__all__" || (setoresDoOperador.get(c.assigned_to) ?? []).includes(sector)),
+      (openTickets as any[]).filter((t) => sector === "__all__" || (setoresDoOperador.get(t.assigned_to) ?? []).includes(sector)),
       operators as any,
       idleThresholdMin * 60_000
     ),
-    [openChats, openTickets, operators, idleThresholdMin, sector]
+    [openChats, openTickets, operators, idleThresholdMin, sector, setoresDoOperador]
   );
 
   const closing = useMemo(
@@ -439,6 +459,24 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
     else toast.success(`Plano de ação registrado para ${plan.operatorName}`);
   }
 
+  // Resumo por setor do operador (usa os mesmos números do boletim).
+  const porSetor = useMemo(() => {
+    const m = new Map<string, { setor: string; operadores: number; resolvidos: number; tmaSoma: number; tmaN: number; csatSoma: number; csatN: number }>();
+    for (const o of valoresOperadores) {
+      for (const st of setoresDoOperador.get(o.operatorId) ?? ["Sem setor"]) {
+        const r = m.get(st) ?? { setor: st, operadores: 0, resolvidos: 0, tmaSoma: 0, tmaN: 0, csatSoma: 0, csatN: 0 };
+        r.operadores++;
+        r.resolvidos += Number(o.valores.resolvidos ?? 0);
+        if (typeof o.valores.tma === "number") { r.tmaSoma += o.valores.tma; r.tmaN++; }
+        if (typeof o.valores.csat === "number") { r.csatSoma += o.valores.csat; r.csatN++; }
+        m.set(st, r);
+      }
+    }
+    return [...m.values()]
+      .map((r) => ({ setor: r.setor, operadores: r.operadores, resolvidos: r.resolvidos, tma: r.tmaN ? r.tmaSoma / r.tmaN : null, csat: r.csatN ? r.csatSoma / r.csatN : null }))
+      .sort((a, b) => b.resolvidos - a.resolvidos);
+  }, [valoresOperadores, setoresDoOperador]);
+
   return (
     <div className="space-y-4">
       {/* Filtros locais */}
@@ -456,7 +494,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
             </Select>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">Setor</Label>
+            <Label className="text-xs">Setor do operador</Label>
             <Select value={sector} onValueChange={setSector}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -491,6 +529,33 @@ export function OperatorPerformanceTab({ dateFrom, dateTo }: Props) {
           </div>
         </CardContent>
       </Card>
+
+      {sector === "__all__" && porSetor.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Users className="h-4 w-4" /> Desempenho por setor</CardTitle></CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Setor</TableHead><TableHead className="text-right">Operadores</TableHead><TableHead className="text-right">Resolvidos</TableHead>
+                <TableHead className="text-right">Por operador</TableHead><TableHead className="text-right">TMA médio</TableHead><TableHead className="text-right">CSAT médio</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {porSetor.map((r) => (
+                  <TableRow key={r.setor} className="cursor-pointer hover:bg-muted/50" onClick={() => setSector(r.setor)} title="Ver só este setor">
+                    <TableCell className="font-medium">{r.setor}</TableCell>
+                    <TableCell className="text-right">{r.operadores}</TableCell>
+                    <TableCell className="text-right">{r.resolvidos}</TableCell>
+                    <TableCell className="text-right">{r.operadores ? Math.round(r.resolvidos / r.operadores) : 0}</TableCell>
+                    <TableCell className="text-right">{r.tma != null ? formatDuration(r.tma) : "—"}</TableCell>
+                    <TableCell className="text-right">{r.csat != null ? r.csat.toFixed(1) : "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            <p className="mt-2 text-xs text-muted-foreground">Setor do operador em Configurações › Usuários. Clique num setor para ver só ele.</p>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs defaultValue="equipe">
         <TabsList className="print:hidden">

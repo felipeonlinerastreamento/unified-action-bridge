@@ -80,11 +80,11 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
           .gte("created_at", `${dateFrom}T00:00:00`)
           .lte("created_at", `${dateTo}T23:59:59`)
           .limit(3000),
-        supabase.from("profiles").select("user_id, name"),
+        supabase.from("profiles").select("user_id, name, is_active"),
       ]);
       const tickets = (ticketsRes.data || []) as any[];
       const names = new Map<string, string>(
-        ((profilesRes.data || []) as any[]).map((p) => [p.user_id, p.name || "Sem nome"])
+        ((profilesRes.data || []) as any[]).map((p) => [p.user_id, `${p.name || "Sem nome"}${p.is_active === false ? " (inativo)" : ""}`])
       );
       const count = (fn: (t: any) => string | null | undefined) => {
         const m: Record<string, number> = {};
@@ -163,8 +163,8 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
           lista.push(...(data || []));
           if (!data || data.length < 1000) break;
         }
-        const { data: perfis } = await supabase.from("profiles").select("user_id, name");
-        const nomes = new Map<string, string>(((perfis || []) as any[]).map((p) => [p.user_id, p.name || "Sem nome"]));
+        const { data: perfis } = await supabase.from("profiles").select("user_id, name, is_active");
+        const nomes = new Map<string, string>(((perfis || []) as any[]).map((p) => [p.user_id, `${p.name || "Sem nome"}${p.is_active === false ? " (inativo — redistribuir)" : ""}`]));
         const itens: TicketAberto[] = lista.map((t) => ({
           protocolo: String(t.protocol_number ?? t.attendance_id ?? "—"),
           operador: t.assigned_to ? nomes.get(t.assigned_to) || "Sem nome" : "Sem responsável",
