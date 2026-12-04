@@ -207,7 +207,7 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
         // restante do trabalho silenciosamente em vez de bloquear o webhook.
         const PROCESS_BUDGET_MS = 10_000;
         const processing = (async () => {
-          await processWebhookPayload({ channelId, p });
+          await processWebhookPayload({ channelId, p, SETOR_ENTRADA, SEM_AUTOMACOES });
         })().catch((err) => {
           console.error("[zapi-webhook] processing error:", err);
         });
@@ -231,7 +231,17 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
   },
 });
 
-async function processWebhookPayload({ channelId, p }: { channelId: string; p: any }) {
+async function processWebhookPayload({
+  channelId,
+  p,
+  SETOR_ENTRADA,
+  SEM_AUTOMACOES,
+}: {
+  channelId: string;
+  p: any;
+  SETOR_ENTRADA: string;
+  SEM_AUTOMACOES: boolean;
+}) {
 
         // DeliveryCallback (variação Z-API para grupos): apenas confirmação
         // de entrega ao destinatário. Sem ids/status úteis aqui — silenciamos
