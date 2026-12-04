@@ -3268,7 +3268,7 @@ function CentralPage() {
   if (authLoading || !isAuthenticated) return null;
 
   const noChannels = channels.length === 0;
-  const statusInfo = chatDetail ? STATUS_MAP[chatDetail.status ?? -1] || { label: `Status ${chatDetail.status}`, color: "" } : null;
+  const statusInfo = chatDetail && chatDetail.status != null ? STATUS_MAP[chatDetail.status] || null : null;
 
   return (
     <AppLayout>
@@ -3577,53 +3577,14 @@ function CentralPage() {
                               </div>
                             </PopoverContent>
                           </Popover>
-                          {assignedOperator && (
-                            <p className="text-[11px] text-muted-foreground truncate flex items-center gap-1">
-                              <UserCircle2 className="h-3 w-3" />
-                              <span>Operador: <span className="font-medium text-foreground">{assignedOperator}</span></span>
-                            </p>
-                          )}
-                          {companyPlatforms.length > 0 && (
-                            <div className="flex items-center gap-1 flex-wrap mt-0.5">
-                              <span className="text-[10px] text-muted-foreground">Plataformas:</span>
-                              {companyPlatforms.map((p) => (
-                                <Badge key={p.id} variant="outline" className="text-[10px] px-1.5 py-0">
-                                  {p.name}
-                                </Badge>
-                              ))}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2 flex-wrap">
+                          {/* Layout B: o cabeçalho mostra só o nome; telefone, operador, plataformas, placa e etiquetas
+                              ficam no painel da direita (aba Empresa). Com o painel fechado, mostra a linha resumida. */}
+                          {!showRightPanel && (
                             <p className="text-xs text-muted-foreground truncate">
                               {chatDetail?.contact?.secondaryName || chatDetail?.contact?.number}
-                              {currentTicket?.protocol_number != null && ` • #${formatTicketProtocol(currentTicket)}`}
+                              {companyLookup ? ` • ${companyLookup.name}` : ""}
+                              {assignedOperator ? ` • ${assignedOperator}` : ""}
                             </p>
-                            {companyLookup && (
-                              <Badge variant="secondary" className="text-[10px] gap-1 max-w-[160px]">
-                                <Building2 className="h-2.5 w-2.5 shrink-0" />
-                                <span className="truncate">{companyLookup.name}</span>
-                              </Badge>
-                            )}
-                            {/* Resumo dos controles quando recolhido */}
-                            {!headerExpanded && statusInfo && (
-                              <Badge variant="outline" className={`text-[10px] ${statusInfo.color}`}>
-                                {statusInfo.label}
-                              </Badge>
-                            )}
-                            {!headerExpanded && detectedPlates.length > 0 && (
-                              <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-700">
-                                🚗 {detectedPlates[detectedPlates.length - 1]}
-                              </Badge>
-                            )}
-                          </div>
-                          {localZapiChat?.id && (
-                            <div className="mt-1.5">
-                              <ChatTags
-                                chatRowId={localZapiChat.id}
-                                initialTags={(localZapiChat.tags as unknown as ChatTag[]) || []}
-                                size="xs"
-                              />
-                            </div>
                           )}
                         </div>
                       </div>
@@ -3637,7 +3598,7 @@ function CentralPage() {
                           className="gap-1 h-8"
                         >
                           <History className="h-4 w-4" />
-                          <span className="hidden sm:inline">Histórico</span>
+                          <span className="hidden 2xl:inline">Histórico</span>
                         </Button>
                         {isAdmin && (
                           <Button
@@ -3663,7 +3624,7 @@ function CentralPage() {
                             className="gap-1 h-8"
                           >
                             <ShieldAlert className="h-4 w-4" />
-                            <span className="hidden sm:inline">Gestão</span>
+                            <span className="hidden 2xl:inline">Gestão</span>
                           </Button>
                          )}
                         {session?.user?.id && assignedOperatorId !== session.user.id && (
@@ -3692,7 +3653,7 @@ function CentralPage() {
                             className="gap-1 h-8"
                           >
                             <UserPlus className="h-4 w-4" />
-                            <span className="hidden sm:inline">Atribuir a mim</span>
+                            <span className="hidden 2xl:inline">Atribuir a mim</span>
                           </Button>
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
@@ -4480,6 +4441,45 @@ function CentralPage() {
                   <TabsContent value="empresa" className="flex-1 overflow-auto m-0">
                     <ScrollArea className="h-full">
                       <div className="p-4 space-y-4">
+                        {/* Dados da conversa (saíram do cabeçalho — layout B) */}
+                        <div className="space-y-2 rounded-md border border-border/60 p-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">Telefone</span>
+                            <span className="font-medium truncate">{chatDetail.contact?.number || chatDetail.contact?.secondaryName || "—"}</span>
+                          </div>
+                          {assignedOperator && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">Operador</span>
+                              <span className="font-medium truncate">{assignedOperator}</span>
+                            </div>
+                          )}
+                          {statusInfo && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">Status</span>
+                              <Badge variant="outline" className={`text-[10px] ${statusInfo.color}`}>{statusInfo.label}</Badge>
+                            </div>
+                          )}
+                          {companyPlatforms.length > 0 && (
+                            <div className="space-y-1">
+                              <span className="text-muted-foreground">Plataformas</span>
+                              <div className="flex flex-wrap gap-1">
+                                {companyPlatforms.map((p) => (
+                                  <Badge key={p.id} variant="outline" className="text-[10px] px-1.5 py-0 whitespace-nowrap">{p.name}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {localZapiChat?.id && (
+                            <div className="space-y-1">
+                              <span className="text-muted-foreground">Etiquetas</span>
+                              <ChatTags
+                                chatRowId={localZapiChat.id}
+                                initialTags={(localZapiChat.tags as unknown as ChatTag[]) || []}
+                                size="xs"
+                              />
+                            </div>
+                          )}
+                        </div>
                         {companyPanelData && !changingCompany && !linkingSubClient ? (
                           <>
                             <div className="flex items-center justify-between">
