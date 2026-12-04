@@ -607,7 +607,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const isConnected = channelStatus?.status === "CONNECTED";
 
   // Fetch ALL open chats from all agents
-  const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
+  const { data: empresaDosCanais = {}, isSuccess: empresasCarregadas } = useQuery<Record<string, string>>({
     queryKey: ["channels-empresa"],
     enabled: isAuthenticated && modoAgendamento,
     queryFn: async () => {
@@ -617,7 +617,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   });
   const idsCanais = (channels as any[]).map((c: any) => c.id).join(",");
   const { data: openChatsData, isLoading: chatsLoading, refetch: refetchChats } = useQuery({
-    queryKey: modoAgendamento ? ["all-open-chats", "agendamento", idsCanais] : ["all-open-chats", selectedChannelId],
+    queryKey: modoAgendamento ? ["all-open-chats", "agendamento", idsCanais, JSON.stringify(empresaDosCanais)] : ["all-open-chats", selectedChannelId],
     queryFn: async () => {
       if (modoAgendamento) {
         // Central de Agendamento: uma lista só com todos os números. Da Online entram só as conversas do
@@ -664,7 +664,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         ...await getAuthHeaders(),
       }) as { chats: ChatItem[]; users: any[]; total: number };
     },
-    enabled: isAuthenticated && (modoAgendamento ? (channels as any[]).length > 0 : !!selectedChannelId),
+    enabled: isAuthenticated && (modoAgendamento ? (channels as any[]).length > 0 && empresasCarregadas : !!selectedChannelId),
     refetchInterval: 20000,
     staleTime: 15000,
     refetchOnWindowFocus: false,
