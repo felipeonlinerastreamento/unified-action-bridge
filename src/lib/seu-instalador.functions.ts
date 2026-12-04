@@ -652,3 +652,34 @@ export const confirmarDirecionamento = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(_confirmarDirecionamento.validate)
   .handler(_confirmarDirecionamento.handle as any);
+
+/**
+ * Central de Agendamento: conversa do WhatsApp do Seu Instalador finalizada no Gestão é finalizada
+ * (arquivada) também no chat do sistema do Seu Instalador. O contato gravado na finalização vai junto.
+ */
+export const finalizarConversaNoSeuInstalador = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ chatId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const userName = await resolveUserName(context);
+    const { data: chat } = await (context as any).supabase
+      .from("zapi_chats")
+      .select("phone, contact_name, contato_referencia")
+      .eq("id", data.chatId)
+      .maybeSingle();
+    if (!chat?.phone) throw new Error("Conversa não encontrada.");
+    const phone = String(chat.phone);
+    const isGroup = /@g\.us$/.test(phone) || /-$/.test(phone) || phone.replace(/\D/g, "").length >= 15;
+    const nome = String(chat.contact_name || "").split("|")[0].trim();
+    const referencia = String(chat.contato_referencia || "").trim();
+    return await callApi<any>({
+      path: "/chat/finalize",
+      method: "POST",
+      body: {
+        phone,
+        isGroup,
+        ...(!isGroup && referencia && nome.length >= 2 ? { contactName: nome.slice(0, 120), reference: referencia.slice(0, 200) } : {}),
+      },
+      userName,
+    });
+  });

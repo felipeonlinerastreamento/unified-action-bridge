@@ -133,6 +133,7 @@ import { ChatQueueList } from "@/components/central/chat-queue-list";
 import { MyAttendanceKpis } from "@/components/central/my-attendance-kpis";
 import { FloatingChatsProvider } from "@/components/central/floating-chats-context";
 import { FinalizarOutraEmpresa } from "@/components/central/finalizar-outra-empresa";
+import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { WhisperToggle } from "@/components/central/whisper-toggle";
@@ -6588,7 +6589,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         channelId={selectedChannelId}
         empresa={empresaDosCanais[selectedChannelId] || ""}
         finalizar={async () => {
-          await finalizeChat({ data: { channelId: selectedChannelId, chatId: selectedChatId }, ...await getAuthHeaders() });
+          const chatFinalizado = selectedChatId;
+          await finalizeChat({ data: { channelId: selectedChannelId, chatId: chatFinalizado }, ...await getAuthHeaders() });
+          // Finaliza também no chat do sistema do Seu Instalador (não bloqueia a finalização aqui).
+          if (/instalador/i.test(empresaDosCanais[selectedChannelId] || "")) {
+            try {
+              await finalizarConversaNoSeuInstalador({ data: { chatId: chatFinalizado }, ...await getAuthHeaders() });
+            } catch (e: any) {
+              toast.warning(`Finalizada aqui, mas não no sistema do Seu Instalador: ${e?.message || "falha na integração"}`);
+            }
+          }
           setSelectedChatId("");
           await queryClient.invalidateQueries({ queryKey: ["all-open-chats"] });
         }}
