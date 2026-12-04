@@ -313,6 +313,7 @@ function Ficha({ d, id, setModal, onFechar }: { d: Dados; id: string; setModal: 
               <span className="ml-auto flex gap-1">{o.arquivo_path && <Button size="sm" variant="ghost" onClick={() => abrir(o.arquivo_path)}><Paperclip className="h-4 w-4" /></Button>}<Button size="sm" variant="ghost" onClick={() => imprimirOcorrencia(o, c)}><Printer className="h-4 w-4" /></Button><Button size="sm" variant="ghost" onClick={() => abrirNovo({ t: "oc", reg: o })}>Editar</Button></span></div><div className="text-muted-foreground">{o.motivo}</div></div>)}
           </TabsContent>
           <TabsContent value="check" className="space-y-3">
+            <DatasContrato colab={c} />
             <Checklist colab={c} tipo="admissao" registro={d.checklists.find((x) => x.colaborador_id === id && x.tipo === "admissao")} padrao={d.config?.itens_admissao ?? []} />
             <Checklist colab={c} tipo="desligamento" registro={d.checklists.find((x) => x.colaborador_id === id && x.tipo === "desligamento")} padrao={d.config?.itens_desligamento ?? []} />
             {c.user_id && (
@@ -330,6 +331,32 @@ function Ficha({ d, id, setModal, onFechar }: { d: Dados; id: string; setModal: 
         </Tabs>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Datas de admissão e desligamento direto na aba (usadas em férias, tempo de casa e turnover). */
+function DatasContrato({ colab }: { colab: ColabRh }) {
+  const recarregar = useRhRecarregar();
+  const [adm, setAdm] = useState(colab.data_admissao ?? "");
+  const [desl, setDesl] = useState(colab.data_desligamento ?? "");
+  const [busy, setBusy] = useState(false);
+  const mudou = adm !== (colab.data_admissao ?? "") || desl !== (colab.data_desligamento ?? "");
+  const salvar = async () => {
+    if (desl && adm && desl < adm) { toast.error("O desligamento é antes da admissão."); return; }
+    setBusy(true);
+    const { error } = await rh.from("rh_colaboradores").update({ data_admissao: adm || null, data_desligamento: desl || null }).eq("id", colab.id);
+    setBusy(false);
+    if (error) toast.error(error.message); else { toast.success("Datas salvas."); recarregar(); }
+  };
+  return (
+    <div className="rounded-md border p-3 text-sm">
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <div><label className="text-xs text-muted-foreground">Data de admissão</label><Input type="date" value={adm} onChange={(e) => setAdm(e.target.value)} /></div>
+        <div><label className="text-xs text-muted-foreground">Data de desligamento</label><Input type="date" value={desl} onChange={(e) => setDesl(e.target.value)} /></div>
+        <Button size="sm" onClick={salvar} disabled={busy || !mudou}>Salvar datas</Button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">A admissão é a base dos períodos aquisitivos de férias, do tempo de casa e dos indicadores de turnover.{!colab.data_admissao ? " Este colaborador ainda está sem admissão." : ""}</p>
+    </div>
   );
 }
 
