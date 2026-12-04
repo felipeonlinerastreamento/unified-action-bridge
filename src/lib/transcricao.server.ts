@@ -6,6 +6,11 @@
 
 const env = (n: string) => (process.env[n] || "").trim();
 
+/** Chave da Groq começa com "gsk_": usa o endereço e o modelo da Groq sem precisar configurar mais nada. */
+function ehGroq(): boolean {
+  return env("TRANSCRICAO_API_KEY").startsWith("gsk_");
+}
+
 export function transcricaoConfigurada(): boolean {
   return !!env("TRANSCRICAO_API_KEY");
 }
@@ -24,9 +29,10 @@ export async function transcreverAudio(url: string): Promise<string | null> {
     const ext = tipo.includes("mpeg") ? "mp3" : tipo.includes("mp4") || tipo.includes("m4a") ? "m4a" : tipo.includes("wav") ? "wav" : "ogg";
     const form = new FormData();
     form.append("file", new Blob([buf], { type: tipo }), `audio.${ext}`);
-    form.append("model", env("TRANSCRICAO_MODELO") || "gpt-4o-mini-transcribe");
+    form.append("model", env("TRANSCRICAO_MODELO") || (ehGroq() ? "whisper-large-v3-turbo" : "gpt-4o-mini-transcribe"));
     form.append("language", "pt");
-    const res = await fetch(env("TRANSCRICAO_URL") || "https://api.openai.com/v1/audio/transcriptions", {
+    const url = env("TRANSCRICAO_URL") || (ehGroq() ? "https://api.groq.com/openai/v1/audio/transcriptions" : "https://api.openai.com/v1/audio/transcriptions");
+    const res = await fetch(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${env("TRANSCRICAO_API_KEY")}` },
       body: form,
