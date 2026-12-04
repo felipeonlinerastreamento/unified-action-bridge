@@ -37,7 +37,6 @@ export const MENU_CATALOG: MenuEntry[] = [
   // Configurações
   { slug: "config.integracoes", label: "Integrações", category: "config" },
   { slug: "config.central-atendimento", label: "Central de Atendimento", category: "config" },
-  { slug: "config.fluxo-atendimento", label: "Fluxo de Atendimento", category: "config" },
   { slug: "config.estoque", label: "Estoque (Regras)", category: "config" },
   { slug: "config.assistente-ia", label: "Assistente IA", category: "config" },
   { slug: "config.zapi", label: "Z-API & Bot", category: "config" },
@@ -89,7 +88,6 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
   "/assistente-ia": "assistente-ia",
   "/configuracoes": "config.integracoes",
   "/configuracoes/central-atendimento": "config.central-atendimento",
-  "/configuracoes/fluxo-atendimento": "config.fluxo-atendimento",
   "/configuracoes/estoque": "config.estoque",
   "/configuracoes/assistente-ia": "config.assistente-ia",
   "/configuracoes/zapi": "config.zapi",

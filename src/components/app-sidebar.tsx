@@ -18,7 +18,6 @@ import {
   ChevronDown,
   Boxes,
   UserCog,
-  GitBranch,
   ArrowRightLeft,
   Sun,
   Moon,
@@ -90,7 +89,6 @@ const agendaSubItems = [
 const configSubItems = [
   { title: "Integrações", url: "/configuracoes", icon: Plug },
   { title: "Central de Atendimento", url: "/configuracoes/central-atendimento", icon: PhoneCall },
-  { title: "Fluxo de Atendimento", url: "/configuracoes/fluxo-atendimento", icon: GitBranch },
   { title: "Estoque (Regras)", url: "/configuracoes/estoque", icon: Boxes },
   { title: "Assistente IA", url: "/configuracoes/assistente-ia", icon: Bot },
   { title: "Z-API & Bot", url: "/configuracoes/zapi", icon: MessageCircle },
