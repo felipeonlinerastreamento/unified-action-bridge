@@ -285,6 +285,6 @@ export function instrucoesComEnsinos(base: string | null | undefined, ensinos: {
   const linhas = ensinos
     .filter((e) => String(e.texto ?? "").trim())
     .slice(0, 60)
-    .map((e) => `- ${e.situacao ? `Quando: ${String(e.situacao).trim()}. ` : ""}${String(e.texto).trim().replace(/\s+/g, " ")}`);
+    .map((e) => `- ${e.situacao ? `Quando: ${String(e.situacao).trim()}. ` : ""}${String(e.texto).trim().replace(/\n{3,}/g, "\n\n")}`);
   return [String(base ?? "").trim(), linhas.length ? `Ensinado pela equipe:\n${linhas.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
