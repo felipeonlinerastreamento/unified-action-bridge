@@ -1,0 +1,106 @@
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { MessagesSquare } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+
+type Props = {
+  settings: Record<string, any> | null | undefined;
+  patchSettings: (patch: Record<string, any>) => void;
+};
+
+/**
+ * Modo conversa do robô (robo-agente.server.ts): conduz a conversa inteira, consulta os dados do
+ * cliente e chama o operador por pop-up quando não consegue seguir. As instruções escritas aqui entram
+ * em toda conversa; a lista mostra onde ele precisou de alguém, para a gestão ir ensinando.
+ */
+export function ModoConversaRobo({ settings, patchSettings }: Props) {
+  const [instrucoes, setInstrucoes] = useState<string>(settings?.agente_instrucoes ?? "");
+  useEffect(() => { setInstrucoes(settings?.agente_instrucoes ?? ""); }, [settings?.agente_instrucoes]);
+
+  const { data: chamadas = [] } = useQuery({
+    queryKey: ["robo-chamadas-operador"],
+    enabled: !!settings?.modo_agente,
+    refetchInterval: 60_000,
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("bot_auto_reply_log")
+        .select("id, chat_id, created_at, incoming_text, detected_intent, reply_text, outcome")
+        .eq("rule_name", "Robô (conversa)").in("outcome", ["handoff", "simulated"])
+        .order("created_at", { ascending: false }).limit(30);
+      return ((data ?? []) as any[]).filter((r) => r.outcome === "handoff" || String(r.detected_intent ?? "").startsWith("Chamaria"));
+    },
+  });
+
+  return (
+    <div className="space-y-4 rounded-lg border border-sky-300 bg-sky-50/40 p-4 dark:bg-sky-950/20">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label className="flex items-center gap-2 text-base"><MessagesSquare className="h-4 w-4" /> Modo conversa</Label>
+          <p className="text-sm text-muted-foreground">
+            O robô conduz a conversa desde o "oi": entende o pedido, pede só o que falta e consulta os dados do cliente
+            (placas sem comunicação, faturas em aberto, chamados). Quando não entende ou precisa de alguém, <b>não fala nada
+            ao cliente</b>: abre um pop-up para o responsável e fica pausado até alguém clicar em <b>Devolver ao robô</b>.
+            Vale nas conversas com o robô habilitado (ou em todas, com o robô geral ligado). No modo escuta, só simula.
+          </p>
+        </div>
+        <Switch checked={!!settings?.modo_agente} onCheckedChange={(v) => patchSettings({ modo_agente: v })} />
+      </div>
+
+      {settings?.modo_agente && (
+        <>
+          <div className="space-y-2">
+            <Label>Instruções para o robô</Label>
+            <p className="text-xs text-muted-foreground">
+              Escreva como explicaria a um atendente novo. Ex.: "Relatório de jornada: peça placa e mês e chame o operador."
+              "Cliente pedindo desconto: chame o Comercial." Vale para todas as conversas a partir da próxima mensagem.
+            </p>
+            <Textarea rows={6} value={instrucoes} onChange={(e) => setInstrucoes(e.target.value)}
+              onBlur={() => { if ((settings?.agente_instrucoes ?? "") !== instrucoes) patchSettings({ agente_instrucoes: instrucoes }); }} />
+          </div>
+          <div className="flex flex-wrap gap-6">
+            <div className="space-y-1">
+              <Label>Espera antes de responder (s)</Label>
+              <Input type="number" min={2} max={60} className="w-28" value={settings?.agente_espera_segundos ?? 8}
+                onChange={(e) => patchSettings({ agente_espera_segundos: Math.min(60, Math.max(2, Number(e.target.value) || 8)) })} />
+              <p className="text-xs text-muted-foreground">Junta mensagens seguidas do cliente numa resposta só.</p>
+            </div>
+            <div className="space-y-1">
+              <Label>Máximo de respostas por conversa</Label>
+              <Input type="number" min={3} max={100} className="w-28" value={settings?.agente_max_respostas ?? 20}
+                onChange={(e) => patchSettings({ agente_max_respostas: Math.min(100, Math.max(3, Number(e.target.value) || 20)) })} />
+              <p className="text-xs text-muted-foreground">Depois disso, chama o operador.</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label>Onde o robô precisou de alguém</Label>
+            {chamadas.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nenhuma chamada ainda.</p>
+            ) : (
+              <ul className="divide-y rounded-md border bg-background text-sm">
+                {chamadas.map((c: any) => (
+                  <li key={c.id} className="space-y-1 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium">{String(c.detected_intent ?? "").replace(/^(Chamou|Chamaria) o operador: /, "")}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(c.created_at).toLocaleString("pt-BR")}{c.outcome === "simulated" ? " · escuta" : ""}
+                      </span>
+                    </div>
+                    {c.incoming_text && <p className="text-muted-foreground">Cliente: {c.incoming_text}</p>}
+                    {c.reply_text && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{c.reply_text}</p>}
+                    {c.chat_id && (
+                      <Link to="/central" search={{ chat: c.chat_id } as any} className="text-xs text-primary underline">Abrir conversa</Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

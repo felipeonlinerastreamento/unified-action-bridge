@@ -4,11 +4,13 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, Megaphone } from "lucide-react";
+import { Bot, CheckCircle2, Megaphone, MessageSquare } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 
 export function NotificationPopup() {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const userId = user?.id ?? null;
 
   const { data: popups = [] } = useQuery({
@@ -66,13 +68,19 @@ export function NotificationPopup() {
   };
 
   if (!current) return null;
+  const meta = (current.metadata ?? {}) as Record<string, any>;
+  const chatDoRobo = current.type === "robo_chama_operador" && typeof meta.chat_id === "string" ? meta.chat_id : null;
+  const abrirConversa = async () => {
+    await handleAck();
+    navigate({ to: "/central", search: { chat: chatDoRobo ?? undefined, channel: meta.channel_id ?? undefined } as any });
+  };
 
   return (
     <Dialog open={true}>
       <DialogContent className="sm:max-w-md" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Megaphone className="h-5 w-5 text-primary" />
+            {chatDoRobo ? <Bot className="h-5 w-5 text-primary" /> : <Megaphone className="h-5 w-5 text-primary" />}
             {current.title}
           </DialogTitle>
           <DialogDescription className="whitespace-pre-wrap pt-2 text-foreground">
@@ -83,7 +91,12 @@ export function NotificationPopup() {
           {new Date(current.created_at).toLocaleString("pt-BR")}
         </p>
         <DialogFooter>
-          <Button onClick={handleAck} className="gap-1">
+          {chatDoRobo && (
+            <Button onClick={abrirConversa} className="gap-1">
+              <MessageSquare className="h-4 w-4" /> Abrir conversa
+            </Button>
+          )}
+          <Button onClick={handleAck} variant={chatDoRobo ? "outline" : "default"} className="gap-1">
             <CheckCircle2 className="h-4 w-4" /> Marcar como visto
           </Button>
         </DialogFooter>

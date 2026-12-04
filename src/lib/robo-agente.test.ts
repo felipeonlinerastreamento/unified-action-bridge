@@ -1,0 +1,127 @@
+import { describe, expect, test } from "bun:test";
+import {
+  clienteEsperandoResposta,
+  esperaAgente,
+  historicoParaIa,
+  lerDecisao,
+  mesmoTelefone,
+  promptAgente,
+  respostaPermitida,
+  situacaoAgente,
+  variacoesTelefone,
+  type MensagemConversa,
+} from "./robo-agente";
+
+const m = (from_me: boolean, text: string, created_at: string, extra: Partial<MensagemConversa> = {}): MensagemConversa => ({
+  from_me, text, created_at, ...extra,
+});
+
+describe("histórico para a IA", () => {
+  test("cliente vira user, equipe vira assistant, sussurros ficam de fora e seguidas se juntam", () => {
+    const h = historicoParaIa([
+      m(true, "Mensagem automática antiga", "2026-12-04T10:00:00Z", { is_bot_message: true }),
+      m(false, "oi", "2026-12-04T10:01:00Z"),
+      m(false, "bom dia", "2026-12-04T10:01:05Z"),
+      m(true, "nota interna", "2026-12-04T10:01:10Z", { is_whisper: true }),
+      m(true, "Bom dia, em que posso ajudar?", "2026-12-04T10:01:20Z", { is_bot_message: true }),
+      m(false, "", "2026-12-04T10:02:00Z", { media_type: "audio", transcricao: "preciso de um relatório" }),
+    ]);
+    expect(h).toEqual([
+      { role: "user", content: "oi\nbom dia" },
+      { role: "assistant", content: "Bom dia, em que posso ajudar?" },
+      { role: "user", content: "[áudio] preciso de um relatório" },
+    ]);
+  });
+
+  test("cliente esperando resposta quando a última mensagem é dele", () => {
+    expect(clienteEsperandoResposta([m(true, "a", "2026-12-04T10:00:00Z"), m(false, "b", "2026-12-04T10:01:00Z")])).toBe(true);
+    expect(clienteEsperandoResposta([m(false, "a", "2026-12-04T10:00:00Z"), m(true, "b", "2026-12-04T10:01:00Z")])).toBe(false);
+  });
+});
+
+describe("pausa do robô", () => {
+  const agora = new Date("2026-12-04T12:00:00Z");
+  const humana = (t: string) => m(true, "operador", t, { sent_by_user_id: "u1" });
+
+  test("pausado quando chamou o operador", () => {
+    const s = situacaoAgente({ pausado: true, motivo: "Não entendeu", resumo: "r" }, [], null, agora);
+    expect(s).toEqual({ pausado: true, motivo: "Não entendeu", resumo: "r" });
+  });
+
+  test("operador que escreve depois de o robô ser ligado pausa o robô", () => {
+    const s = situacaoAgente({}, [humana("2026-12-04T11:30:00Z")], "2026-12-04T11:00:00Z", agora);
+    expect(s.pausado).toBe(true);
+    expect(s.motivo).toBe("Operador entrou na conversa");
+  });
+
+  test("mensagens do operador antes de devolver ao robô não pausam", () => {
+    const s = situacaoAgente({ devolvido_em: "2026-12-04T11:40:00Z" }, [humana("2026-12-04T11:30:00Z")], "2026-12-04T11:00:00Z", agora);
+    expect(s.pausado).toBe(false);
+  });
+
+  test("robô geral: só conta operador das últimas 12 horas; mensagem do robô não pausa", () => {
+    expect(situacaoAgente({}, [humana("2026-12-03T10:00:00Z")], null, agora).pausado).toBe(false);
+    expect(situacaoAgente({}, [humana("2026-12-04T09:00:00Z")], null, agora).pausado).toBe(true);
+    expect(situacaoAgente({}, [m(true, "robô", "2026-12-04T11:59:00Z", { is_bot_message: true, sent_by_user_id: "u1" })], null, agora).pausado).toBe(false);
+  });
+});
+
+describe("decisão da IA", () => {
+  test("responder com texto", () => {
+    expect(lerDecisao("responder", { texto: " Claro,\nMe confirme a placa. " })).toEqual({ acao: "responder", texto: "Claro,\nMe confirme a placa." });
+  });
+
+  test("chamar operador com setor válido", () => {
+    expect(lerDecisao("chamar_operador", { motivo: "Pedido de cancelamento", resumo: "Cliente X quer cancelar", setor: "Comercial" })).toEqual({
+      acao: "chamar_operador", motivo: "Pedido de cancelamento", resumo: "Cliente X quer cancelar", setor: "Comercial", mensagemAoCliente: "",
+    });
+    expect(lerDecisao("chamar_operador", { motivo: "x", resumo: "y", setor: "Diretoria" }).acao === "chamar_operador" &&
+      (lerDecisao("chamar_operador", { motivo: "x", resumo: "y", setor: "Diretoria" }) as any).setor).toBeNull();
+  });
+
+  test("sem ação válida ou resposta vazia: chama o operador, nunca fala com o cliente", () => {
+    expect(lerDecisao(null, null).acao).toBe("chamar_operador");
+    expect(lerDecisao("responder", { texto: "  " }).acao).toBe("chamar_operador");
+  });
+
+  test("respostas que entregam o robô ou dizem que não entendeu são barradas", () => {
+    expect(respostaPermitida("Claro,\nMe confirme por favor, placa e período que precisa.")).toBe(true);
+    expect(respostaPermitida("Desculpe, não entendi sua mensagem.")).toBe(false);
+    expect(respostaPermitida("Sou um assistente virtual")).toBe(false);
+    expect(respostaPermitida("Vou transferir para um atendente")).toBe(false);
+  });
+});
+
+describe("telefone", () => {
+  test("variações com e sem 55 e o 9º dígito", () => {
+    expect(variacoesTelefone("+55 (31) 99561-5085")).toEqual(["31995615085", "5531995615085", "3195615085", "553195615085"]);
+    expect(mesmoTelefone("5531995615085", "(31) 9561-5085")).toBe(true);
+    expect(mesmoTelefone("5531995615085", "31995615086")).toBe(false);
+  });
+});
+
+describe("prompt", () => {
+  test("cliente não identificado: pede empresa e proíbe dados", () => {
+    const p = promptAgente({ cliente: null, agora: new Date("2026-12-04T12:00:00Z") });
+    expect(p).toContain("NÃO está cadastrado");
+    expect(p).toContain("Nunca diga que é robô");
+  });
+
+  test("leva as instruções da gestão e os exemplos aprovados", () => {
+    const p = promptAgente({
+      cliente: { empresaId: "e1", nome: "Tratemi", cnpj: "17162637000187", contato: "Felipe" },
+      instrucoes: "Relatório de jornada: chame o operador.",
+      exemplos: [{ assunto: "2ª via", resposta: "Claro,\nSegue a linha digitável." }],
+      agora: new Date("2026-12-04T12:00:00Z"),
+    });
+    expect(p).toContain("Tratemi");
+    expect(p).toContain("Relatório de jornada: chame o operador.");
+    expect(p).toContain("2ª via: Claro, / Segue a linha digitável.");
+  });
+});
+
+test("espera entre 2 e 60 segundos, 8 por padrão", () => {
+  expect(esperaAgente(null)).toBe(8000);
+  expect(esperaAgente(1)).toBe(2000);
+  expect(esperaAgente(120)).toBe(60000);
+});

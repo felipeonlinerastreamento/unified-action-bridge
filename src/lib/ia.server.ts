@@ -124,3 +124,45 @@ export async function iaTexto(p: {
   if (!r.ok) throw new Error(r.erro || `Erro ${r.status} na IA`);
   return r.texto;
 }
+
+/**
+ * Chamada com ferramentas (tool use) na Messages API da Anthropic. Só existe com ANTHROPIC_API_KEY:
+ * quem usa (robô em modo conversa) volta ao comportamento antigo quando ela não está configurada.
+ */
+export function iaFerramentasDisponivel(): boolean {
+  return escolherProvedor(process.env) === "anthropic";
+}
+
+export async function iaComFerramentas(corpo: {
+  nivel: "rapido" | "forte";
+  system: string;
+  messages: any[];
+  tools: any[];
+  toolChoice?: any;
+  maxTokens?: number;
+}): Promise<{ ok: boolean; json: any; erro?: string }> {
+  if (!iaFerramentasDisponivel()) return { ok: false, json: null, erro: "ANTHROPIC_API_KEY não configurada" };
+  try {
+    const res = await fetch(ANTHROPIC_URL, {
+      method: "POST",
+      headers: {
+        "x-api-key": String(process.env.ANTHROPIC_API_KEY).trim(),
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: modeloAnthropic(corpo.nivel, process.env),
+        max_tokens: corpo.maxTokens ?? 1500,
+        system: corpo.system,
+        messages: corpo.messages,
+        tools: corpo.tools,
+        ...(corpo.toolChoice ? { tool_choice: corpo.toolChoice } : {}),
+      }),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, json, erro: json?.error?.message || `Erro ${res.status} na IA` };
+    return { ok: true, json };
+  } catch (e) {
+    return { ok: false, json: null, erro: e instanceof Error ? e.message : String(e) };
+  }
+}

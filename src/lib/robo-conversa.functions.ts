@@ -17,10 +17,20 @@ export const roboDaConversaFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await equipeAtiva(context);
     const [{ data: cfg }, { data: chat }] = await Promise.all([
-      db.from("bot_auto_reply_settings").select("permite_teste_manual, is_enabled, observe_only").limit(1).maybeSingle(),
+      db.from("bot_auto_reply_settings").select("permite_teste_manual, is_enabled, observe_only, modo_agente").limit(1).maybeSingle(),
       db.from("zapi_chats").select("robo_ativo, robo_ativo_por, robo_ativo_em").eq("id", data.chatId).maybeSingle(),
     ]);
+    const modoAgente = cfg?.modo_agente === true;
+    let pausa = { pausado: false, motivo: null as string | null, resumo: null as string | null };
+    if (modoAgente && (chat?.robo_ativo === true || (cfg?.is_enabled === true && cfg?.observe_only !== true))) {
+      const { situacaoDoRoboNaConversa } = await import("@/lib/robo-agente.server");
+      pausa = await situacaoDoRoboNaConversa(data.chatId);
+    }
     return {
+      modoAgente,
+      pausado: pausa.pausado,
+      motivoPausa: pausa.motivo,
+      resumoPausa: pausa.resumo,
       permitido: cfg?.permite_teste_manual === true,
       geral: cfg?.is_enabled === true && cfg?.observe_only !== true,
       ativo: chat?.robo_ativo === true,
@@ -44,6 +54,35 @@ export const definirRoboDaConversaFn = createServerFn({ method: "POST" })
       robo_ativo_em: data.ativo ? new Date().toISOString() : null,
     }).eq("id", data.chatId);
     if (error) throw new Error(error.message);
+    // Ligar o robô numa conversa já começada: ele assume a partir daqui (responde se o cliente estiver esperando).
+    if (data.ativo) {
+      const { devolverAoRobo } = await import("@/lib/robo-agente.server");
+      await devolverAoRobo(data.chatId);
+    }
+    return { ok: true };
+  });
+
+/** "Devolver ao robô": o operador entrou, resolveu o que precisava e o robô segue a conversa. */
+export const devolverAoRoboFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ chatId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await equipeAtiva(context);
+    const { devolverAoRobo } = await import("@/lib/robo-agente.server");
+    await devolverAoRobo(data.chatId);
+    return { ok: true };
+  });
+
+/** "Eu sigo": o operador fica com a conversa e o robô continua pausado nela. */
+export const assumirConversaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ chatId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await equipeAtiva(context);
+    const { data: chat } = await db.from("zapi_chats").select("bot_state").eq("id", data.chatId).maybeSingle();
+    const bot = (chat?.bot_state ?? {}) as Record<string, any>;
+    const agente = { ...(bot.agente ?? {}), pausado: true, motivo: "Operador assumiu a conversa", pausado_em: new Date().toISOString(), pendente_ate: null };
+    await db.from("zapi_chats").update({ bot_state: { ...bot, agente }, assigned_to: context.userId }).eq("id", data.chatId);
     return { ok: true };
   });
 

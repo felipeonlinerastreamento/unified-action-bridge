@@ -2,6 +2,7 @@ import { ReescreverNoPadrao } from "@/components/robo/reescrever-padrao";
 import { PADRAO_ESCRITA_PADRAO } from "@/lib/bot-aprendizado";
 import { EvolucaoMeta } from "@/components/robo/evolucao-meta";
 import { ConversasComRobo } from "@/components/robo/conversas-com-robo";
+import { ModoConversaRobo } from "@/components/robo/modo-conversa";
 import { Aprendizado } from "@/components/robo/aprendizado";
 import { ValidarAvaliacoes } from "@/components/robo/validar-avaliacoes";
 import { GraduationCap, Target, ThumbsUp } from "lucide-react";
@@ -808,6 +809,8 @@ export function BotAutoReplyConfig() {
                 </div>
                 <ConversasComRobo />
               </div>
+
+              <ModoConversaRobo settings={settings as any} patchSettings={patchSettings as any} />
 
               <div className="flex items-center justify-between rounded-lg border p-4">
                 <div>
