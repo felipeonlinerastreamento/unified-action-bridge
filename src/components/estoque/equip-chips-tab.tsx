@@ -63,14 +63,14 @@ function tecName(t: unknown): string {
 }
 
 const COLUMNS: TableColumn<Row>[] = [
+  { id: "cliente", label: "Cliente", value: (r) => r.raw?.Cliente ?? r.clienteVeiculo ?? r.raw?.Empresa },
+  { id: "placa", label: "Placa", value: (r) => r.placa ?? r.raw?.Placa },
+  { id: "status", label: "Status", value: (r) => r.raw?.Status },
   { id: "serie", label: "Série/IMEI", value: (r) => r.equipamento ?? r.serie },
-  { id: "placa", label: "Placa vinculada", value: (r) => r.placa ?? r.raw?.Placa },
   { id: "chip", label: "Chip", value: (r) => r.raw?.Chip },
   { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
-  { id: "status", label: "Status", value: (r) => r.raw?.Status },
-  { id: "cliente", label: "Cliente", value: (r) => r.raw?.Cliente ?? r.clienteVeiculo ?? r.raw?.Empresa },
-  { id: "tecnico", label: "Técnico", value: (r) => tecName(r.raw?.Tecnico) },
   { id: "plataforma", label: "Plataforma", value: (r) => r.raw?.Plataforma },
+  { id: "tecnico", label: "Técnico", value: (r) => tecName(r.raw?.Tecnico) },
   { id: "acoes", label: "Ações", value: () => "", data: false },
 ];
 
@@ -140,7 +140,7 @@ export function EquipChipsTab() {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v2", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
