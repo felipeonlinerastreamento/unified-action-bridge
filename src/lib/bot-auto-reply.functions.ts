@@ -271,6 +271,10 @@ export const suggestBotAutoReplyRules = createServerFn({ method: "POST" })
 
     const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
     if (!iaConfigurada()) return { suggestions: [], note: "Assistente indisponível no momento." };
+    const { padraoOuPadrao } = await import("@/lib/bot-aprendizado");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: cfgEscrita } = await (supabaseAdmin as any).from("bot_auto_reply_settings").select("padrao_escrita").order("created_at", { ascending: true }).limit(1).maybeSingle();
+    const padraoEscrita = cfgEscrita?.padrao_escrita ?? null;
 
     try {
       const ia = await iaChat({
@@ -283,7 +287,8 @@ export const suggestBotAutoReplyRules = createServerFn({ method: "POST" })
                 "Você organiza atendimentos de uma empresa de rastreamento veicular. " +
                 "Agrupe as mensagens de clientes em até 5 assuntos recorrentes e proponha uma automação para cada. " +
                 'Responda SOMENTE um JSON no formato {"suggestions":[{"name":"","keywords":[""],"reply_text":"","required_fields":[""]}]}. ' +
-                "Os textos devem estar em português do Brasil, cordiais e objetivos.",
+                "Os textos de resposta (reply_text) seguem este padrão de escrita da equipe:\n" +
+                padraoOuPadrao(padraoEscrita),
             },
             { role: "user", content: texts.slice(0, 120).join("\n") },
           ],

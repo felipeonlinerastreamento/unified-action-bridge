@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { montarTranscricao, temConteudoParaAuditar } from "./auditoria-qualidade";
-import { PACOTES, SEPARADOR_VARIACOES, chaveIntencao, juntarSugestao, lerPares, promptAprendizado } from "./bot-aprendizado";
+import { PACOTES, SEPARADOR_VARIACOES, chaveIntencao, juntarSugestao, lerPares, lerReescrita, promptAprendizado, promptReescrita, type TextoParaReescrever } from "./bot-aprendizado";
 
 const db = supabaseAdmin as any;
 
@@ -25,6 +25,8 @@ export async function aprenderComConversas(dias: number, limite: number) {
   const ja = new Set((feitas ?? []).map((f: any) => `${f.chat_id}:${new Date(f.encerrada_em).toISOString()}`));
   const fila = (chats ?? []).filter((c: any) => c.closed_at && !ja.has(`${c.id}:${new Date(c.closed_at).toISOString()}`));
 
+  const { data: cfgEscrita } = await db.from("bot_auto_reply_settings").select("padrao_escrita").order("created_at", { ascending: true }).limit(1).maybeSingle();
+  const padraoEscrita = (cfgEscrita as any)?.padrao_escrita ?? null;
   const r = { analisadas: 0, pares: 0, novas: 0, restantes: 0, erros: 0, ultimoErro: null as string | null };
   const inicio = Date.now();
   for (const c of fila) {
@@ -39,7 +41,7 @@ export async function aprenderComConversas(dias: number, limite: number) {
       const { data: existentes } = await db.from("bot_aprendizado_sugestoes").select("pacote, intencao").order("ocorrencias", { ascending: false }).limit(150);
       const ia = await iaChat({
         nivel: "rapido", json: true, maxTokens: 2500,
-        mensagens: [{ role: "system", content: promptAprendizado(existentes ?? []) }, { role: "user", content: montarTranscricao(lista) }],
+        mensagens: [{ role: "system", content: promptAprendizado(existentes ?? [], padraoEscrita) }, { role: "user", content: montarTranscricao(lista) }],
       });
       if (!ia.ok) { r.erros++; r.ultimoErro = ia.erro ?? "Falha na IA."; continue; }
       for (const p of lerPares(ia.texto)) {
@@ -116,4 +118,61 @@ export const decidirSugestaoFn = createServerFn({ method: "POST" })
       decidido_por: context.userId, decidido_em: agora, atualizado_em: agora,
     }).eq("id", s.id);
     return { ok: true, regraId };
+  });
+
+
+/** Reescreve as respostas atuais (assuntos ligados e resposta padrão) no padrão de escrita. Não grava: devolve antes/depois. */
+export const reescreverNoPadraoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await exigirGestao(context);
+    const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+    if (!iaConfigurada()) throw new Error("IA não configurada no servidor (ANTHROPIC_API_KEY).");
+    const [{ data: cfg }, { data: regras }] = await Promise.all([
+      db.from("bot_auto_reply_settings").select("id, padrao_escrita, fallback_text").order("created_at", { ascending: true }).limit(1).maybeSingle(),
+      db.from("bot_auto_reply_rules").select("id, name, reply_text, reply_text_complete").eq("is_enabled", true).order("priority", { ascending: false }),
+    ]);
+    const textos: TextoParaReescrever[] = [];
+    for (const r of regras ?? []) {
+      if (r.reply_text?.trim()) textos.push({ id: r.id, campo: "reply_text", assunto: r.name, texto: r.reply_text });
+      if (r.reply_text_complete?.trim()) textos.push({ id: r.id, campo: "reply_text_complete", assunto: `${r.name} (dado já veio)`, texto: r.reply_text_complete });
+    }
+    if (cfg?.fallback_text?.trim()) textos.push({ id: cfg.id, campo: "fallback_text", assunto: "Resposta quando não ficar claro", texto: cfg.fallback_text });
+    const propostas: (TextoParaReescrever & { novo: string })[] = [];
+    // Em blocos de 15 para a resposta da IA não ficar grande demais.
+    for (let i = 0; i < textos.length; i += 15) {
+      const bloco = textos.slice(i, i + 15);
+      const ia = await iaChat({
+        nivel: "rapido", json: true, maxTokens: 4000,
+        mensagens: [
+          { role: "system", content: promptReescrita(cfg?.padrao_escrita) },
+          { role: "user", content: JSON.stringify({ itens: bloco.map((t, n) => ({ n: n + 1, assunto: t.assunto, texto: t.texto })) }) },
+        ],
+      });
+      if (!ia.ok) throw new Error(ia.erro ?? "Falha na IA.");
+      propostas.push(...lerReescrita(ia.texto, bloco));
+    }
+    return { total: textos.length, propostas };
+  });
+
+/** Grava as reescritas aprovadas. */
+export const aplicarReescritaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({
+    itens: z.array(z.object({
+      id: z.string().uuid(),
+      campo: z.enum(["reply_text", "reply_text_complete", "fallback_text"]),
+      texto: z.string().trim().min(1).max(1500),
+    })).min(1).max(200),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    await exigirGestao(context);
+    let gravados = 0;
+    for (const it of data.itens) {
+      const tabela = it.campo === "fallback_text" ? "bot_auto_reply_settings" : "bot_auto_reply_rules";
+      const { error } = await db.from(tabela).update({ [it.campo]: it.texto }).eq("id", it.id);
+      if (error) throw new Error(error.message);
+      gravados++;
+    }
+    return { gravados };
   });

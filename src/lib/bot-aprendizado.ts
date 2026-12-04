@@ -23,7 +23,7 @@ export function chaveIntencao(nome: string): string {
     .replace(/\s+/g, " ").trim();
 }
 
-export function promptAprendizado(intencoesExistentes: { pacote: string; intencao: string }[]): string {
+export function promptAprendizado(intencoesExistentes: { pacote: string; intencao: string }[], padraoEscrita?: string | null): string {
   const pacotes = PACOTES.map((p) => `- "${p.id}": ${p.nome} — ${p.descricao}`).join("\n");
   const existentes = intencoesExistentes.slice(0, 120).map((i) => `- [${i.pacote}] ${i.intencao}`).join("\n");
   return `Você analisa conversas de WhatsApp de uma empresa de rastreamento veicular (Brasil) para ensinar um robô de atendimento.
@@ -41,9 +41,12 @@ Para cada par útil, devolva:
 - intencao: nome curto e genérico do assunto (3 a 6 palavras), sem dados do cliente
 - pergunta_cliente: a frase do cliente, como ele escreveu (sem nome, placa, CPF ou telefone)
 - resposta_operador: a resposta do operador, resumida
-- respostas_sugeridas: 2 ou 3 versões para o robô, HUMANIZADAS e DIRETAS (frases curtas, tom cordial de WhatsApp, sem formalidade excessiva, sem prometer o que depende de humano). Use {{contactName}} para o nome do cliente quando fizer sentido. Não use dados específicos da conversa.
+- respostas_sugeridas: 2 ou 3 versões para o robô, HUMANIZADAS e DIRETAS, seguindo o PADRÃO DE ESCRITA abaixo (sem prometer o que depende de humano). Use {{contactName}} para o nome do cliente quando fizer sentido. Não use dados específicos da conversa.
 - palavras_chave: 3 a 6 palavras ou expressões que o cliente usa para esse assunto
 - produto_relacionado: se a conversa indicar oportunidade de oferecer outro produto/serviço, cite qual; senão null
+
+PADRÃO DE ESCRITA:
+${padraoOuPadrao(padraoEscrita)}
 
 Responda SOMENTE com JSON: {"pares": [ ... ]}. Se não houver par útil, {"pares": []}. No máximo 5 pares.`;
 }
@@ -125,3 +128,48 @@ export function assinarComoResponsavel(texto: string, nomeResponsavel: string | 
   return `_*${primeiro}*_\n${texto}`;
 }
 
+
+
+/** Padrão de escrita usado quando a gestão ainda não personalizou (igual ao da migração 0108). */
+export const PADRAO_ESCRITA_PADRAO = 'Escreva como um atendente da Online Rastreamento no WhatsApp:\n- Frases curtas e diretas, no máximo 2 ou 3 linhas.\n- Comece pelo ponto: "Claro,", "Certo,", "Pode deixar,". Nada de "Olá! Tudo bem?" no meio da conversa.\n- Para pedir o que falta, peça confirmação: "Me confirme por favor, ...".\n- Diga só o necessário: "período" basta, não explique "data inicial e final".\n- Evite palavras de formulário: "desejado", "solicitação", "prezado", "informamos", "segue", "estou à disposição".\n- Sem emojis e sem pontos de exclamação seguidos.\n- Quebre a linha depois da primeira palavra quando ela for só uma confirmação ("Claro,").\n\nExemplo:\nEvitar: Claro! Para gerar o relatório de posições, me informe a placa e o período desejado (data inicial e final).\nSeguir: Claro,\nMe confirme por favor, placa e período que precisa.';
+
+export function padraoOuPadrao(p?: string | null): string {
+  return (p ?? "").trim() || PADRAO_ESCRITA_PADRAO;
+}
+
+export type TextoParaReescrever = { id: string; campo: "reply_text" | "reply_text_complete" | "fallback_text"; assunto: string; texto: string };
+
+/** Instrução para a IA reescrever as respostas atuais no padrão da equipe. */
+export function promptReescrita(padraoEscrita?: string | null): string {
+  return `Você reescreve respostas de um robô de atendimento de WhatsApp de uma empresa de rastreamento veicular (Brasil).
+Siga À RISCA o padrão de escrita da equipe:
+
+${padraoOuPadrao(padraoEscrita)}
+
+Regras:
+- Mantenha o mesmo sentido e os mesmos pedidos de dados (placa, período, endereço...). Não invente informação nem promessa.
+- Mantenha exatamente as variáveis entre chaves duplas, como {{contactName}} e {{operatorName}}.
+- Quando o texto tiver várias versões separadas por uma linha "---", reescreva cada uma e mantenha o separador.
+- Se o texto já estiver no padrão, devolva igual.
+
+Recebe JSON {"itens":[{"n":1,"assunto":"...","texto":"..."}]}.
+Responda SOMENTE JSON {"itens":[{"n":1,"texto":"..."}]}, um para cada item recebido.`;
+}
+
+/** Lê a resposta da IA e junta com os textos originais; descarta o que não mudou ou perdeu variáveis. */
+export function lerReescrita(texto: string, originais: TextoParaReescrever[]): (TextoParaReescrever & { novo: string })[] {
+  const m = texto.match(/\{[\s\S]*\}/);
+  if (!m) return [];
+  let j: any;
+  try { j = JSON.parse(m[0]); } catch { return []; }
+  const vars = (t: string) => (t.match(/\{\{\s*\w+\s*\}\}/g) ?? []).map((v) => v.replace(/\s/g, "")).sort().join("|");
+  const saida: (TextoParaReescrever & { novo: string })[] = [];
+  for (const it of Array.isArray(j?.itens) ? j.itens : []) {
+    const orig = originais[Number(it?.n) - 1];
+    const novo = String(it?.texto ?? "").trim().slice(0, 1500);
+    if (!orig || !novo || novo === orig.texto.trim()) continue;
+    if (vars(novo) !== vars(orig.texto)) continue;
+    saida.push({ ...orig, novo });
+  }
+  return saida;
+}

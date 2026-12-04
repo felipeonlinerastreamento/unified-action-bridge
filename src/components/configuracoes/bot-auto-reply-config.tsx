@@ -1,3 +1,5 @@
+import { ReescreverNoPadrao } from "@/components/robo/reescrever-padrao";
+import { PADRAO_ESCRITA_PADRAO } from "@/lib/bot-aprendizado";
 import { EvolucaoMeta } from "@/components/robo/evolucao-meta";
 import { ConversasComRobo } from "@/components/robo/conversas-com-robo";
 import { Aprendizado } from "@/components/robo/aprendizado";
@@ -50,6 +52,7 @@ type Settings = {
   skip_when_ticket_open: boolean;
   fallback_enabled: boolean;
   fallback_text: string;
+  padrao_escrita?: string | null;
   ai_enabled: boolean;
   ai_min_confidence: number;
   permite_teste_manual?: boolean;
@@ -625,9 +628,12 @@ export function BotAutoReplyConfig() {
                   quantas mensagens caíram nele em 30 dias.
                 </CardDescription>
               </div>
-              <Button size="sm" onClick={openCreate}>
-                <Plus className="mr-2 h-4 w-4" /> Novo assunto
-              </Button>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <ReescreverNoPadrao />
+                <Button size="sm" onClick={openCreate}>
+                  <Plus className="mr-2 h-4 w-4" /> Novo assunto
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               {rules.length === 0 ? (
@@ -841,6 +847,22 @@ export function BotAutoReplyConfig() {
                   />
                   <p className="text-xs text-muted-foreground">Quanto maior, mais conservador: a IA só escolhe quando tem bastante certeza.</p>
                 </div>
+              </div>
+
+              <div className="space-y-3 rounded-lg border p-4">
+                <div>
+                  <Label className="text-base">Padrão de escrita</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Como a equipe escreve no WhatsApp. O robô segue este padrão ao aprender com as conversas, nas sugestões de
+                    assunto e no botão "Reescrever no padrão" (aba Assuntos). Coloque exemplos de "Evitar" e "Seguir".
+                  </p>
+                </div>
+                <Textarea
+                  rows={12}
+                  className="font-mono text-xs"
+                  value={settings?.padrao_escrita ?? PADRAO_ESCRITA_PADRAO}
+                  onChange={(e) => patchSettings({ padrao_escrita: e.target.value })}
+                />
               </div>
 
               <div className="space-y-3 rounded-lg border p-4">
