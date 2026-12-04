@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -158,6 +158,12 @@ export function FeriasDialog({ colabs, ausencias, ferias, registro, colaboradorI
   const periodos = c ? periodosFerias(c, ausencias, ferias.filter((x) => x.id !== registro?.id), hojeSP()) : [];
   const dias = f.data_inicio && f.data_fim >= f.data_inicio ? diasCorridos(f.data_inicio, f.data_fim) : 0;
   const per = periodos.find((p) => p.inicio === f.aquisitivo_inicio);
+  // Já sugere o período: o mais antigo que ainda tem saldo (senão, o mais recente).
+  const sugerido = (periodos.find((p) => p.saldo > 0) ?? periodos[periodos.length - 1])?.inicio ?? "";
+  useEffect(() => {
+    if (!registro && !f.aquisitivo_inicio && sugerido) set("aquisitivo_inicio", sugerido);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.colaborador_id, sugerido]);
   const salvar = async () => {
     if (!f.colaborador_id || !f.aquisitivo_inicio || !f.data_inicio || !f.data_fim) { toast.error("Preencha colaborador, período aquisitivo e datas."); return; }
     if (f.data_fim < f.data_inicio) { toast.error("A data final é antes da inicial."); return; }
@@ -178,6 +184,8 @@ export function FeriasDialog({ colabs, ausencias, ferias, registro, colaboradorI
           <Campo label="Período aquisitivo" className="sm:col-span-2">
             <Select value={f.aquisitivo_inicio || NONE} onValueChange={(v) => set("aquisitivo_inicio", v === NONE ? "" : v)}><SelectTrigger><SelectValue placeholder={c?.data_admissao ? "Escolha" : "Informe a admissão na ficha"} /></SelectTrigger>
               <SelectContent>{periodos.map((p) => <SelectItem key={p.inicio} value={p.inicio}>{dataBR(p.inicio)} a {dataBR(p.fim)} · saldo {p.saldo} de {p.direito} dia(s){p.situacao === "vencida" ? " · VENCIDA" : ""}</SelectItem>)}</SelectContent></Select>
+            {c && !c.data_admissao && <p className="mt-1 text-xs text-destructive">Este colaborador está sem data de admissão. Preencha na ficha dele (aba Colaboradores) para os períodos aquisitivos aparecerem.</p>}
+            {c && c.data_admissao && !periodos.length && <p className="mt-1 text-xs text-muted-foreground">Ainda não há período aquisitivo para este colaborador.</p>}
           </Campo>
           <Campo label="Início"><Input type="date" value={f.data_inicio} onChange={(e) => set("data_inicio", e.target.value)} /></Campo>
           <Campo label="Fim"><Input type="date" value={f.data_fim} onChange={(e) => set("data_fim", e.target.value)} /></Campo>
