@@ -14,9 +14,9 @@ import { Route as AgendaRouteImport } from './routes/agenda'
 import { Route as AssistenteIaRouteImport } from './routes/assistente-ia'
 import { Route as AtendimentosRouteImport } from './routes/atendimentos'
 import { Route as CentralRouteImport } from './routes/central'
+import { Route as CentralAgendamentoRouteImport } from './routes/central-agendamento'
 import { Route as ChatOperadoresRouteImport } from './routes/chat-operadores'
 import { Route as ComunicadosRouteImport } from './routes/comunicados'
-import { Route as MeuDesempenhoRouteImport } from './routes/meu-desempenho'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ContatosRouteImport } from './routes/contatos'
 import { Route as ContratosRouteImport } from './routes/contratos'
@@ -28,6 +28,7 @@ import { Route as FinanceiroRouteImport } from './routes/financeiro'
 import { Route as GamificacaoRouteImport } from './routes/gamificacao'
 import { Route as GestaoEventosRouteImport } from './routes/gestao-eventos'
 import { Route as McpRouteImport } from './routes/mcp'
+import { Route as MeuDesempenhoRouteImport } from './routes/meu-desempenho'
 import { Route as PainelTvRouteImport } from './routes/painel-tv'
 import { Route as ReconnectRouteImport } from './routes/reconnect'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
@@ -40,10 +41,12 @@ import { Route as AgendaAtividadesRouteImport } from './routes/agenda.atividades
 import { Route as AgendaMapaRouteImport } from './routes/agenda.mapa'
 import { Route as AgendaSolicitacoesRouteImport } from './routes/agenda.solicitacoes'
 import { Route as AgendaTimelineRouteImport } from './routes/agenda.timeline'
+import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as AtendimentosTarefasRouteImport } from './routes/atendimentos_.tarefas'
 import { Route as ConfiguracoesIndexRouteImport } from './routes/configuracoes.index'
 import { Route as ConfiguracoesAssistenteIaRouteImport } from './routes/configuracoes.assistente-ia'
 import { Route as ConfiguracoesAuditoriaRouteImport } from './routes/configuracoes.auditoria'
+import { Route as ConfiguracoesAuditoriaQualidadeRouteImport } from './routes/configuracoes.auditoria-qualidade'
 import { Route as ConfiguracoesAutomacaoSemComunicacaoRouteImport } from './routes/configuracoes.automacao-sem-comunicacao'
 import { Route as ConfiguracoesCanaisEmailRouteImport } from './routes/configuracoes.canais-email'
 import { Route as ConfiguracoesCentralAtendimentoRouteImport } from './routes/configuracoes.central-atendimento'
@@ -54,7 +57,6 @@ import { Route as ConfiguracoesEstoqueRouteImport } from './routes/configuracoes
 import { Route as ConfiguracoesFluxoAtendimentoRouteImport } from './routes/configuracoes.fluxo-atendimento'
 import { Route as ConfiguracoesNotificacoesRouteImport } from './routes/configuracoes.notificacoes'
 import { Route as ConfiguracoesPopupDiarioRouteImport } from './routes/configuracoes.popup-diario'
-import { Route as ConfiguracoesAuditoriaQualidadeRouteImport } from './routes/configuracoes.auditoria-qualidade'
 import { Route as ConfiguracoesRoboAtendimentoRouteImport } from './routes/configuracoes.robo-atendimento'
 import { Route as ConfiguracoesUsuariosRouteImport } from './routes/configuracoes.usuarios'
 import { Route as ConfiguracoesZapiRouteImport } from './routes/configuracoes.zapi'
@@ -84,7 +86,6 @@ import { Route as ApiPublicBotAutoReplyScannerRouteImport } from './routes/api.p
 import { Route as ApiPublicChatIdleScannerRouteImport } from './routes/api.public.chat-idle-scanner'
 import { Route as ApiPublicCrmDailyRouteImport } from './routes/api.public.crm-daily'
 import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.email-poll'
-import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
 import { Route as GestaoEventosAdminApisRouteImport } from './routes/gestao-eventos.admin.apis'
 import { Route as GestaoEventosAdminClientsRouteImport } from './routes/gestao-eventos.admin.clients'
@@ -104,9 +105,9 @@ import { Route as ApiPublicHooksCopiarStorageNovoRouteImport } from './routes/ap
 import { Route as ApiPublicHooksFinanceiroBomcontroleRouteImport } from './routes/api.public.hooks.financeiro-bomcontrole'
 import { Route as ApiPublicHooksFinanceiroCobrancaRouteImport } from './routes/api.public.hooks.financeiro-cobranca'
 import { Route as ApiPublicHooksFinanceiroEmailRouteImport } from './routes/api.public.hooks.financeiro-email'
-import { Route as ApiPublicHooksRoboAprendizadoRouteImport } from './routes/api.public.hooks.robo-aprendizado'
 import { Route as ApiPublicHooksGeSyncApisRouteImport } from './routes/api.public.hooks.ge-sync-apis'
 import { Route as ApiPublicHooksRhDiarioRouteImport } from './routes/api.public.hooks.rh-diario'
+import { Route as ApiPublicHooksRoboAprendizadoRouteImport } from './routes/api.public.hooks.robo-aprendizado'
 import { Route as ApiPublicHooksSyncGsystemEquipamentosRouteImport } from './routes/api.public.hooks.sync-gsystem-equipamentos'
 import { Route as ApiPublicHooksSyncGsystemFaturasRouteImport } from './routes/api.public.hooks.sync-gsystem-faturas'
 import { Route as ApiPublicZapiWebhookChannelIdRouteImport } from './routes/api.public.zapi-webhook.$channelId'
@@ -138,6 +139,11 @@ const CentralRoute = CentralRouteImport.update({
   path: '/central',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CentralAgendamentoRoute = CentralAgendamentoRouteImport.update({
+  id: '/central-agendamento',
+  path: '/central-agendamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ChatOperadoresRoute = ChatOperadoresRouteImport.update({
   id: '/chat-operadores',
   path: '/chat-operadores',
@@ -146,11 +152,6 @@ const ChatOperadoresRoute = ChatOperadoresRouteImport.update({
 const ComunicadosRoute = ComunicadosRouteImport.update({
   id: '/comunicados',
   path: '/comunicados',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MeuDesempenhoRoute = MeuDesempenhoRouteImport.update({
-  id: '/meu-desempenho',
-  path: '/meu-desempenho',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -206,6 +207,11 @@ const GestaoEventosRoute = GestaoEventosRouteImport.update({
 const McpRoute = McpRouteImport.update({
   id: '/mcp',
   path: '/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MeuDesempenhoRoute = MeuDesempenhoRouteImport.update({
+  id: '/meu-desempenho',
+  path: '/meu-desempenho',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PainelTvRoute = PainelTvRouteImport.update({
@@ -269,6 +275,11 @@ const AgendaTimelineRoute = AgendaTimelineRouteImport.update({
   path: '/timeline',
   getParentRoute: () => AgendaRoute,
 } as any)
+const ApiAiAssistantRoute = ApiAiAssistantRouteImport.update({
+  id: '/api/ai-assistant',
+  path: '/api/ai-assistant',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AtendimentosTarefasRoute = AtendimentosTarefasRouteImport.update({
   id: '/atendimentos_/tarefas',
   path: '/atendimentos/tarefas',
@@ -290,6 +301,12 @@ const ConfiguracoesAuditoriaRoute = ConfiguracoesAuditoriaRouteImport.update({
   path: '/auditoria',
   getParentRoute: () => ConfiguracoesRoute,
 } as any)
+const ConfiguracoesAuditoriaQualidadeRoute =
+  ConfiguracoesAuditoriaQualidadeRouteImport.update({
+    id: '/auditoria-qualidade',
+    path: '/auditoria-qualidade',
+    getParentRoute: () => ConfiguracoesRoute,
+  } as any)
 const ConfiguracoesAutomacaoSemComunicacaoRoute =
   ConfiguracoesAutomacaoSemComunicacaoRouteImport.update({
     id: '/automacao-sem-comunicacao',
@@ -345,12 +362,6 @@ const ConfiguracoesPopupDiarioRoute =
   ConfiguracoesPopupDiarioRouteImport.update({
     id: '/popup-diario',
     path: '/popup-diario',
-    getParentRoute: () => ConfiguracoesRoute,
-  } as any)
-const ConfiguracoesAuditoriaQualidadeRoute =
-  ConfiguracoesAuditoriaQualidadeRouteImport.update({
-    id: '/auditoria-qualidade',
-    path: '/auditoria-qualidade',
     getParentRoute: () => ConfiguracoesRoute,
   } as any)
 const ConfiguracoesRoboAtendimentoRoute =
@@ -502,11 +513,6 @@ const ApiPublicEmailPollRoute = ApiPublicEmailPollRouteImport.update({
   path: '/api/public/email-poll',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiAiAssistantRoute = ApiAiAssistantRouteImport.update({
-  id: '/api/ai-assistant',
-  path: '/api/ai-assistant',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ApiPublicSystemHealthScanRoute =
   ApiPublicSystemHealthScanRouteImport.update({
     id: '/api/public/system-health-scan',
@@ -618,12 +624,6 @@ const ApiPublicHooksFinanceiroEmailRoute =
     path: '/api/public/hooks/financeiro-email',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiPublicHooksRoboAprendizadoRoute =
-  ApiPublicHooksRoboAprendizadoRouteImport.update({
-    id: '/api/public/hooks/robo-aprendizado',
-    path: '/api/public/hooks/robo-aprendizado',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiPublicHooksGeSyncApisRoute =
   ApiPublicHooksGeSyncApisRouteImport.update({
     id: '/api/public/hooks/ge-sync-apis',
@@ -635,6 +635,12 @@ const ApiPublicHooksRhDiarioRoute = ApiPublicHooksRhDiarioRouteImport.update({
   path: '/api/public/hooks/rh-diario',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicHooksRoboAprendizadoRoute =
+  ApiPublicHooksRoboAprendizadoRouteImport.update({
+    id: '/api/public/hooks/robo-aprendizado',
+    path: '/api/public/hooks/robo-aprendizado',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksSyncGsystemEquipamentosRoute =
   ApiPublicHooksSyncGsystemEquipamentosRouteImport.update({
     id: '/api/public/hooks/sync-gsystem-equipamentos',
@@ -670,9 +676,9 @@ export interface FileRoutesByFullPath {
   '/assistente-ia': typeof AssistenteIaRoute
   '/atendimentos': typeof AtendimentosRoute
   '/central': typeof CentralRoute
+  '/central-agendamento': typeof CentralAgendamentoRoute
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
-  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/configuracoes': typeof ConfiguracoesRouteWithChildren
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
@@ -684,6 +690,7 @@ export interface FileRoutesByFullPath {
   '/gamificacao': typeof GamificacaoRouteWithChildren
   '/gestao-eventos': typeof GestaoEventosRouteWithChildren
   '/mcp': typeof McpRoute
+  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
@@ -695,9 +702,11 @@ export interface FileRoutesByFullPath {
   '/agenda/mapa': typeof AgendaMapaRoute
   '/agenda/solicitacoes': typeof AgendaSolicitacoesRoute
   '/agenda/timeline': typeof AgendaTimelineRoute
+  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/atendimentos/tarefas': typeof AtendimentosTarefasRoute
   '/configuracoes/assistente-ia': typeof ConfiguracoesAssistenteIaRoute
   '/configuracoes/auditoria': typeof ConfiguracoesAuditoriaRoute
+  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/automacao-sem-comunicacao': typeof ConfiguracoesAutomacaoSemComunicacaoRoute
   '/configuracoes/canais-email': typeof ConfiguracoesCanaisEmailRoute
   '/configuracoes/central-atendimento': typeof ConfiguracoesCentralAtendimentoRoute
@@ -708,7 +717,6 @@ export interface FileRoutesByFullPath {
   '/configuracoes/fluxo-atendimento': typeof ConfiguracoesFluxoAtendimentoRoute
   '/configuracoes/notificacoes': typeof ConfiguracoesNotificacoesRoute
   '/configuracoes/popup-diario': typeof ConfiguracoesPopupDiarioRoute
-  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/robo-atendimento': typeof ConfiguracoesRoboAtendimentoRoute
   '/configuracoes/usuarios': typeof ConfiguracoesUsuariosRoute
   '/configuracoes/zapi': typeof ConfiguracoesZapiRoute
@@ -740,7 +748,6 @@ export interface FileRoutesByFullPath {
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
-  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
   '/gestao-eventos/admin/clients': typeof GestaoEventosAdminClientsRoute
@@ -760,9 +767,9 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
-  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
+  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
   '/api/public/hooks/sync-gsystem-faturas': typeof ApiPublicHooksSyncGsystemFaturasRoute
   '/api/public/zapi-webhook/$channelId': typeof ApiPublicZapiWebhookChannelIdRoute
@@ -774,9 +781,9 @@ export interface FileRoutesByTo {
   '/assistente-ia': typeof AssistenteIaRoute
   '/atendimentos': typeof AtendimentosRoute
   '/central': typeof CentralRoute
+  '/central-agendamento': typeof CentralAgendamentoRoute
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
-  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
   '/crm': typeof CrmRoute
@@ -785,6 +792,7 @@ export interface FileRoutesByTo {
   '/estoque': typeof EstoqueRoute
   '/financeiro': typeof FinanceiroRoute
   '/mcp': typeof McpRoute
+  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
@@ -796,9 +804,11 @@ export interface FileRoutesByTo {
   '/agenda/mapa': typeof AgendaMapaRoute
   '/agenda/solicitacoes': typeof AgendaSolicitacoesRoute
   '/agenda/timeline': typeof AgendaTimelineRoute
+  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/atendimentos/tarefas': typeof AtendimentosTarefasRoute
   '/configuracoes/assistente-ia': typeof ConfiguracoesAssistenteIaRoute
   '/configuracoes/auditoria': typeof ConfiguracoesAuditoriaRoute
+  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/automacao-sem-comunicacao': typeof ConfiguracoesAutomacaoSemComunicacaoRoute
   '/configuracoes/canais-email': typeof ConfiguracoesCanaisEmailRoute
   '/configuracoes/central-atendimento': typeof ConfiguracoesCentralAtendimentoRoute
@@ -809,7 +819,6 @@ export interface FileRoutesByTo {
   '/configuracoes/fluxo-atendimento': typeof ConfiguracoesFluxoAtendimentoRoute
   '/configuracoes/notificacoes': typeof ConfiguracoesNotificacoesRoute
   '/configuracoes/popup-diario': typeof ConfiguracoesPopupDiarioRoute
-  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/robo-atendimento': typeof ConfiguracoesRoboAtendimentoRoute
   '/configuracoes/usuarios': typeof ConfiguracoesUsuariosRoute
   '/configuracoes/zapi': typeof ConfiguracoesZapiRoute
@@ -841,7 +850,6 @@ export interface FileRoutesByTo {
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
-  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
   '/gestao-eventos/admin/clients': typeof GestaoEventosAdminClientsRoute
@@ -861,9 +869,9 @@ export interface FileRoutesByTo {
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
-  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
+  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
   '/api/public/hooks/sync-gsystem-faturas': typeof ApiPublicHooksSyncGsystemFaturasRoute
   '/api/public/zapi-webhook/$channelId': typeof ApiPublicZapiWebhookChannelIdRoute
@@ -877,9 +885,9 @@ export interface FileRoutesById {
   '/assistente-ia': typeof AssistenteIaRoute
   '/atendimentos': typeof AtendimentosRoute
   '/central': typeof CentralRoute
+  '/central-agendamento': typeof CentralAgendamentoRoute
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
-  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/configuracoes': typeof ConfiguracoesRouteWithChildren
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
@@ -891,6 +899,7 @@ export interface FileRoutesById {
   '/gamificacao': typeof GamificacaoRouteWithChildren
   '/gestao-eventos': typeof GestaoEventosRouteWithChildren
   '/mcp': typeof McpRoute
+  '/meu-desempenho': typeof MeuDesempenhoRoute
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
@@ -902,9 +911,11 @@ export interface FileRoutesById {
   '/agenda/mapa': typeof AgendaMapaRoute
   '/agenda/solicitacoes': typeof AgendaSolicitacoesRoute
   '/agenda/timeline': typeof AgendaTimelineRoute
+  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/atendimentos_/tarefas': typeof AtendimentosTarefasRoute
   '/configuracoes/assistente-ia': typeof ConfiguracoesAssistenteIaRoute
   '/configuracoes/auditoria': typeof ConfiguracoesAuditoriaRoute
+  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/automacao-sem-comunicacao': typeof ConfiguracoesAutomacaoSemComunicacaoRoute
   '/configuracoes/canais-email': typeof ConfiguracoesCanaisEmailRoute
   '/configuracoes/central-atendimento': typeof ConfiguracoesCentralAtendimentoRoute
@@ -915,7 +926,6 @@ export interface FileRoutesById {
   '/configuracoes/fluxo-atendimento': typeof ConfiguracoesFluxoAtendimentoRoute
   '/configuracoes/notificacoes': typeof ConfiguracoesNotificacoesRoute
   '/configuracoes/popup-diario': typeof ConfiguracoesPopupDiarioRoute
-  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/robo-atendimento': typeof ConfiguracoesRoboAtendimentoRoute
   '/configuracoes/usuarios': typeof ConfiguracoesUsuariosRoute
   '/configuracoes/zapi': typeof ConfiguracoesZapiRoute
@@ -947,7 +957,6 @@ export interface FileRoutesById {
   '/api/public/chat-idle-scanner': typeof ApiPublicChatIdleScannerRoute
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
-  '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
   '/gestao-eventos/admin/clients': typeof GestaoEventosAdminClientsRoute
@@ -967,9 +976,9 @@ export interface FileRoutesById {
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
-  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
+  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
   '/api/public/hooks/sync-gsystem-faturas': typeof ApiPublicHooksSyncGsystemFaturasRoute
   '/api/public/zapi-webhook/$channelId': typeof ApiPublicZapiWebhookChannelIdRoute
@@ -984,9 +993,9 @@ export interface FileRouteTypes {
     | '/assistente-ia'
     | '/atendimentos'
     | '/central'
+    | '/central-agendamento'
     | '/chat-operadores'
     | '/comunicados'
-    | '/meu-desempenho'
     | '/configuracoes'
     | '/contatos'
     | '/contratos'
@@ -998,6 +1007,7 @@ export interface FileRouteTypes {
     | '/gamificacao'
     | '/gestao-eventos'
     | '/mcp'
+    | '/meu-desempenho'
     | '/painel-tv'
     | '/reconnect'
     | '/redefinir-senha'
@@ -1009,9 +1019,11 @@ export interface FileRouteTypes {
     | '/agenda/mapa'
     | '/agenda/solicitacoes'
     | '/agenda/timeline'
+    | '/api/ai-assistant'
     | '/atendimentos/tarefas'
     | '/configuracoes/assistente-ia'
     | '/configuracoes/auditoria'
+    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/automacao-sem-comunicacao'
     | '/configuracoes/canais-email'
     | '/configuracoes/central-atendimento'
@@ -1022,7 +1034,6 @@ export interface FileRouteTypes {
     | '/configuracoes/fluxo-atendimento'
     | '/configuracoes/notificacoes'
     | '/configuracoes/popup-diario'
-    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/robo-atendimento'
     | '/configuracoes/usuarios'
     | '/configuracoes/zapi'
@@ -1054,7 +1065,6 @@ export interface FileRouteTypes {
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
     | '/api/public/email-poll'
-    | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
     | '/gestao-eventos/admin/clients'
@@ -1074,9 +1084,9 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
-    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
+    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/sync-gsystem-equipamentos'
     | '/api/public/hooks/sync-gsystem-faturas'
     | '/api/public/zapi-webhook/$channelId'
@@ -1088,9 +1098,9 @@ export interface FileRouteTypes {
     | '/assistente-ia'
     | '/atendimentos'
     | '/central'
+    | '/central-agendamento'
     | '/chat-operadores'
     | '/comunicados'
-    | '/meu-desempenho'
     | '/contatos'
     | '/contratos'
     | '/crm'
@@ -1099,6 +1109,7 @@ export interface FileRouteTypes {
     | '/estoque'
     | '/financeiro'
     | '/mcp'
+    | '/meu-desempenho'
     | '/painel-tv'
     | '/reconnect'
     | '/redefinir-senha'
@@ -1110,9 +1121,11 @@ export interface FileRouteTypes {
     | '/agenda/mapa'
     | '/agenda/solicitacoes'
     | '/agenda/timeline'
+    | '/api/ai-assistant'
     | '/atendimentos/tarefas'
     | '/configuracoes/assistente-ia'
     | '/configuracoes/auditoria'
+    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/automacao-sem-comunicacao'
     | '/configuracoes/canais-email'
     | '/configuracoes/central-atendimento'
@@ -1123,7 +1136,6 @@ export interface FileRouteTypes {
     | '/configuracoes/fluxo-atendimento'
     | '/configuracoes/notificacoes'
     | '/configuracoes/popup-diario'
-    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/robo-atendimento'
     | '/configuracoes/usuarios'
     | '/configuracoes/zapi'
@@ -1155,7 +1167,6 @@ export interface FileRouteTypes {
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
     | '/api/public/email-poll'
-    | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
     | '/gestao-eventos/admin/clients'
@@ -1175,9 +1186,9 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
-    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
+    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/sync-gsystem-equipamentos'
     | '/api/public/hooks/sync-gsystem-faturas'
     | '/api/public/zapi-webhook/$channelId'
@@ -1190,9 +1201,9 @@ export interface FileRouteTypes {
     | '/assistente-ia'
     | '/atendimentos'
     | '/central'
+    | '/central-agendamento'
     | '/chat-operadores'
     | '/comunicados'
-    | '/meu-desempenho'
     | '/configuracoes'
     | '/contatos'
     | '/contratos'
@@ -1204,6 +1215,7 @@ export interface FileRouteTypes {
     | '/gamificacao'
     | '/gestao-eventos'
     | '/mcp'
+    | '/meu-desempenho'
     | '/painel-tv'
     | '/reconnect'
     | '/redefinir-senha'
@@ -1215,9 +1227,11 @@ export interface FileRouteTypes {
     | '/agenda/mapa'
     | '/agenda/solicitacoes'
     | '/agenda/timeline'
+    | '/api/ai-assistant'
     | '/atendimentos_/tarefas'
     | '/configuracoes/assistente-ia'
     | '/configuracoes/auditoria'
+    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/automacao-sem-comunicacao'
     | '/configuracoes/canais-email'
     | '/configuracoes/central-atendimento'
@@ -1228,7 +1242,6 @@ export interface FileRouteTypes {
     | '/configuracoes/fluxo-atendimento'
     | '/configuracoes/notificacoes'
     | '/configuracoes/popup-diario'
-    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/robo-atendimento'
     | '/configuracoes/usuarios'
     | '/configuracoes/zapi'
@@ -1260,7 +1273,6 @@ export interface FileRouteTypes {
     | '/api/public/chat-idle-scanner'
     | '/api/public/crm-daily'
     | '/api/public/email-poll'
-    | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
     | '/gestao-eventos/admin/clients'
@@ -1280,9 +1292,9 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
-    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
+    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/sync-gsystem-equipamentos'
     | '/api/public/hooks/sync-gsystem-faturas'
     | '/api/public/zapi-webhook/$channelId'
@@ -1296,9 +1308,9 @@ export interface RootRouteChildren {
   AssistenteIaRoute: typeof AssistenteIaRoute
   AtendimentosRoute: typeof AtendimentosRoute
   CentralRoute: typeof CentralRoute
+  CentralAgendamentoRoute: typeof CentralAgendamentoRoute
   ChatOperadoresRoute: typeof ChatOperadoresRoute
   ComunicadosRoute: typeof ComunicadosRoute
-  MeuDesempenhoRoute: typeof MeuDesempenhoRoute
   ConfiguracoesRoute: typeof ConfiguracoesRouteWithChildren
   ContatosRoute: typeof ContatosRoute
   ContratosRoute: typeof ContratosRoute
@@ -1310,6 +1322,7 @@ export interface RootRouteChildren {
   GamificacaoRoute: typeof GamificacaoRouteWithChildren
   GestaoEventosRoute: typeof GestaoEventosRouteWithChildren
   McpRoute: typeof McpRoute
+  MeuDesempenhoRoute: typeof MeuDesempenhoRoute
   PainelTvRoute: typeof PainelTvRoute
   ReconnectRoute: typeof ReconnectRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
@@ -1317,6 +1330,7 @@ export interface RootRouteChildren {
   RhRoute: typeof RhRoute
   TratativasRoute: typeof TratativasRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   AtendimentosTarefasRoute: typeof AtendimentosTarefasRoute
   ContratoTokenRoute: typeof ContratoTokenRoute
   HooksRefreshTrackingRoute: typeof HooksRefreshTrackingRoute
@@ -1328,7 +1342,6 @@ export interface RootRouteChildren {
   ApiPublicChatIdleScannerRoute: typeof ApiPublicChatIdleScannerRoute
   ApiPublicCrmDailyRoute: typeof ApiPublicCrmDailyRoute
   ApiPublicEmailPollRoute: typeof ApiPublicEmailPollRoute
-  ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
   ApiPublicHooksContratosDiarioRoute: typeof ApiPublicHooksContratosDiarioRoute
@@ -1336,9 +1349,9 @@ export interface RootRouteChildren {
   ApiPublicHooksFinanceiroBomcontroleRoute: typeof ApiPublicHooksFinanceiroBomcontroleRoute
   ApiPublicHooksFinanceiroCobrancaRoute: typeof ApiPublicHooksFinanceiroCobrancaRoute
   ApiPublicHooksFinanceiroEmailRoute: typeof ApiPublicHooksFinanceiroEmailRoute
-  ApiPublicHooksRoboAprendizadoRoute: typeof ApiPublicHooksRoboAprendizadoRoute
   ApiPublicHooksGeSyncApisRoute: typeof ApiPublicHooksGeSyncApisRoute
   ApiPublicHooksRhDiarioRoute: typeof ApiPublicHooksRhDiarioRoute
+  ApiPublicHooksRoboAprendizadoRoute: typeof ApiPublicHooksRoboAprendizadoRoute
   ApiPublicHooksSyncGsystemEquipamentosRoute: typeof ApiPublicHooksSyncGsystemEquipamentosRoute
   ApiPublicHooksSyncGsystemFaturasRoute: typeof ApiPublicHooksSyncGsystemFaturasRoute
   ApiPublicZapiWebhookChannelIdRoute: typeof ApiPublicZapiWebhookChannelIdRoute
@@ -1383,6 +1396,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CentralRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/central-agendamento': {
+      id: '/central-agendamento'
+      path: '/central-agendamento'
+      fullPath: '/central-agendamento'
+      preLoaderRoute: typeof CentralAgendamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/chat-operadores': {
       id: '/chat-operadores'
       path: '/chat-operadores'
@@ -1395,13 +1415,6 @@ declare module '@tanstack/react-router' {
       path: '/comunicados'
       fullPath: '/comunicados'
       preLoaderRoute: typeof ComunicadosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/meu-desempenho': {
-      id: '/meu-desempenho'
-      path: '/meu-desempenho'
-      fullPath: '/meu-desempenho'
-      preLoaderRoute: typeof MeuDesempenhoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -1479,6 +1492,13 @@ declare module '@tanstack/react-router' {
       path: '/mcp'
       fullPath: '/mcp'
       preLoaderRoute: typeof McpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/meu-desempenho': {
+      id: '/meu-desempenho'
+      path: '/meu-desempenho'
+      fullPath: '/meu-desempenho'
+      preLoaderRoute: typeof MeuDesempenhoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/painel-tv': {
@@ -1565,6 +1585,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AgendaTimelineRouteImport
       parentRoute: typeof AgendaRoute
     }
+    '/api/ai-assistant': {
+      id: '/api/ai-assistant'
+      path: '/api/ai-assistant'
+      fullPath: '/api/ai-assistant'
+      preLoaderRoute: typeof ApiAiAssistantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/atendimentos_/tarefas': {
       id: '/atendimentos_/tarefas'
       path: '/atendimentos/tarefas'
@@ -1591,6 +1618,13 @@ declare module '@tanstack/react-router' {
       path: '/auditoria'
       fullPath: '/configuracoes/auditoria'
       preLoaderRoute: typeof ConfiguracoesAuditoriaRouteImport
+      parentRoute: typeof ConfiguracoesRoute
+    }
+    '/configuracoes/auditoria-qualidade': {
+      id: '/configuracoes/auditoria-qualidade'
+      path: '/auditoria-qualidade'
+      fullPath: '/configuracoes/auditoria-qualidade'
+      preLoaderRoute: typeof ConfiguracoesAuditoriaQualidadeRouteImport
       parentRoute: typeof ConfiguracoesRoute
     }
     '/configuracoes/automacao-sem-comunicacao': {
@@ -1661,13 +1695,6 @@ declare module '@tanstack/react-router' {
       path: '/popup-diario'
       fullPath: '/configuracoes/popup-diario'
       preLoaderRoute: typeof ConfiguracoesPopupDiarioRouteImport
-      parentRoute: typeof ConfiguracoesRoute
-    }
-    '/configuracoes/auditoria-qualidade': {
-      id: '/configuracoes/auditoria-qualidade'
-      path: '/auditoria-qualidade'
-      fullPath: '/configuracoes/auditoria-qualidade'
-      preLoaderRoute: typeof ConfiguracoesAuditoriaQualidadeRouteImport
       parentRoute: typeof ConfiguracoesRoute
     }
     '/configuracoes/robo-atendimento': {
@@ -1873,13 +1900,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicEmailPollRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/ai-assistant': {
-      id: '/api/ai-assistant'
-      path: '/api/ai-assistant'
-      fullPath: '/api/ai-assistant'
-      preLoaderRoute: typeof ApiAiAssistantRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/system-health-scan': {
       id: '/api/public/system-health-scan'
       path: '/api/public/system-health-scan'
@@ -2013,13 +2033,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksFinanceiroEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/hooks/robo-aprendizado': {
-      id: '/api/public/hooks/robo-aprendizado'
-      path: '/api/public/hooks/robo-aprendizado'
-      fullPath: '/api/public/hooks/robo-aprendizado'
-      preLoaderRoute: typeof ApiPublicHooksRoboAprendizadoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/public/hooks/ge-sync-apis': {
       id: '/api/public/hooks/ge-sync-apis'
       path: '/api/public/hooks/ge-sync-apis'
@@ -2032,6 +2045,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/hooks/rh-diario'
       fullPath: '/api/public/hooks/rh-diario'
       preLoaderRoute: typeof ApiPublicHooksRhDiarioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/robo-aprendizado': {
+      id: '/api/public/hooks/robo-aprendizado'
+      path: '/api/public/hooks/robo-aprendizado'
+      fullPath: '/api/public/hooks/robo-aprendizado'
+      preLoaderRoute: typeof ApiPublicHooksRoboAprendizadoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/sync-gsystem-equipamentos': {
@@ -2094,6 +2114,7 @@ const AgendaRouteWithChildren =
 interface ConfiguracoesRouteChildren {
   ConfiguracoesAssistenteIaRoute: typeof ConfiguracoesAssistenteIaRoute
   ConfiguracoesAuditoriaRoute: typeof ConfiguracoesAuditoriaRoute
+  ConfiguracoesAuditoriaQualidadeRoute: typeof ConfiguracoesAuditoriaQualidadeRoute
   ConfiguracoesAutomacaoSemComunicacaoRoute: typeof ConfiguracoesAutomacaoSemComunicacaoRoute
   ConfiguracoesCanaisEmailRoute: typeof ConfiguracoesCanaisEmailRoute
   ConfiguracoesCentralAtendimentoRoute: typeof ConfiguracoesCentralAtendimentoRoute
@@ -2104,7 +2125,6 @@ interface ConfiguracoesRouteChildren {
   ConfiguracoesFluxoAtendimentoRoute: typeof ConfiguracoesFluxoAtendimentoRoute
   ConfiguracoesNotificacoesRoute: typeof ConfiguracoesNotificacoesRoute
   ConfiguracoesPopupDiarioRoute: typeof ConfiguracoesPopupDiarioRoute
-  ConfiguracoesAuditoriaQualidadeRoute: typeof ConfiguracoesAuditoriaQualidadeRoute
   ConfiguracoesRoboAtendimentoRoute: typeof ConfiguracoesRoboAtendimentoRoute
   ConfiguracoesUsuariosRoute: typeof ConfiguracoesUsuariosRoute
   ConfiguracoesZapiRoute: typeof ConfiguracoesZapiRoute
@@ -2114,6 +2134,7 @@ interface ConfiguracoesRouteChildren {
 const ConfiguracoesRouteChildren: ConfiguracoesRouteChildren = {
   ConfiguracoesAssistenteIaRoute: ConfiguracoesAssistenteIaRoute,
   ConfiguracoesAuditoriaRoute: ConfiguracoesAuditoriaRoute,
+  ConfiguracoesAuditoriaQualidadeRoute: ConfiguracoesAuditoriaQualidadeRoute,
   ConfiguracoesAutomacaoSemComunicacaoRoute:
     ConfiguracoesAutomacaoSemComunicacaoRoute,
   ConfiguracoesCanaisEmailRoute: ConfiguracoesCanaisEmailRoute,
@@ -2125,7 +2146,6 @@ const ConfiguracoesRouteChildren: ConfiguracoesRouteChildren = {
   ConfiguracoesFluxoAtendimentoRoute: ConfiguracoesFluxoAtendimentoRoute,
   ConfiguracoesNotificacoesRoute: ConfiguracoesNotificacoesRoute,
   ConfiguracoesPopupDiarioRoute: ConfiguracoesPopupDiarioRoute,
-  ConfiguracoesAuditoriaQualidadeRoute: ConfiguracoesAuditoriaQualidadeRoute,
   ConfiguracoesRoboAtendimentoRoute: ConfiguracoesRoboAtendimentoRoute,
   ConfiguracoesUsuariosRoute: ConfiguracoesUsuariosRoute,
   ConfiguracoesZapiRoute: ConfiguracoesZapiRoute,
@@ -2219,9 +2239,9 @@ const rootRouteChildren: RootRouteChildren = {
   AssistenteIaRoute: AssistenteIaRoute,
   AtendimentosRoute: AtendimentosRoute,
   CentralRoute: CentralRoute,
+  CentralAgendamentoRoute: CentralAgendamentoRoute,
   ChatOperadoresRoute: ChatOperadoresRoute,
   ComunicadosRoute: ComunicadosRoute,
-  MeuDesempenhoRoute: MeuDesempenhoRoute,
   ConfiguracoesRoute: ConfiguracoesRouteWithChildren,
   ContatosRoute: ContatosRoute,
   ContratosRoute: ContratosRoute,
@@ -2233,6 +2253,7 @@ const rootRouteChildren: RootRouteChildren = {
   GamificacaoRoute: GamificacaoRouteWithChildren,
   GestaoEventosRoute: GestaoEventosRouteWithChildren,
   McpRoute: McpRoute,
+  MeuDesempenhoRoute: MeuDesempenhoRoute,
   PainelTvRoute: PainelTvRoute,
   ReconnectRoute: ReconnectRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
@@ -2241,6 +2262,7 @@ const rootRouteChildren: RootRouteChildren = {
   TratativasRoute: TratativasRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  ApiAiAssistantRoute: ApiAiAssistantRoute,
   AtendimentosTarefasRoute: AtendimentosTarefasRoute,
   ContratoTokenRoute: ContratoTokenRoute,
   HooksRefreshTrackingRoute: HooksRefreshTrackingRoute,
@@ -2252,7 +2274,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicChatIdleScannerRoute: ApiPublicChatIdleScannerRoute,
   ApiPublicCrmDailyRoute: ApiPublicCrmDailyRoute,
   ApiPublicEmailPollRoute: ApiPublicEmailPollRoute,
-  ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,
   ApiPublicHooksContratosDiarioRoute: ApiPublicHooksContratosDiarioRoute,
@@ -2261,9 +2282,9 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksFinanceiroBomcontroleRoute,
   ApiPublicHooksFinanceiroCobrancaRoute: ApiPublicHooksFinanceiroCobrancaRoute,
   ApiPublicHooksFinanceiroEmailRoute: ApiPublicHooksFinanceiroEmailRoute,
-  ApiPublicHooksRoboAprendizadoRoute: ApiPublicHooksRoboAprendizadoRoute,
   ApiPublicHooksGeSyncApisRoute: ApiPublicHooksGeSyncApisRoute,
   ApiPublicHooksRhDiarioRoute: ApiPublicHooksRhDiarioRoute,
+  ApiPublicHooksRoboAprendizadoRoute: ApiPublicHooksRoboAprendizadoRoute,
   ApiPublicHooksSyncGsystemEquipamentosRoute:
     ApiPublicHooksSyncGsystemEquipamentosRoute,
   ApiPublicHooksSyncGsystemFaturasRoute: ApiPublicHooksSyncGsystemFaturasRoute,

@@ -37,6 +37,12 @@ async function processRule(rule: Rule, results: any[]) {
     .lt("last_message_at", cutoff)
     .limit(200);
   if (rule.channel_id) q = q.eq("channel_id", rule.channel_id);
+  else {
+    // Regra sem canal vale só para os números da Online (o Seu Instalador não recebe mensagem automática da Online).
+    const { data: seu } = await supabaseAdmin.from("channels").select("id").eq("empresa" as any, "seu_instalador");
+    const ids = ((seu as any[]) || []).map((c) => c.id);
+    if (ids.length) q = q.not("channel_id", "in", `(${ids.join(",")})`);
+  }
 
   const { data: chats, error } = await q;
   if (error) {

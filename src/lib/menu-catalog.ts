@@ -13,6 +13,7 @@ export interface MenuEntry {
 export const MENU_CATALOG: MenuEntry[] = [
   // Principais
   { slug: "central", label: "Chat / Central de Atendimento", category: "main" },
+  { slug: "central-agendamento", label: "Central de Agendamento (Online + Seu Instalador)", category: "main" },
   // CRM: uma entrada por aba (gerada da lista de abas do CRM).
   ...CRM_TABS.map((t) => ({ slug: crmTabSlug(t.key), label: `CRM — ${t.label}`, category: "main" as const })),
   { slug: "contatos", label: "Contatos", category: "main" },
@@ -67,6 +68,7 @@ export const DEFAULT_OPERATOR_MENUS: string[] = [
 // Mapeia URL do menu (em app-sidebar) → slug do catálogo.
 export const URL_TO_MENU_SLUG: Record<string, string> = {
   "/central": "central",
+  "/central-agendamento": "central-agendamento",
   "/crm": "crm",
   "/contatos": "contatos",
   "/empresas": "empresas",

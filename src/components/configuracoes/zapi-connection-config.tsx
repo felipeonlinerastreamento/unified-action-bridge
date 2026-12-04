@@ -23,6 +23,7 @@ export function ZapiConnectionConfig() {
     zapi_client_token: "",
     bot_mode: "always",
     is_active: true,
+    empresa: "online",
   });
   const [copied, setCopied] = useState(false);
   const DEFAULT_REJECT_MSG =
@@ -53,6 +54,7 @@ export function ZapiConnectionConfig() {
         zapi_client_token: (current as any).zapi_client_token || "",
         bot_mode: (current as any).bot_mode || "always",
         is_active: !!current.is_active,
+        empresa: (current as any).empresa === "seu_instalador" ? "seu_instalador" : "online",
       });
       const savedEnabled = (current as any).call_reject_enabled;
       setRejectEnabled(savedEnabled === undefined ? true : !!savedEnabled);
@@ -63,7 +65,7 @@ export function ZapiConnectionConfig() {
   }, [current?.id]);
 
   const webhookUrl = current
-    ? `https://project--40ab25b5-cec0-4fe2-8de9-27bfd1074392.lovable.app/api/public/zapi-webhook/${current.id}?secret=${(current as any).webhook_secret || ""}`
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}/api/public/zapi-webhook/${current.id}?secret=${(current as any).webhook_secret || ""}`
     : "";
 
   const saveMutation = useMutation({
@@ -78,6 +80,7 @@ export function ZapiConnectionConfig() {
           zapi_client_token: form.zapi_client_token || null,
           bot_mode: form.bot_mode,
           is_active: form.is_active,
+          empresa: form.empresa,
           platform: "zapi",
         } as any)
         .eq("id", selectedId);
@@ -87,6 +90,7 @@ export function ZapiConnectionConfig() {
       toast.success("Canal salvo com sucesso");
       qc.invalidateQueries({ queryKey: ["channels-zapi-admin"] });
       qc.invalidateQueries({ queryKey: ["channels"] });
+      qc.invalidateQueries({ queryKey: ["central-agendamento"] });
     },
     onError: (e: any) => toast.error(e?.message || "Erro ao salvar"),
   });
@@ -207,7 +211,7 @@ export function ZapiConnectionConfig() {
             <SelectContent>
               {channels.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
-                  {c.name} {c.is_active ? "✓" : "(inativo)"}
+                  {c.name} {(c as any).empresa === "seu_instalador" ? "· Seu Instalador" : ""} {c.is_active ? "✓" : "(inativo)"}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -220,6 +224,21 @@ export function ZapiConnectionConfig() {
               <div className="space-y-1">
                 <Label>Nome do canal</Label>
                 <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>Empresa</Label>
+                <Select value={form.empresa} onValueChange={(v) => setForm({ ...form, empresa: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="online">Online (Chat principal)</SelectItem>
+                    <SelectItem value="seu_instalador">Seu Instalador (só na Central de Agendamento)</SelectItem>
+                  </SelectContent>
+                </Select>
+                {form.empresa === "seu_instalador" && (
+                  <p className="text-xs text-muted-foreground">
+                    As conversas deste número não aparecem no Chat, não passam pelo robô nem recebem mensagens automáticas da Online.
+                  </p>
+                )}
               </div>
               <div className="space-y-1">
                 <Label>Modo do bot</Label>

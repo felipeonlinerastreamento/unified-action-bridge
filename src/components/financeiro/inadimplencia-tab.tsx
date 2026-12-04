@@ -329,7 +329,7 @@ function Regua({ cfg }: { cfg: any }) {
   const set = (k: string, v: any) => setForm({ ...atual, [k]: v });
   const [busy, setBusy] = useState<string | null>(null);
   const [previa, setPrevia] = useState<any[] | null>(null);
-  const canaisWa = useQuery({ queryKey: ["fin-canais-wa"], queryFn: async () => (await fin.from("channels").select("id, name").eq("is_active", true).not("zapi_instance_id", "is", null).order("name")).data ?? [] });
+  const canaisWa = useQuery({ queryKey: ["fin-canais-wa"], queryFn: async () => (await fin.from("channels").select("id, name").eq("is_active", true).neq("empresa" as any, "seu_instalador").not("zapi_instance_id", "is", null).order("name")).data ?? [] });
   const canaisEmail = useQuery({ queryKey: ["fin-canais-email"], queryFn: async () => (await fin.from("email_channels").select("id, email_address").order("email_address")).data ?? [] });
   const envios = useQuery({ queryKey: ["fin-cobranca-envios"], queryFn: async () => (await fin.from("fin_cobranca_envios").select("*").order("created_at", { ascending: false }).limit(500)).data ?? [], retry: false });
   const colEnvios: TableColumn<any>[] = [

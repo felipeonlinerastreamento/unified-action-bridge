@@ -14,6 +14,7 @@ import {
 } from "@/lib/business-hours.server";
 import { evaluateMessageTriggers } from "@/lib/message-triggers.server";
 import { processNoCommAutomation } from "@/lib/no-comm-automation.server";
+import { SETOR_SEU_INSTALADOR, empresaDoCanal } from "@/lib/central-agendamento";
 import { evaluateInboundForAutoReply, isAutoReplyGloballyEnabled, isObserveOnlyActive, testeManualPermitido } from "@/lib/bot-auto-reply.server";
 
 // Z-API webhook payload (loose schema — Z-API sends many event shapes)
@@ -214,7 +215,26 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
   },
 });
 
+// Canal do Seu Instalador (channels.empresa, migração 0114): conversas vão só para a Central de
+// Agendamento — não entram no setor Atendimento, não são distribuídas aos operadores da Online e
+// não recebem robô, gatilhos nem mensagens automáticas da Online. Cache curto por canal.
+const cacheEmpresaCanal = new Map<string, { seu: boolean; ate: number }>();
+async function canalEhSeuInstalador(channelId: string): Promise<boolean> {
+  const c = cacheEmpresaCanal.get(channelId);
+  if (c && c.ate > Date.now()) return c.seu;
+  let seu = false;
+  try {
+    const { data } = await supabaseAdmin.from("channels").select("empresa").eq("id", channelId).maybeSingle();
+    seu = empresaDoCanal((data as any)?.empresa) === "seu_instalador";
+  } catch {
+    seu = false;
+  }
+  cacheEmpresaCanal.set(channelId, { seu, ate: Date.now() + 60_000 });
+  return seu;
+}
+
 async function processWebhookPayload({ channelId, p }: { channelId: string; p: any }) {
+        const ehSeuInstalador = await canalEhSeuInstalador(channelId);
 
         // DeliveryCallback (variação Z-API para grupos): apenas confirmação
         // de entrega ao destinatário. Sem ids/status úteis aqui — silenciamos
@@ -544,7 +564,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
 
           // Se a mensagem for do cliente, verificar se o operador responsável está offline
           // para realizar o redirecionamento automático.
-          if (!p.fromMe && !isGroupMessage) {
+          if (!p.fromMe && !isGroupMessage && !ehSeuInstalador) {
             try {
               const { data: offlineCfg } = await supabaseAdmin
                 .from("offline_routing_settings")
@@ -880,10 +900,13 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             // fiquem presos no bot sem responsável quando o cliente não escolhe
             // uma opção do menu.
             let initialAssigned: string | null = null;
-            const initialSector = "Atendimento";
-            initialAssigned = await pickLeastLoadedAgent(initialSector);
-            if (!initialAssigned) {
-              initialAssigned = await pickLeastLoadedAgentAny(initialSector);
+            // Seu Instalador: entra sem responsável, no setor próprio (a equipe assume pela Central de Agendamento).
+            const initialSector = ehSeuInstalador ? SETOR_SEU_INSTALADOR : "Atendimento";
+            if (!ehSeuInstalador) {
+              initialAssigned = await pickLeastLoadedAgent(initialSector);
+              if (!initialAssigned) {
+                initialAssigned = await pickLeastLoadedAgentAny(initialSector);
+              }
             }
             const initialStatus: "em_atendimento" | "aguardando" = initialAssigned
               ? "em_atendimento"
@@ -1066,7 +1089,20 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                 baseUpdate.lid_aliases = Array.from(aliases);
               }
             }
-            if (shouldReopen) {
+            if (shouldReopen && ehSeuInstalador) {
+              // Seu Instalador: reabre no setor próprio, mantendo quem já atendia.
+              const anterior = ((existing as any).assigned_to as string | null) || null;
+              baseUpdate.bot_state = {};
+              baseUpdate.inactivity_message_sent_at = null;
+              baseUpdate.sector_name = SETOR_SEU_INSTALADOR;
+              baseUpdate.assigned_to = anterior;
+              baseUpdate.status = anterior ? "em_atendimento" : "aguardando";
+              if (isPendingResolve) {
+                baseUpdate.pending_resolve_user_id = null;
+                baseUpdate.pending_resolve_ticket_id = null;
+                baseUpdate.pending_resolve_at = null;
+              }
+            } else if (shouldReopen) {
               // Chats reabertos também entram diretamente em Atendimento.
               console.log(`[zapi-webhook] reopening chat for ${phone} → pre-assign Atendimento (was: ${(existing as any).sector_name || "n/a"})`);
               // Se o chat já tinha um responsável definido manualmente,
@@ -1095,8 +1131,8 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
               .eq("id", chatId!);
 
             // Rede de segurança: qualquer mensagem inbound em chat sem operador
-            // encaminha a conversa ao setor Atendimento.
-            if (!p.fromMe && chatId) {
+            // encaminha a conversa ao setor Atendimento (nunca as do Seu Instalador).
+            if (!p.fromMe && chatId && !ehSeuInstalador) {
               try {
                 const tagsArr = Array.isArray((existing as any).tags)
                   ? ((existing as any).tags as unknown[])
@@ -1257,7 +1293,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             }
 
             // Evaluate keyword-trigger rules on inbound messages (inclui grupos)
-            if (!p.fromMe && text) {
+            if (!p.fromMe && text && !ehSeuInstalador) {
               try {
                 const { data: chatRow } = await supabaseAdmin
                   .from("zapi_chats")
@@ -1324,7 +1360,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             }
 
             // Mensagens enviadas pela equipe: registra gatilhos "apenas registrar"
-            if (p.fromMe && text) {
+            if (p.fromMe && text && !ehSeuInstalador) {
               try {
                 await evaluateMessageTriggers(supabaseAdmin, {
                   channelId,
@@ -1342,7 +1378,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             }
 
             // Automação "Sem comunicação" — inbound + outbound
-            if (text) {
+            if (text && !ehSeuInstalador) {
               try {
                 const { data: chatRow2 } = await supabaseAdmin
                   .from("zapi_chats")
@@ -1368,7 +1404,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             // ela obedece apenas à configuração de Horário de Atendimento.
             // As automações do robô (assunto/IA/fluxo) continuam respeitando o
             // interruptor global do robô.
-            if (!p.fromMe && text && !isGroupMessage && !justReopenedSilently) {
+            if (!p.fromMe && text && !isGroupMessage && !justReopenedSilently && !ehSeuInstalador) {
               try {
                 // Checa horário de funcionamento ANTES do bot
                 const bh = await loadBusinessHoursSettings(supabaseAdmin);
@@ -1462,7 +1498,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
 
             // Mensagem de Inatividade: depois das boas-vindas/menu do bot, uma
             // única vez por conversa nova; grupos ficam de fora.
-            if (!p.fromMe && !isGroupMessage) {
+            if (!p.fromMe && !isGroupMessage && !ehSeuInstalador) {
               try {
                 await sendInactivityMessageOnce(channelId, chatId, phone, outOfHoursNow);
               } catch (e) {

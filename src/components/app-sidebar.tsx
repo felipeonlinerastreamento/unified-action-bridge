@@ -70,6 +70,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 
 const mainItems = [
   { title: "Chat", url: "/central", icon: Headphones },
+  { title: "Central de Agendamento", url: "/central-agendamento", icon: CalendarClock },
   { title: "CRM", url: "/crm", icon: UserPlus },
   { title: "Contatos", url: "/contatos", icon: Users },
   { title: "Meu Desempenho", url: "/meu-desempenho", icon: Gauge },
@@ -236,7 +237,7 @@ export function AppSidebar() {
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
-                    isActive={item.url === "/contatos" ? isContatosPath(location.pathname) : location.pathname.startsWith(item.url)}
+                    isActive={item.url === "/contatos" ? isContatosPath(location.pathname) : (location.pathname === item.url || location.pathname.startsWith(`${item.url}/`))}
                     tooltip={item.title}
                   >
                     <Link to={item.url === "/contatos" ? contatosUrl : item.url}>

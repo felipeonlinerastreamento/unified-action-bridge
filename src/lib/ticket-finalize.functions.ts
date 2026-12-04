@@ -164,6 +164,8 @@ export const syncTicketToGsystem = createServerFn({ method: "POST" })
         .from("channels")
         .select("id")
         .eq("is_active", true)
+        .neq("empresa" as any, "seu_instalador")
+        .order("created_at")
         .limit(1);
       mappingChannelId = channels?.[0]?.id || null;
     }

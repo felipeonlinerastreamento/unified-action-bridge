@@ -64,7 +64,7 @@ async function modelos(admin: Admin) {
 async function enviarWhatsapp(admin: Admin, brand: any, telefone: string, texto: string) {
   let channelId = brand.whatsapp_channel_id as string | null;
   if (!channelId) {
-    const { data: ch } = await admin.from("channels").select("id").eq("is_active", true).not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
+    const { data: ch } = await admin.from("channels").select("id").eq("is_active", true).neq("empresa" as any, "seu_instalador").not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
     channelId = ch?.id ?? null;
   }
   if (!channelId) throw new Error("Nenhum canal de WhatsApp ativo. Defina um em Configurações > CRM.");

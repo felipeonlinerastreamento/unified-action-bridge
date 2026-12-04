@@ -989,6 +989,7 @@ export type Database = {
           call_reject_message: string | null
           created_at: string
           created_by: string | null
+          empresa: string
           id: string
           is_active: boolean
           name: string
@@ -1007,6 +1008,7 @@ export type Database = {
           call_reject_message?: string | null
           created_at?: string
           created_by?: string | null
+          empresa?: string
           id?: string
           is_active?: boolean
           name: string
@@ -1024,6 +1026,7 @@ export type Database = {
           call_reject_message?: string | null
           created_at?: string
           created_by?: string | null
+          empresa?: string
           id?: string
           is_active?: boolean
           name?: string
@@ -12892,6 +12895,7 @@ export type Database = {
       }
     }
     Functions: {
+      central_agendamento_allowed: { Args: Record<PropertyKey, never>; Returns: boolean }
       _gamif_fanout_notification: { Args: { _id: string }; Returns: number }
       _gamif_importing: { Args: Record<PropertyKey, never>; Returns: boolean }
       _gamif_notify_user: {

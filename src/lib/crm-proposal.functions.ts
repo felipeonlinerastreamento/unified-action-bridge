@@ -156,7 +156,7 @@ export const sendProposalToClient = createServerFn({ method: "POST" })
         let channelId = settings.whatsapp_channel_id as string | null;
         if (!channelId) {
           const { data: ch } = await supabaseAdmin.from("channels").select("id")
-            .eq("is_active", true).not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
+            .eq("is_active", true).neq("empresa" as any, "seu_instalador").not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
           channelId = ch?.id ?? null;
         }
         if (!channelId) throw new Error("Nenhum canal de WhatsApp ativo. Defina um em Configurações > CRM.");

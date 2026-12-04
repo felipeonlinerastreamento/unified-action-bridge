@@ -75,7 +75,7 @@ export const enviarNotificacaoReconnect = createServerFn({ method: "POST" })
         if (!phones.length) throw new Error(semEmpresa ? "Cliente sem empresa ligada no cadastro de Empresas." : "Nenhum contato da empresa marcado \"Veículo sem comunicação\" com telefone.");
         let channelId = settings?.whatsapp_channel_id as string | null;
         if (!channelId) {
-          const { data: ch } = await supabaseAdmin.from("channels").select("id").eq("is_active", true).not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
+          const { data: ch } = await supabaseAdmin.from("channels").select("id").eq("is_active", true).neq("empresa" as any, "seu_instalador").not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
           channelId = (ch as any)?.id ?? null;
         }
         if (!channelId) throw new Error("Nenhum canal de WhatsApp ativo. Escolha um em Reconnect › Configurações.");
@@ -154,7 +154,7 @@ export const canaisReconnect = createServerFn({ method: "POST" })
     await assertReconnect(supabase);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const [{ data: wa }, { data: em }] = await Promise.all([
-      supabaseAdmin.from("channels").select("id, name, is_active, zapi_instance_id").eq("is_active", true).not("zapi_instance_id", "is", null).order("created_at"),
+      supabaseAdmin.from("channels").select("id, name, is_active, zapi_instance_id").eq("is_active", true).neq("empresa" as any, "seu_instalador").not("zapi_instance_id", "is", null).order("created_at"),
       supabaseAdmin.from("email_channels").select("id, email_address, is_active").eq("is_active", true).order("created_at"),
     ]);
     return {

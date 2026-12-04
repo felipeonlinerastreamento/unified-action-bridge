@@ -46,7 +46,7 @@ function PanelOnlyGuard({ children }: { children: React.ReactNode }) {
 
   const isAllowedPath =
     location.pathname.startsWith("/painel-tv") ||
-    (allowedMenus?.has("central") && location.pathname.startsWith("/central"));
+    (allowedMenus?.has("central") && location.pathname.startsWith("/central") && !location.pathname.startsWith("/central-agendamento"));
 
   useEffect(() => {
     if (isLoading || !isPanelOnly) return;
