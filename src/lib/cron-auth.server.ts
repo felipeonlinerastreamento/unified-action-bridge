@@ -66,6 +66,13 @@ async function tokenDoBanco(): Promise<string | null> {
 export async function cronAutorizado(request: Request): Promise<boolean> {
   if (isAuthorizedCronRequest(request)) return true;
   const enviado = request.headers.get("x-app-cron-token");
-  if (!enviado) return false;
-  return safeEqual(enviado, await tokenDoBanco());
+  const banco = enviado ? await tokenDoBanco() : null;
+  const ok = !!enviado && safeEqual(enviado, banco);
+  if (!ok) {
+    let rota = "";
+    try { rota = new URL(request.url).pathname; } catch { /* */ }
+    // Sem valores: só diz o que veio, para achar rotina recusada nos logs.
+    console.warn(`[cron] recusado ${rota} x-cron-secret=${request.headers.has("x-cron-secret")} x-app-cron-token=${!!enviado} token-no-banco=${!!banco}`);
+  }
+  return ok;
 }
