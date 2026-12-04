@@ -5,7 +5,7 @@ import { SidebarMenuSubButton, SidebarMenuSubItem } from "@/components/ui/sideba
 import { linkEntradaOnline360 } from "@/lib/online360.functions";
 
 /**
- * Aplicações › Online 360: abre o Online 360 numa nova aba já logado (decisão 0093 do Online 360).
+ * Aplicações › Online 360: abre o Online 360 numa nova aba já logado (decisão 0094 do Online 360).
  * A aba é aberta no clique (antes da chamada ao servidor) para o navegador não bloquear como pop-up;
  * depois recebe o link de entrada de uso único.
  */
