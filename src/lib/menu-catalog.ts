@@ -105,8 +105,6 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
 export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos", "online360"];
 
-/** Online 360 (PCM e gestão de frota) roda em outro endereço; o menu abre em nova aba. */
-export const ONLINE360_URL = "https://online360-rastreamento.fly.dev";
 
 // Grupo "Gestão" do menu lateral: RH (só admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
 // RH e Financeiro não entram na liberação por setor; Contratos e Relatórios seguem pelo slug de sempre.
