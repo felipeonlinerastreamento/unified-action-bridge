@@ -1,4 +1,5 @@
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
+import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -215,6 +216,7 @@ interface GMessage {
   responsibleFirstName?: string;
   isCoAgent?: boolean;
   isBotMessage?: boolean;
+  transcricao?: string | null;
   dhMessage?: string;
   utcDhMessage?: string;
   unixTimeMessage?: number;
@@ -3692,6 +3694,7 @@ function CentralPage() {
                             <span className="hidden sm:inline">Atribuir a mim</span>
                           </Button>
                         )}
+                        {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
                         <Button
                           variant="outline"
                           size="sm"
@@ -4136,6 +4139,9 @@ function CentralPage() {
                               {(msg.mediaUrl || msg.mediaType === "call" || msg.mediaType === "call_missed" || msg.mediaType === "location") && (
                                 <div className="mb-1">
                                   <MessageMediaContent mediaUrl={msg.mediaUrl} mediaType={msg.mediaType} />
+                                  {msg.mediaType === "audio" && msg.transcricao && (
+                                    <p className="mt-1 rounded bg-black/5 px-2 py-1 text-xs italic dark:bg-white/10" title="Transcrição automática do áudio">📝 {msg.transcricao}</p>
+                                  )}
                                 </div>
                               )}
                               {msg.text && (() => {

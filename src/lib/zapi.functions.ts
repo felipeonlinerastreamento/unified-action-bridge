@@ -311,6 +311,7 @@ export const getChatMessages = createServerFn({ method: "POST" })
         responsibleFirstName: isCoAgentMsg ? responsibleFirstName : undefined,
         isCoAgent: isCoAgentMsg,
         isBotMessage: !!m.is_bot_message,
+        transcricao: m.transcricao || null,
         utcDhMessage: m.created_at,
         text: m.text || "",
         mediaUrl: m.media_url || null,

@@ -1,6 +1,8 @@
 import { EvolucaoMeta } from "@/components/robo/evolucao-meta";
+import { ConversasComRobo } from "@/components/robo/conversas-com-robo";
+import { Aprendizado } from "@/components/robo/aprendizado";
 import { ValidarAvaliacoes } from "@/components/robo/validar-avaliacoes";
-import { Target, ThumbsUp } from "lucide-react";
+import { GraduationCap, Target, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -50,6 +52,7 @@ type Settings = {
   fallback_text: string;
   ai_enabled: boolean;
   ai_min_confidence: number;
+  permite_teste_manual?: boolean;
 };
 
 type Rule = {
@@ -460,6 +463,9 @@ export function BotAutoReplyConfig() {
             <ListChecks className="h-3.5 w-3.5" /> Assuntos
             <Badge variant="secondary" className="ml-1 h-5 px-1.5">{rules.filter((r) => r.is_enabled).length}</Badge>
           </TabsTrigger>
+          <TabsTrigger value="aprendizado" className="gap-1">
+            <GraduationCap className="h-3.5 w-3.5" /> Aprendizado
+          </TabsTrigger>
           <TabsTrigger value="meta" className="gap-1">
             <Target className="h-3.5 w-3.5" /> Evolução da meta
           </TabsTrigger>
@@ -474,6 +480,7 @@ export function BotAutoReplyConfig() {
           </TabsTrigger>
         </TabsList>
 
+        <TabsContent value="aprendizado" className="space-y-4"><Aprendizado /></TabsContent>
         <TabsContent value="meta" className="space-y-4"><EvolucaoMeta /></TabsContent>
         <TabsContent value="avaliacoes" className="space-y-4"><ValidarAvaliacoes /></TabsContent>
 
@@ -779,6 +786,23 @@ export function BotAutoReplyConfig() {
               <CardDescription>As configurações valem para toda a empresa.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
+              <div className="space-y-3 rounded-lg border border-emerald-300 bg-emerald-50/40 p-4 dark:bg-emerald-950/20">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base">Fase de testes: habilitar o robô por conversa</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Com isto ligado, aparece o botão <b>Habilitar robô</b> no topo de cada conversa. O robô responde de verdade
+                      só nas conversas em que alguém ligou; todas as outras continuam em modo escuta.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={!!settings?.permite_teste_manual}
+                    onCheckedChange={(v) => patchSettings({ permite_teste_manual: v } as any)}
+                  />
+                </div>
+                <ConversasComRobo />
+              </div>
+
               <div className="flex items-center justify-between rounded-lg border p-4">
                 <div>
                   <Label className="text-base">Não responder quem já tem chamado aberto</Label>

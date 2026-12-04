@@ -104,6 +104,7 @@ import { Route as ApiPublicHooksCopiarStorageNovoRouteImport } from './routes/ap
 import { Route as ApiPublicHooksFinanceiroBomcontroleRouteImport } from './routes/api.public.hooks.financeiro-bomcontrole'
 import { Route as ApiPublicHooksFinanceiroCobrancaRouteImport } from './routes/api.public.hooks.financeiro-cobranca'
 import { Route as ApiPublicHooksFinanceiroEmailRouteImport } from './routes/api.public.hooks.financeiro-email'
+import { Route as ApiPublicHooksRoboAprendizadoRouteImport } from './routes/api.public.hooks.robo-aprendizado'
 import { Route as ApiPublicHooksGeSyncApisRouteImport } from './routes/api.public.hooks.ge-sync-apis'
 import { Route as ApiPublicHooksRhDiarioRouteImport } from './routes/api.public.hooks.rh-diario'
 import { Route as ApiPublicHooksSyncGsystemEquipamentosRouteImport } from './routes/api.public.hooks.sync-gsystem-equipamentos'
@@ -617,6 +618,12 @@ const ApiPublicHooksFinanceiroEmailRoute =
     path: '/api/public/hooks/financeiro-email',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksRoboAprendizadoRoute =
+  ApiPublicHooksRoboAprendizadoRouteImport.update({
+    id: '/api/public/hooks/robo-aprendizado',
+    path: '/api/public/hooks/robo-aprendizado',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksGeSyncApisRoute =
   ApiPublicHooksGeSyncApisRouteImport.update({
     id: '/api/public/hooks/ge-sync-apis',
@@ -753,6 +760,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
+  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -853,6 +861,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
+  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -958,6 +967,7 @@ export interface FileRoutesById {
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
   '/api/public/hooks/financeiro-cobranca': typeof ApiPublicHooksFinanceiroCobrancaRoute
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
+  '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -1064,6 +1074,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
+    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
     | '/api/public/hooks/sync-gsystem-equipamentos'
@@ -1164,6 +1175,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
+    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
     | '/api/public/hooks/sync-gsystem-equipamentos'
@@ -1268,6 +1280,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-bomcontrole'
     | '/api/public/hooks/financeiro-cobranca'
     | '/api/public/hooks/financeiro-email'
+    | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
     | '/api/public/hooks/sync-gsystem-equipamentos'
@@ -1323,6 +1336,7 @@ export interface RootRouteChildren {
   ApiPublicHooksFinanceiroBomcontroleRoute: typeof ApiPublicHooksFinanceiroBomcontroleRoute
   ApiPublicHooksFinanceiroCobrancaRoute: typeof ApiPublicHooksFinanceiroCobrancaRoute
   ApiPublicHooksFinanceiroEmailRoute: typeof ApiPublicHooksFinanceiroEmailRoute
+  ApiPublicHooksRoboAprendizadoRoute: typeof ApiPublicHooksRoboAprendizadoRoute
   ApiPublicHooksGeSyncApisRoute: typeof ApiPublicHooksGeSyncApisRoute
   ApiPublicHooksRhDiarioRoute: typeof ApiPublicHooksRhDiarioRoute
   ApiPublicHooksSyncGsystemEquipamentosRoute: typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -1999,6 +2013,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksFinanceiroEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/robo-aprendizado': {
+      id: '/api/public/hooks/robo-aprendizado'
+      path: '/api/public/hooks/robo-aprendizado'
+      fullPath: '/api/public/hooks/robo-aprendizado'
+      preLoaderRoute: typeof ApiPublicHooksRoboAprendizadoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/ge-sync-apis': {
       id: '/api/public/hooks/ge-sync-apis'
       path: '/api/public/hooks/ge-sync-apis'
@@ -2240,6 +2261,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksFinanceiroBomcontroleRoute,
   ApiPublicHooksFinanceiroCobrancaRoute: ApiPublicHooksFinanceiroCobrancaRoute,
   ApiPublicHooksFinanceiroEmailRoute: ApiPublicHooksFinanceiroEmailRoute,
+  ApiPublicHooksRoboAprendizadoRoute: ApiPublicHooksRoboAprendizadoRoute,
   ApiPublicHooksGeSyncApisRoute: ApiPublicHooksGeSyncApisRoute,
   ApiPublicHooksRhDiarioRoute: ApiPublicHooksRhDiarioRoute,
   ApiPublicHooksSyncGsystemEquipamentosRoute:

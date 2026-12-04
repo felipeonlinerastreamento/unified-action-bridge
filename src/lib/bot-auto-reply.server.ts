@@ -3,6 +3,7 @@
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadZapiChannel, zapiSendText } from "./zapi.server";
+import { escolherVariacao } from "./bot-aprendizado";
 
 export type BotSettings = {
   id: string;
@@ -19,7 +20,30 @@ export type BotSettings = {
   fallback_text?: string;
   ai_enabled?: boolean;
   ai_min_confidence?: number;
+  /** Fase de testes: a gestão permite ligar o robô (respondendo de verdade) em conversas escolhidas. */
+  permite_teste_manual?: boolean;
 };
+
+/** Teste manual permitido pela gestão? (cache curto, consultado no webhook) */
+let _testeCache: { value: boolean; at: number } | null = null;
+export async function testeManualPermitido(): Promise<boolean> {
+  if (_testeCache && Date.now() - _testeCache.at < 30_000) return _testeCache.value;
+  try {
+    const { data } = await supabaseAdmin.from("bot_auto_reply_settings").select("permite_teste_manual").limit(1).maybeSingle();
+    const value = (data as any)?.permite_teste_manual === true;
+    _testeCache = { value, at: Date.now() };
+    return value;
+  } catch {
+    return false;
+  }
+}
+
+/** Robô ligado manualmente nesta conversa (e permitido pela gestão)? */
+async function roboAtivoNaConversa(chatId: string, settings: BotSettings): Promise<boolean> {
+  if (!settings.permite_teste_manual) return false;
+  const { data } = await supabaseAdmin.from("zapi_chats").select("robo_ativo").eq("id", chatId).maybeSingle();
+  return (data as any)?.robo_ativo === true;
+}
 
 // Chave geral: quando o Robô de Atendimento está inativo, NENHUMA automação
 // de WhatsApp pode enviar mensagem (fora do horário, menu, ociosidade, CSAT).
@@ -425,7 +449,7 @@ export function renderReply(
   },
 ): string {
   const collected = vars.collected || {};
-  return String(template || "").replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
+  return escolherVariacao(String(template || "")).replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
     if (key === "operatorName") return vars.operatorName || "nossa equipe";
     if (key === "contactName") return vars.contactName || "";
     if (collected[key]) return collected[key];
@@ -534,8 +558,12 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
   const { channelId, chatId, phone, incomingText } = params;
   try {
     const settings = await loadBotSettings();
-    const observe = !!settings?.observe_only;
-    if (!settings || (!settings.is_enabled && !observe)) return false;
+    if (!settings) return false;
+    // Conversa com o robô ligado manualmente (fase de testes): responde de verdade, mesmo com o
+    // restante da empresa em modo escuta.
+    const manual = await roboAtivoNaConversa(chatId, settings);
+    const observe = !manual && !!settings.observe_only;
+    if (!manual && !settings.is_enabled && !observe) return false;
     if (settings.channel_id && settings.channel_id !== channelId) return false;
     if (isGroupPhone(phone)) return false;
     // Na observação o robô registra o dia todo, para formar o histórico de assuntos.
@@ -776,13 +804,17 @@ export async function dispatchDueAutoReplies(): Promise<{ sent: number; skipped:
   let sent = 0;
   let skipped = 0;
   const settings = await loadBotSettings();
-  if (!settings || !settings.is_enabled || settings.observe_only) return { sent, skipped };
+  if (!settings) return { sent, skipped };
+  const geral = settings.is_enabled && !settings.observe_only;
+  // Fora do modo geral, só despacha nas conversas ligadas manualmente (fase de testes).
+  if (!geral && !settings.permite_teste_manual) return { sent, skipped };
 
-  const { data: chats } = await supabaseAdmin
+  let consulta = supabaseAdmin
     .from("zapi_chats")
     .select("id, channel_id, phone, contact_name, bot_state, assigned_to")
-    .not("bot_state->auto_reply_pending", "is", null)
-    .limit(100);
+    .not("bot_state->auto_reply_pending", "is", null);
+  if (!geral) consulta = consulta.eq("robo_ativo" as any, true);
+  const { data: chats } = await consulta.limit(100);
 
   const rules = await loadBotRules();
 

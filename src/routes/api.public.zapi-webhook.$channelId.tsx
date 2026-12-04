@@ -14,7 +14,7 @@ import {
 } from "@/lib/business-hours.server";
 import { evaluateMessageTriggers } from "@/lib/message-triggers.server";
 import { processNoCommAutomation } from "@/lib/no-comm-automation.server";
-import { evaluateInboundForAutoReply, isAutoReplyGloballyEnabled, isObserveOnlyActive } from "@/lib/bot-auto-reply.server";
+import { evaluateInboundForAutoReply, isAutoReplyGloballyEnabled, isObserveOnlyActive, testeManualPermitido } from "@/lib/bot-auto-reply.server";
 
 // Z-API webhook payload (loose schema — Z-API sends many event shapes)
 const PayloadSchema = z.object({
@@ -1222,6 +1222,25 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
               participantPhone,
             });
 
+            // Áudio do cliente: transcreve (se configurado) para o operador ler e o robô entender.
+            let textoParaRobo = text;
+            if (!p.fromMe && !isGroupMessage && mediaType === "audio" && mediaUrl) {
+              try {
+                const { transcricaoConfigurada, transcreverAudio } = await import("@/lib/transcricao.server");
+                if (transcricaoConfigurada()) {
+                  const transcrito = await transcreverAudio(mediaUrl);
+                  if (transcrito) {
+                    let upd = supabaseAdmin.from("zapi_messages").update({ transcricao: transcrito } as any).eq("chat_id", chatId);
+                    upd = p.messageId ? upd.eq("zapi_message_id", p.messageId) : upd.eq("media_url", mediaUrl);
+                    await upd;
+                    textoParaRobo = transcrito;
+                  }
+                }
+              } catch (trErr) {
+                console.warn("[zapi-webhook] transcrição falhou:", trErr);
+              }
+            }
+
             // Evaluate keyword-trigger rules on inbound messages (inclui grupos)
             if (!p.fromMe && text) {
               try {
@@ -1378,15 +1397,16 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                     }
                   }
                 } else if (!(await isAutoReplyGloballyEnabled())) {
-                  // Robô desligado, mas em modo observação: só classifica e registra (nada é enviado).
-                  if (await isObserveOnlyActive()) {
+                  // Robô desligado, mas em modo observação (só classifica e registra) ou com teste manual
+                  // permitido (responde só nas conversas em que o robô foi ligado).
+                  if ((await isObserveOnlyActive()) || (await testeManualPermitido())) {
                     try {
                       await evaluateInboundForAutoReply({
                         channelId,
                         chatId,
                         phone,
                         contactName: p.senderName || existing?.contact_name || null,
-                        incomingText: text,
+                        incomingText: textoParaRobo,
                         messageId: p.messageId || null,
                       });
                     } catch (obsErr) {
@@ -1402,7 +1422,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                       chatId,
                       phone,
                       contactName: p.senderName || existing?.contact_name || null,
-                      incomingText: text,
+                      incomingText: textoParaRobo,
                       messageId: p.messageId || null,
                     });
                   } catch (arErr) {
@@ -1416,7 +1436,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                       chatId,
                       phone,
                       contactName: p.senderName || existing?.contact_name || null,
-                      incomingText: text,
+                      incomingText: textoParaRobo,
                     });
                   }
                 }
