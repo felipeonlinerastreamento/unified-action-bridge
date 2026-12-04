@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 
 /** Tira espaços, quebras de linha e aspas que costumam vir ao colar o valor num segredo. */
 export function limparSegredo(v: string | undefined | null): string {
-  return String(v ?? "").replace(/[\r\n\t]/g, "").trim().replace(/^["']+|["']+$/g, "").trim();
+  return String(v ?? "").replace(/[\r\n\t]/g, "").trim()
+    .replace(/^["'<]+|["'>]+$/g, "").trim(); // aspas e "<...>" de modelo colado junto
 }
 
 /** Hash aceito pelo G-System: se já for hash (64 hex), só põe em minúsculas; se for a senha, calcula. */

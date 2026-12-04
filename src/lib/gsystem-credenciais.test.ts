@@ -5,6 +5,7 @@ import { credenciaisGsystem, explicarErroAuth, hashDaSenha, limparSegredo, masca
 describe("credenciais do G-System", () => {
   test("limpa o que vem colado", () => {
     expect(limparSegredo(' "felipe@x.com"\n')).toBe("felipe@x.com");
+    expect(limparSegredo("<felipe@x.com>")).toBe("felipe@x.com");
   });
   test("hash: senha vira SHA-256 minúsculo; hash maiúsculo vira minúsculo", () => {
     const h = createHash("sha256").update("minhaSenha").digest("hex");
