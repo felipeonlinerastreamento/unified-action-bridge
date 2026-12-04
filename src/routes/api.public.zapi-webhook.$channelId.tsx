@@ -1166,6 +1166,21 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
               ? (p.senderName || null)
               : null;
 
+            // Guarda o código interno (LID) do remetente ligado ao telefone e ao nome,
+            // para as marcações (@código) aparecerem com o nome no chat.
+            try {
+              const lidRaw = isGroupMessage ? p.participantLid : (p.senderLid || p.chatLid || null);
+              const lidDig = lidRaw ? String(lidRaw).replace(/\D/g, "") : "";
+              const foneDig = isGroupMessage ? (participantPhone || "") : String(phone || "").replace(/\D/g, "");
+              if (!p.fromMe && lidDig.length >= 14 && /^\d{10,13}$/.test(foneDig)) {
+                const nomeLid = String((isGroupMessage ? p.senderName : (p.chatName || p.senderName)) || "").trim() || null;
+                await supabaseAdmin.from("whatsapp_lids" as any).upsert(
+                  { lid: lidDig, phone: foneDig, ...(nomeLid ? { nome: nomeLid } : {}), atualizado_em: new Date().toISOString() } as any,
+                  { onConflict: "lid" },
+                );
+              }
+            } catch { /* não atrapalha o recebimento */ }
+
             // ECHO GUARD: Z-API às vezes entrega como ReceivedCallback (fromMe=false)
             // o eco da própria mensagem que ACABAMOS de enviar — especialmente quando
             // a operadora está conectada a múltiplos dispositivos. Sem este filtro o

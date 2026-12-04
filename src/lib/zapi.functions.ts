@@ -6,6 +6,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { loadZapiChannel, zapiFetch, zapiGetStatus, zapiSendText, zapiSendMedia, zapiDeleteMessage, zapiSetCallRejectAuto, zapiSetCallRejectMessage } from "./zapi.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { mencoesDoTexto, rotuloDoContato, trocarMencoes } from "./mencoes";
 
 // ------------ Status / chats list ------------
 
@@ -284,6 +285,7 @@ export const getChatMessages = createServerFn({ method: "POST" })
       }
     }
     const responsibleFirstName = firstNameOf(responsibleName);
+    const nomesMencoes = await nomesDasMencoes((rows || []).map((m: any) => m.text));
 
     const messages = (rows || []).map((m: any) => {
       const authorId: string | null = m.sent_by_user_id || m.whisper_author || null;
@@ -313,7 +315,7 @@ export const getChatMessages = createServerFn({ method: "POST" })
         isBotMessage: !!m.is_bot_message,
         transcricao: m.transcricao || null,
         utcDhMessage: m.created_at,
-        text: m.text || "",
+        text: trocarMencoes(m.text || "", nomesMencoes),
         mediaUrl: enderecoMidia(m.media_url),
         mediaType: m.media_type || null,
         isSentByMe: !!m.from_me,
@@ -1268,4 +1270,35 @@ export const updateCallRejectionConfig = createServerFn({ method: "POST" })
 function enderecoMidia(url: string | null | undefined): string | null {
   if (!url) return null;
   return url.replace("xcdrekokfvzxnfefajlw.supabase.co", "vxnjegqyrjpowgakzrsv.supabase.co");
+}
+
+/** Nomes das pessoas marcadas (@) nas mensagens: código interno do WhatsApp ou telefone → nome. */
+async function nomesDasMencoes(textos: (string | null | undefined)[]): Promise<Map<string, string>> {
+  const nomes = new Map<string, string>();
+  const todos = [...new Set(textos.flatMap((t) => mencoesDoTexto(t)))].slice(0, 200);
+  if (!todos.length) return nomes;
+  const lids = todos.filter((d) => d.length >= 14);
+  const fones = todos.filter((d) => d.length < 14).flatMap((d) => (d.startsWith("55") ? [d] : [d, `55${d}`]));
+  try {
+    const db = supabaseAdmin as any;
+    const [{ data: porLid }, { data: porFone }] = await Promise.all([
+      lids.length ? db.from("whatsapp_lids").select("lid, phone, nome").in("lid", lids) : { data: [] },
+      fones.length ? db.from("zapi_chats").select("phone, contact_name").in("phone", fones).not("contact_name", "is", null).limit(400) : { data: [] },
+    ]);
+    // Código sem nome guardado: tenta o nome da conversa daquele telefone.
+    const semNome = (porLid ?? []).filter((r: any) => !r.nome && r.phone).map((r: any) => r.phone);
+    const { data: nomesFone } = semNome.length
+      ? await db.from("zapi_chats").select("phone, contact_name").in("phone", semNome).not("contact_name", "is", null).limit(200)
+      : { data: [] };
+    const nomePorFone = new Map<string, string>();
+    for (const r of [...(porFone ?? []), ...(nomesFone ?? [])]) if (r.contact_name) nomePorFone.set(String(r.phone), r.contact_name);
+    for (const r of porLid ?? []) {
+      const rotulo = rotuloDoContato(r.nome || nomePorFone.get(String(r.phone)), r.phone);
+      if (rotulo) nomes.set(r.lid, rotulo);
+    }
+    for (const [fone, nome] of nomePorFone) nomes.set(fone, nome);
+  } catch (e) {
+    console.warn("[mencoes] não foi possível resolver nomes", e);
+  }
+  return nomes;
 }
