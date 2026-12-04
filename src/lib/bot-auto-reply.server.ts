@@ -23,6 +23,12 @@ export type BotSettings = {
   ai_min_confidence?: number;
   /** Fase de testes: a gestão permite ligar o robô (respondendo de verdade) em conversas escolhidas. */
   permite_teste_manual?: boolean;
+  /** Modo conversa: o robô conduz a conversa inteira (robo-agente.server.ts) em vez do catálogo. */
+  modo_agente?: boolean;
+  agente_instrucoes?: string | null;
+  agente_espera_segundos?: number | null;
+  agente_max_respostas?: number | null;
+  padrao_escrita?: string | null;
 };
 
 /** Teste manual permitido pela gestão? (cache curto, consultado no webhook) */
@@ -458,7 +464,7 @@ export function renderReply(
   });
 }
 
-async function operatorNameFor(chatId: string): Promise<string | null> {
+export async function operatorNameFor(chatId: string): Promise<string | null> {
   const { data: chat } = await supabaseAdmin
     .from("zapi_chats")
     .select("assigned_to")
@@ -475,7 +481,7 @@ async function operatorNameFor(chatId: string): Promise<string | null> {
   return ((profile as any).name as string) || null;
 }
 
-async function assignIfNeeded(chatId: string, sector: string | null): Promise<void> {
+export async function assignIfNeeded(chatId: string, sector: string | null): Promise<void> {
   const target = sector || "Atendimento";
   const { data: chat } = await supabaseAdmin
     .from("zapi_chats")
@@ -569,6 +575,15 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
     if (isGroupPhone(phone)) return false;
     // Na observação o robô registra o dia todo, para formar o histórico de assuntos.
     if (!observe && !isWithinBotWindow(settings)) return false;
+
+    // Modo conversa: o robô lê a conversa inteira e decide (responder, consultar ou chamar o operador).
+    if (settings.modo_agente) {
+      const { agenteDisponivel, agendarAgente } = await import("@/lib/robo-agente.server");
+      if (agenteDisponivel(settings)) {
+        await agendarAgente(chatId, settings);
+        return !observe;
+      }
+    }
 
     const baseRules = await loadBotRules();
     const rules = observe ? [...baseRules, ...(await catalogObserveRules(baseRules))] : baseRules;
@@ -806,6 +821,10 @@ export async function dispatchDueAutoReplies(): Promise<{ sent: number; skipped:
   let skipped = 0;
   const settings = await loadBotSettings();
   if (!settings) return { sent, skipped };
+  if (settings.modo_agente) {
+    const { processarAgentesPendentes } = await import("@/lib/robo-agente.server");
+    sent += await processarAgentesPendentes().catch((e) => { console.error("[bot-auto-reply] agente", e); return 0; });
+  }
   const geral = settings.is_enabled && !settings.observe_only;
   // Fora do modo geral, só despacha nas conversas ligadas manualmente (fase de testes).
   if (!geral && !settings.permite_teste_manual) return { sent, skipped };

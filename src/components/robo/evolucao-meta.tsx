@@ -19,7 +19,7 @@ export function EvolucaoMeta() {
     queryFn: async () => {
       const out: LogRobo[] = [];
       for (let de = 0; de < 40_000; de += 1000) {
-        const { data, error } = await db.from("bot_auto_reply_log").select("created_at, outcome, rule_name")
+        const { data, error } = await db.from("bot_auto_reply_log").select("created_at, outcome, rule_name, detected_intent")
           .gte("created_at", desde).order("created_at", { ascending: true }).range(de, de + 999);
         if (error) throw error;
         out.push(...(data ?? []));
@@ -98,7 +98,7 @@ export function EvolucaoMeta() {
           <CardHeader className="pb-2"><CardTitle className="text-sm">Por semana</CardTitle></CardHeader>
           <CardContent>
             <Table>
-              <TableHeader><TableRow><TableHead>Semana</TableHead><TableHead className="text-right">Avaliadas</TableHead><TableHead className="text-right">Resolvidas</TableHead><TableHead className="text-right">Resp. padrão</TableHead><TableHead className="text-right">Não entendeu</TableHead><TableHead className="text-right">%</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Semana</TableHead><TableHead className="text-right">Avaliadas</TableHead><TableHead className="text-right">Resolvidas</TableHead><TableHead className="text-right">Resp. padrão</TableHead><TableHead className="text-right">Não entendeu</TableHead><TableHead className="text-right">Chamou alguém</TableHead><TableHead className="text-right">%</TableHead></TableRow></TableHeader>
               <TableBody>{[...semanas].reverse().map((s) => (
                 <TableRow key={s.semana}>
                   <TableCell className="text-xs">{s.semana.split("-").reverse().join("/")}</TableCell>
@@ -106,6 +106,7 @@ export function EvolucaoMeta() {
                   <TableCell className="text-right text-xs">{s.resolvidas}</TableCell>
                   <TableCell className="text-right text-xs">{s.padrao}</TableCell>
                   <TableCell className="text-right text-xs">{s.semAssunto}</TableCell>
+                  <TableCell className="text-right text-xs">{s.chamouOperador}</TableCell>
                   <TableCell className={`text-right text-xs font-semibold ${s.pct >= META_PADRAO ? "text-emerald-600" : ""}`}>{s.pct}%</TableCell>
                 </TableRow>))}</TableBody>
             </Table>

@@ -4,28 +4,34 @@ import { semanaDe } from "./operator-scorecard";
 export const META_PADRAO = 70;
 export const REGRA_RESPOSTA_PADRAO = "Dúvida (resposta padrão)";
 
-export type LogRobo = { created_at: string; outcome: string; rule_name: string | null };
+export type LogRobo = { created_at: string; outcome: string; rule_name: string | null; detected_intent?: string | null };
+
+/** Modo conversa: o robô chamou (ou, na escuta, chamaria) uma pessoa. */
+export function chamouOperador(l: LogRobo): boolean {
+  return l.outcome === "handoff" || (l.outcome === "simulated" && String(l.detected_intent ?? "").startsWith("Chamaria"));
+}
 
 /** Mensagem que o robô respondeu (ou responderia, em observação) com um assunto de verdade. */
 export function resolvidaPeloRobo(l: LogRobo): boolean {
-  return (l.outcome === "sent" || l.outcome === "simulated") && !!l.rule_name && l.rule_name !== REGRA_RESPOSTA_PADRAO;
+  return (l.outcome === "sent" || l.outcome === "simulated") && !!l.rule_name && l.rule_name !== REGRA_RESPOSTA_PADRAO && !chamouOperador(l);
 }
 
 /** Entra na conta: o robô avaliou a mensagem (sem as puladas porque já havia humano no atendimento). */
 export function contaNaMeta(l: LogRobo): boolean {
-  return l.outcome === "sent" || l.outcome === "simulated" || l.outcome === "unmatched";
+  return l.outcome === "sent" || l.outcome === "simulated" || l.outcome === "unmatched" || l.outcome === "handoff";
 }
 
-export type SemanaMeta = { semana: string; avaliadas: number; resolvidas: number; padrao: number; semAssunto: number; pct: number };
+export type SemanaMeta = { semana: string; avaliadas: number; resolvidas: number; padrao: number; semAssunto: number; chamouOperador: number; pct: number };
 
 export function evolucaoSemanal(logs: LogRobo[]): SemanaMeta[] {
   const m = new Map<string, SemanaMeta>();
   for (const l of logs) {
     if (!contaNaMeta(l)) continue;
     const s = semanaDe(l.created_at);
-    const r = m.get(s) ?? { semana: s, avaliadas: 0, resolvidas: 0, padrao: 0, semAssunto: 0, pct: 0 };
+    const r = m.get(s) ?? { semana: s, avaliadas: 0, resolvidas: 0, padrao: 0, semAssunto: 0, chamouOperador: 0, pct: 0 };
     r.avaliadas++;
     if (resolvidaPeloRobo(l)) r.resolvidas++;
+    else if (chamouOperador(l)) r.chamouOperador++;
     else if (l.outcome === "unmatched") r.semAssunto++;
     else r.padrao++;
     m.set(s, r);
@@ -40,7 +46,9 @@ export function coberturaPorAssunto(logs: LogRobo[]): { assunto: string; qtd: nu
   const validos = logs.filter(contaNaMeta);
   const m = new Map<string, number>();
   for (const l of validos) {
-    const k = resolvidaPeloRobo(l) ? l.rule_name! : l.outcome === "unmatched" ? "Não entendeu" : REGRA_RESPOSTA_PADRAO;
+    const k = resolvidaPeloRobo(l) ? l.rule_name!
+      : chamouOperador(l) ? "Chamou o operador"
+      : l.outcome === "unmatched" ? "Não entendeu" : REGRA_RESPOSTA_PADRAO;
     m.set(k, (m.get(k) ?? 0) + 1);
   }
   return [...m.entries()]

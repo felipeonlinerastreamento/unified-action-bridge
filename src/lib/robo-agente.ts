@@ -1,0 +1,290 @@
+/**
+ * Robô de atendimento em modo conversa (agente). Regras puras, sem rede nem banco
+ * (testadas em robo-agente.test.ts). O envio, as consultas e a IA ficam em robo-agente.server.ts.
+ *
+ * Como funciona: a cada mensagem do cliente o robô lê a conversa inteira, pode consultar os dados
+ * do cliente (ferramentas) e termina sempre com UMA ação: responder ao cliente ou chamar o operador.
+ * Quando chama o operador, o cliente não é avisado: aparece um pop-up para a equipe e o robô pausa
+ * nessa conversa até alguém devolver para ele.
+ */
+
+import { padraoOuPadrao } from "@/lib/bot-aprendizado";
+
+/** Mensagem da conversa como vem de zapi_messages (só os campos usados). */
+export type MensagemConversa = {
+  from_me: boolean;
+  is_bot_message?: boolean | null;
+  is_whisper?: boolean | null;
+  sent_by_user_id?: string | null;
+  text?: string | null;
+  transcricao?: string | null;
+  media_type?: string | null;
+  created_at: string;
+};
+
+/** Estado do agente guardado em zapi_chats.bot_state.agente. */
+export type EstadoAgente = {
+  /** Robô pausado nesta conversa (chamou o operador ou um operador escreveu). */
+  pausado?: boolean;
+  motivo?: string | null;
+  resumo?: string | null;
+  pausado_em?: string | null;
+  /** Quando o operador devolveu a conversa ao robô (mensagens humanas antes disso não pausam). */
+  devolvido_em?: string | null;
+  /** Próxima rodada do robô (espera alguns segundos para juntar mensagens seguidas do cliente). */
+  pendente_ate?: number | null;
+  respostas?: number;
+  /** A pausa foi o robô chamando alguém (não um operador que entrou por conta própria). */
+  chamou_operador?: boolean;
+  /** Quem já recebeu o pop-up desta chamada. */
+  notificados?: string[];
+  /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
+  escalado_em?: string | null;
+  /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
+  modo?: "atendimento" | "agendamento";
+  /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
+  deslocamento?: {
+    endereco: string; lat: number; lng: number; distanciaIdaKm: number; estimada: boolean;
+    cobra: boolean; kmCobrados: number; valor: number | null;
+  } | null;
+};
+
+export const SETORES_AGENTE = ["Atendimento", "Agendamento", "Financeiro", "Comercial"] as const;
+
+/** Texto de uma mensagem para a IA: áudio transcrito, marcador de mídia ou o texto. */
+export function textoDaMensagem(m: MensagemConversa): string {
+  const t = String(m.text ?? "").trim();
+  const tr = String(m.transcricao ?? "").trim();
+  if (tr) return `[áudio] ${tr}`;
+  if (t) return t;
+  const tipo = String(m.media_type ?? "").trim();
+  return tipo ? `[${tipo}]` : "";
+}
+
+/** Mensagem escrita por uma pessoa da equipe (não pelo robô nem por automação). */
+export function mensagemHumana(m: MensagemConversa): boolean {
+  return m.from_me && !m.is_bot_message && !m.is_whisper && !!m.sent_by_user_id;
+}
+
+/**
+ * Conversa no formato da IA: cliente = user, nós (robô ou operador) = assistant.
+ * Sussurros (notas internas) ficam de fora. Mensagens seguidas do mesmo lado são unidas.
+ */
+export function historicoParaIa(mensagens: MensagemConversa[], limite = 30): { role: "user" | "assistant"; content: string }[] {
+  const ordenadas = [...mensagens]
+    .filter((m) => !m.is_whisper)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .slice(-limite);
+  const saida: { role: "user" | "assistant"; content: string }[] = [];
+  for (const m of ordenadas) {
+    const texto = textoDaMensagem(m);
+    if (!texto) continue;
+    const role = m.from_me ? "assistant" : "user";
+    const ultima = saida[saida.length - 1];
+    if (ultima && ultima.role === role) ultima.content += `\n${texto}`;
+    else saida.push({ role, content: texto });
+  }
+  // A IA precisa começar pelo cliente e terminar com a vez dela de responder.
+  while (saida.length && saida[0].role !== "user") saida.shift();
+  return saida;
+}
+
+/** A última mensagem é do cliente (há algo para o robô responder)? */
+export function clienteEsperandoResposta(mensagens: MensagemConversa[]): boolean {
+  const ultima = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
+  return !!ultima && !ultima.from_me;
+}
+
+/**
+ * Robô pausado nesta conversa? Pausa quando ele chamou o operador ou quando alguém da equipe
+ * escreveu depois do último "Devolver ao robô" (ou de quando o robô foi ligado).
+ */
+export function situacaoAgente(
+  estado: EstadoAgente | null | undefined,
+  mensagens: MensagemConversa[],
+  roboLigadoEm?: string | null,
+  agora: Date = new Date(),
+): { pausado: boolean; motivo: string | null; resumo: string | null } {
+  const e = estado ?? {};
+  if (e.pausado) return { pausado: true, motivo: e.motivo ?? null, resumo: e.resumo ?? null };
+  // Sem "ligado em" nem "devolvido em" (robô geral), só conta quem falou nas últimas 12 h.
+  const recente = new Date(agora.getTime() - 12 * 3600_000).toISOString();
+  const desde = [e.devolvido_em, roboLigadoEm].filter(Boolean).sort().pop() ?? recente;
+  const humanaDepois = mensagens.some((m) => mensagemHumana(m) && m.created_at > desde);
+  if (humanaDepois) return { pausado: true, motivo: "Operador entrou na conversa", resumo: null };
+  return { pausado: false, motivo: null, resumo: null };
+}
+
+export type ClienteIdentificado = {
+  empresaId: string;
+  nome: string;
+  cnpj: string | null;
+  contato: string | null;
+} | null;
+
+/** Instruções do robô (prompt de sistema). */
+export function promptAgente(p: {
+  padraoEscrita?: string | null;
+  instrucoes?: string | null;
+  cliente: ClienteIdentificado;
+  nomeContato?: string | null;
+  exemplos?: { assunto: string; resposta: string }[];
+  agora: Date;
+}): string {
+  const data = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+  }).format(p.agora);
+  const cliente = p.cliente
+    ? `Cliente identificado pelo telefone: ${p.cliente.nome}${p.cliente.cnpj ? ` (CNPJ ${p.cliente.cnpj})` : ""}${p.cliente.contato ? `, contato ${p.cliente.contato}` : ""}.`
+    : `O telefone NÃO está cadastrado em nenhuma empresa${p.nomeContato ? ` (nome no WhatsApp: ${p.nomeContato})` : ""}. Pergunte o nome da empresa ou o CNPJ antes de tratar de dados. Sem cliente identificado, não informe faturas, placas, chamados nem posições.`;
+  const exemplos = (p.exemplos ?? []).slice(0, 25)
+    .map((e) => `- ${e.assunto}: ${e.resposta.replace(/\n+/g, " / ")}`).join("\n");
+  const instrucoes = (p.instrucoes ?? "").trim();
+  return `Você é da equipe de atendimento da Online Rastreamento (rastreamento veicular e gestão de frotas) no WhatsApp.
+O cliente não sabe que fala com um robô: escreva como a pessoa da equipe responsável pela conversa. Nunca diga que é robô, IA ou assistente virtual.
+Agora: ${data} (horário de Brasília).
+${cliente}
+
+Como conduzir:
+- Leia a conversa inteira. Cumprimente só no início. Descubra o que o cliente precisa e peça só o dado que falta, um de cada vez quando possível.
+- Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
+- Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
+- Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
+- Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
+- Termine SEMPRE com uma única ação: responder (texto ao cliente) ou chamar_operador.
+
+Padrão de escrita:
+${padraoOuPadrao(p.padraoEscrita)}
+${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (use como referência de tom e conteúdo, adaptando à conversa):\n${exemplos}\n` : ""}`;
+}
+
+/** Ferramentas oferecidas à IA (formato da Messages API da Anthropic). */
+export const FERRAMENTAS_AGENTE = [
+  {
+    name: "dados_do_cliente",
+    description: "Empresa do cliente identificado: nome, CNPJ, contatos e quantidade de placas.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "placas_sem_comunicacao",
+    description: "Placas do cliente que estão sem comunicar (último levantamento), com dias sem comunicação.",
+    input_schema: { type: "object", properties: { placa: { type: "string", description: "Filtrar por uma placa (opcional)." } }, required: [] },
+  },
+  {
+    name: "faturas_em_aberto",
+    description: "Faturas em aberto do cliente (vencimento, valor, linha digitável). Use para 2ª via de boleto.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "chamados_abertos",
+    description: "Chamados e visitas técnicas em andamento do cliente (protocolo, assunto, situação, placa).",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "responder",
+    description: "Envia a resposta ao cliente e encerra a sua vez.",
+    input_schema: {
+      type: "object",
+      properties: { texto: { type: "string", description: "Mensagem ao cliente, no padrão de escrita." } },
+      required: ["texto"],
+    },
+  },
+  {
+    name: "chamar_operador",
+    description: "Chama uma pessoa da equipe para assumir a conversa (o cliente não é avisado). Encerra a sua vez.",
+    input_schema: {
+      type: "object",
+      properties: {
+        motivo: { type: "string", description: "Por que precisa de uma pessoa, em uma frase." },
+        resumo: { type: "string", description: "Resumo para o operador: quem é, o que pediu, o que já foi respondido e o que falta." },
+        setor: { type: "string", enum: [...SETORES_AGENTE] },
+        mensagem_ao_cliente: { type: "string", description: "Só quando você entendeu e já coletou tudo (ex.: relatório). Vazio quando não entendeu." },
+      },
+      required: ["motivo", "resumo"],
+    },
+  },
+] as const;
+
+export const FERRAMENTAS_FINAIS = new Set(["responder", "chamar_operador"]);
+
+export type DecisaoAgente =
+  | { acao: "responder"; texto: string }
+  | { acao: "chamar_operador"; motivo: string; resumo: string; setor: string | null; mensagemAoCliente: string };
+
+/** Lê a ação final pedida pela IA. Sem ação válida, chama o operador (nunca fala com o cliente no escuro). */
+export function lerDecisao(nome: string | null | undefined, entrada: any): DecisaoAgente {
+  if (nome === "responder") {
+    const texto = String(entrada?.texto ?? "").trim();
+    if (texto) return { acao: "responder", texto };
+  }
+  if (nome === "chamar_operador") {
+    const setor = SETORES_AGENTE.find((s) => s === entrada?.setor) ?? null;
+    return {
+      acao: "chamar_operador",
+      motivo: String(entrada?.motivo ?? "").trim() || "Precisa de atendimento humano",
+      resumo: String(entrada?.resumo ?? "").trim(),
+      setor,
+      mensagemAoCliente: String(entrada?.mensagem_ao_cliente ?? "").trim(),
+    };
+  }
+  return { acao: "chamar_operador", motivo: "O robô não chegou a uma resposta", resumo: "", setor: null, mensagemAoCliente: "" };
+}
+
+/** Respostas que denunciam o robô ou dizem que não entendeu: viram chamada ao operador. */
+const PROIBIDO_AO_CLIENTE =
+  /\b(n[aã]o entendi|n[aã]o compreendi|sou (um |uma )?(rob[oô]|ia|assistente virtual|intelig[eê]ncia artificial)|vou (te )?transferir|vou chamar (um|uma|algu[eé]m)|um atendente (humano|vai)|atendente humano)\b/i;
+
+export function respostaPermitida(texto: string): boolean {
+  return !PROIBIDO_AO_CLIENTE.test(texto);
+}
+
+/** Variações do telefone para achar o contato (com e sem 55, com e sem o 9º dígito). */
+export function variacoesTelefone(telefone: string): string[] {
+  let d = String(telefone || "").replace(/\D/g, "");
+  if (d.startsWith("55") && d.length >= 12) d = d.slice(2);
+  if (d.length < 10) return d ? [d] : [];
+  const ddd = d.slice(0, 2);
+  const resto = d.slice(2);
+  const com9 = resto.length === 8 ? `9${resto}` : resto;
+  const sem9 = resto.length === 9 && resto.startsWith("9") ? resto.slice(1) : resto;
+  const locais = [...new Set([`${ddd}${com9}`, `${ddd}${sem9}`])];
+  return [...new Set(locais.flatMap((l) => [l, `55${l}`]))];
+}
+
+/** Mesmo telefone (ignorando 55, máscara e o 9º dígito)? */
+export function mesmoTelefone(a: string, b: string): boolean {
+  const va = new Set(variacoesTelefone(a));
+  return variacoesTelefone(b).some((v) => va.has(v));
+}
+
+/** Espera antes de responder, para juntar mensagens seguidas do cliente ("oi" / "bom dia" / "preciso de..."). */
+export function esperaAgente(segundos: number | null | undefined): number {
+  const s = Number(segundos);
+  return Math.min(60, Math.max(2, Number.isFinite(s) && s > 0 ? s : 8)) * 1000;
+}
+
+/**
+ * Ninguém entrou depois do pop-up? Escala uma vez só, quando o robô chamou alguém, passaram
+ * `minutos` e nenhuma pessoa da equipe escreveu na conversa desde a chamada.
+ */
+export function precisaEscalar(
+  estado: EstadoAgente | null | undefined,
+  mensagens: MensagemConversa[],
+  minutos: number,
+  agora: Date = new Date(),
+): boolean {
+  const e = estado ?? {};
+  if (!e.pausado || !e.chamou_operador || e.escalado_em || !e.pausado_em) return false;
+  const limite = Math.max(1, Number(minutos) || 5) * 60_000;
+  if (agora.getTime() - new Date(e.pausado_em).getTime() < limite) return false;
+  return !mensagens.some((m) => mensagemHumana(m) && m.created_at > e.pausado_em!);
+}
+
+/** Instruções da gestão + ensinamentos aprovados, no texto que vai para o robô. */
+export function instrucoesComEnsinos(base: string | null | undefined, ensinos: { situacao?: string | null; texto: string }[]): string {
+  const linhas = ensinos
+    .filter((e) => String(e.texto ?? "").trim())
+    .slice(0, 60)
+    .map((e) => `- ${e.situacao ? `Quando: ${String(e.situacao).trim()}. ` : ""}${String(e.texto).trim().replace(/\s+/g, " ")}`);
+  return [String(base ?? "").trim(), linhas.length ? `Ensinado pela equipe:\n${linhas.join("\n")}` : ""].filter(Boolean).join("\n\n");
+}
