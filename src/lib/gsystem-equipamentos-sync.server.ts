@@ -63,7 +63,7 @@ export async function syncGsystemEquipamentos(): Promise<{
 
     do {
       const qs = new URLSearchParams();
-      qs.set("Limit", "100");
+      qs.set("Limit", "200"); // máximo da API (docs.gsystem.com.br)
       if (cursor) qs.set("Cursor", cursor);
       const res: any = await fetchEquipamentosWithRetry(qs.toString());
 
