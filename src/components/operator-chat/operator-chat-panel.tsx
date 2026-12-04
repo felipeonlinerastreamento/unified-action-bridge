@@ -1,3 +1,4 @@
+import { ListaMensagens } from "@/components/operator-chat/bolha-mensagem";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -260,29 +261,7 @@ export function OperatorChatPanel({ chatId, className }: Props) {
         {messages.length === 0 ? (
           <p className="text-xs text-muted-foreground text-center pt-12">Sem mensagens ainda.</p>
         ) : (
-          messages.map((m: any) => {
-            const mine = me?.id === m.sender_user_id;
-            return (
-              <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
-                <div
-                  className={`max-w-[75%] rounded-lg px-3 py-2 text-sm shadow-sm ${
-                    mine ? "bg-primary text-primary-foreground" : "bg-background border"
-                  }`}
-                >
-                  {!mine && (
-                    <p className="text-[10px] font-semibold opacity-70 mb-0.5">{m.sender_name}</p>
-                  )}
-                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
-                  <p className="text-[10px] opacity-60 mt-1 text-right">
-                    {new Date(m.created_at).toLocaleTimeString("pt-BR", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </p>
-                </div>
-              </div>
-            );
-          })
+          <ListaMensagens mensagens={messages} ladoDireito={(isMember ? me?.id : chat?.created_by)} />
         )}
       </div>
 
