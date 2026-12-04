@@ -1,3 +1,6 @@
+import { EvolucaoMeta } from "@/components/robo/evolucao-meta";
+import { ValidarAvaliacoes } from "@/components/robo/validar-avaliacoes";
+import { Target, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -457,6 +460,12 @@ export function BotAutoReplyConfig() {
             <ListChecks className="h-3.5 w-3.5" /> Assuntos
             <Badge variant="secondary" className="ml-1 h-5 px-1.5">{rules.filter((r) => r.is_enabled).length}</Badge>
           </TabsTrigger>
+          <TabsTrigger value="meta" className="gap-1">
+            <Target className="h-3.5 w-3.5" /> Evolução da meta
+          </TabsTrigger>
+          <TabsTrigger value="avaliacoes" className="gap-1">
+            <ThumbsUp className="h-3.5 w-3.5" /> Avaliações
+          </TabsTrigger>
           <TabsTrigger value="testar" className="gap-1">
             <FlaskConical className="h-3.5 w-3.5" /> Testar
           </TabsTrigger>
@@ -464,6 +473,9 @@ export function BotAutoReplyConfig() {
             <Settings2 className="h-3.5 w-3.5" /> Configurações
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="meta" className="space-y-4"><EvolucaoMeta /></TabsContent>
+        <TabsContent value="avaliacoes" className="space-y-4"><ValidarAvaliacoes /></TabsContent>
 
         {/* ---------------- SUGESTÕES ---------------- */}
         <TabsContent value="sugestoes" className="space-y-4">

@@ -1,3 +1,4 @@
+import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -4120,6 +4121,9 @@ function CentralPage() {
                                   <strong className="font-bold">{msg.senderFirstName || "Você"}</strong>
                                   {msg.isBotMessage && (
                                     <span className="opacity-80 font-normal"> (Mensagem automática)</span>
+                                  )}
+                                  {msg.isBotMessage && selectedChatId && (
+                                    <AvaliacaoRobo chatId={selectedChatId} messageId={msg.IdMessage} texto={msg.text} />
                                   )}
                                   {msg.isCoAgent && msg.responsibleFirstName && (
                                     <span className="opacity-80 font-normal"> · via co-atendimento (responsável: {msg.responsibleFirstName})</span>
