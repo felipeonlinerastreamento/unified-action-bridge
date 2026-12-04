@@ -314,7 +314,7 @@ export const getChatMessages = createServerFn({ method: "POST" })
         transcricao: m.transcricao || null,
         utcDhMessage: m.created_at,
         text: m.text || "",
-        mediaUrl: m.media_url || null,
+        mediaUrl: enderecoMidia(m.media_url),
         mediaType: m.media_type || null,
         isSentByMe: !!m.from_me,
         isPrivate: !!m.is_whisper,
@@ -1263,3 +1263,9 @@ export const updateCallRejectionConfig = createServerFn({ method: "POST" })
 
     return { results };
   });
+
+/** Mídias antigas apontavam para o projeto antigo do Lovable; os arquivos estão neste projeto. */
+function enderecoMidia(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url.replace("xcdrekokfvzxnfefajlw.supabase.co", "vxnjegqyrjpowgakzrsv.supabase.co");
+}
