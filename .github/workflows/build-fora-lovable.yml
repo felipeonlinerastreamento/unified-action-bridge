@@ -51,9 +51,7 @@ jobs:
         if: env.FLY_API_TOKEN != '' && env.SUPABASE_DB_URL != ''
         run: |
           sudo apt-get install -y -qq postgresql-client >/dev/null
-          export SUPABASE_DB_URL="$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n')"
           bash scripts/aplicar-migracoes.sh
-          psql "$SUPABASE_DB_URL" -X -f scripts/diagnostico-banco.sql || true
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: env.FLY_API_TOKEN != ''
       - name: Deploy no Fly (teste)

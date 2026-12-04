@@ -4,6 +4,18 @@
 # Cada arquivo roda numa transação; para no primeiro erro (e a publicação não segue).
 set -euo pipefail
 : "${SUPABASE_DB_URL:?Falta o segredo SUPABASE_DB_URL}"
+# Aceita o endereço completo (postgresql://...) ou só a senha do banco.
+SUPABASE_DB_URL="$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]"'\'']*//' -e 's/[[:space:]"'\'']*$//')"
+case "$SUPABASE_DB_URL" in
+  postgres://*|postgresql://*) ;;
+  *)
+    echo "SUPABASE_DB_URL não é um endereço; usando como senha do banco."
+    SENHA_ENC=$(SENHA="$SUPABASE_DB_URL" python3 -c 'import os,urllib.parse;print(urllib.parse.quote(os.environ["SENHA"],safe=""))')
+    SUPABASE_DB_URL="postgresql://postgres.vxnjegqyrjpowgakzrsv:${SENHA_ENC}@aws-0-sa-east-1.pooler.supabase.com:5432/postgres?sslmode=require"
+    ;;
+esac
+export SUPABASE_DB_URL
+echo "Conectando em: $(printf '%s' "$SUPABASE_DB_URL" | sed -E 's#(//[^:]*:)[^@]*@#\1****@#')"
 export PGOPTIONS="-c client_min_messages=warning"
 PSQL=(psql "$SUPABASE_DB_URL" -X -q -v ON_ERROR_STOP=1)
 
@@ -35,3 +47,4 @@ for f in drizzle/migrations/[0-9][0-9][0-9][0-9]_*.sql; do
   echo "OK $nome"
 done
 echo "Banco em dia."
+"${PSQL[@]}" -f scripts/diagnostico-banco.sql || true
