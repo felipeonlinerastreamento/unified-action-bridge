@@ -3,12 +3,17 @@
 -- zapi_messages isso deixa consultas com 5 a 8 segundos (ou estoura o tempo).
 -- Aqui toda política que chama is_active_staff()/auth.uid() sem (SELECT ...) passa a usar
 -- (SELECT ...), que o Postgres calcula uma vez por consulta. A regra de acesso não muda.
+-- Com o sistema em uso, alterar muitas tabelas numa transação pode dar "deadlock": cada política
+-- é tentada com espera curta; a que não conseguir trava é pulada (rodar de novo completa o resto).
+SET LOCAL lock_timeout = '2s';
 DO $$
 DECLARE
   p record;
   novo_using text;
   novo_check text;
   alvo text;
+  feitas int := 0;
+  puladas int := 0;
 BEGIN
   FOR p IN
     SELECT schemaname, tablename, policyname, qual, with_check
@@ -29,17 +34,21 @@ BEGIN
     END IF;
     IF novo_using IS DISTINCT FROM p.qual OR novo_check IS DISTINCT FROM p.with_check THEN
       alvo := format('%I ON %I.%I', p.policyname, p.schemaname, p.tablename);
-      IF novo_using IS DISTINCT FROM p.qual AND novo_using IS NOT NULL THEN
-        EXECUTE format('ALTER POLICY %s USING (%s)', alvo, novo_using);
-      END IF;
-      IF novo_check IS DISTINCT FROM p.with_check AND novo_check IS NOT NULL THEN
-        EXECUTE format('ALTER POLICY %s WITH CHECK (%s)', alvo, novo_check);
-      END IF;
+      BEGIN
+        IF novo_using IS DISTINCT FROM p.qual AND novo_using IS NOT NULL THEN
+          EXECUTE format('ALTER POLICY %s USING (%s)', alvo, novo_using);
+        END IF;
+        IF novo_check IS DISTINCT FROM p.with_check AND novo_check IS NOT NULL THEN
+          EXECUTE format('ALTER POLICY %s WITH CHECK (%s)', alvo, novo_check);
+        END IF;
+        feitas := feitas + 1;
+      EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+        puladas := puladas + 1;
+        RAISE WARNING 'Política pulada (tabela ocupada, rode de novo): %', alvo;
+      END;
     END IF;
   END LOOP;
+  RAISE WARNING 'RLS rápida: % política(s) ajustada(s), % pulada(s).', feitas, puladas;
 END $$;
 
-ANALYZE public.service_tickets;
-ANALYZE public.ticket_comments;
-ANALYZE public.zapi_messages;
-ANALYZE public.zapi_chats;
+-- (ANALYZE fica fora: estatísticas já foram atualizadas no script 8.)
