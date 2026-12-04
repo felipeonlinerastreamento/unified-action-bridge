@@ -1,3 +1,4 @@
+import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -4141,6 +4142,9 @@ function CentralPage() {
                                   <MessageMediaContent mediaUrl={msg.mediaUrl} mediaType={msg.mediaType} />
                                   {msg.mediaType === "audio" && msg.transcricao && (
                                     <p className="mt-1 rounded bg-black/5 px-2 py-1 text-xs italic dark:bg-white/10" title="Transcrição automática do áudio">📝 {msg.transcricao}</p>
+                                  )}
+                                  {msg.mediaType === "audio" && !msg.transcricao && msg.mediaUrl && msg.IdMessage && (
+                                    <BotaoTranscrever messageId={msg.IdMessage} />
                                   )}
                                 </div>
                               )}

@@ -56,3 +56,22 @@ export const conversasComRoboFn = createServerFn({ method: "POST" })
       .eq("robo_ativo", true).order("robo_ativo_em", { ascending: false }).limit(200);
     return (data ?? []) as any[];
   });
+
+/** Transcreve um áudio já recebido (botão "Transcrever" embaixo do áudio no chat). */
+export const transcreverMensagemFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ messageId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await equipeAtiva(context);
+    // Lê pelo cliente do usuário: o RLS garante que ele pode ver essa conversa.
+    const { data: msg } = await context.supabase.from("zapi_messages")
+      .select("id, media_url, media_type, transcricao").eq("id", data.messageId).maybeSingle();
+    if (!msg) throw new Error("Mensagem não encontrada.");
+    if ((msg as any).media_type !== "audio") throw new Error("Essa mensagem não é um áudio.");
+    if ((msg as any).transcricao) return { texto: (msg as any).transcricao as string };
+    const { transcreverAudioDetalhe } = await import("@/lib/transcricao.server");
+    const r = await transcreverAudioDetalhe((msg as any).media_url);
+    if (!r.texto) throw new Error(r.erro ?? "Não foi possível transcrever.");
+    await db.from("zapi_messages").update({ transcricao: r.texto }).eq("id", data.messageId);
+    return { texto: r.texto };
+  });
