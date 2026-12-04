@@ -3,7 +3,9 @@ import {
   clienteEsperandoResposta,
   esperaAgente,
   historicoParaIa,
+  instrucoesComEnsinos,
   lerDecisao,
+  precisaEscalar,
   mesmoTelefone,
   promptAgente,
   respostaPermitida,
@@ -124,4 +126,23 @@ test("espera entre 2 e 60 segundos, 8 por padrão", () => {
   expect(esperaAgente(null)).toBe(8000);
   expect(esperaAgente(1)).toBe(2000);
   expect(esperaAgente(120)).toBe(60000);
+});
+
+describe("escalonamento e ensinos", () => {
+  const chamada = { pausado: true, chamou_operador: true, pausado_em: "2026-12-04T12:00:00Z" };
+  test("escala depois de 5 minutos sem ninguém entrar, uma vez só", () => {
+    expect(precisaEscalar(chamada, [], 5, new Date("2026-12-04T12:04:00Z"))).toBe(false);
+    expect(precisaEscalar(chamada, [], 5, new Date("2026-12-04T12:05:30Z"))).toBe(true);
+    expect(precisaEscalar({ ...chamada, escalado_em: "2026-12-04T12:05:30Z" }, [], 5, new Date("2026-12-04T12:20:00Z"))).toBe(false);
+  });
+  test("não escala se alguém escreveu ou se a pausa foi do operador", () => {
+    const humana = m(true, "oi", "2026-12-04T12:02:00Z", { sent_by_user_id: "u1" });
+    expect(precisaEscalar(chamada, [humana], 5, new Date("2026-12-04T12:10:00Z"))).toBe(false);
+    expect(precisaEscalar({ ...chamada, chamou_operador: false }, [], 5, new Date("2026-12-04T12:10:00Z"))).toBe(false);
+  });
+  test("ensinos aprovados entram nas instruções", () => {
+    expect(instrucoesComEnsinos("Base.", [{ situacao: "Pedido de jornada", texto: "Peça placa e mês." }]))
+      .toBe("Base.\n\nEnsinado pela equipe:\n- Quando: Pedido de jornada. Peça placa e mês.");
+    expect(instrucoesComEnsinos("", [])).toBe("");
+  });
 });

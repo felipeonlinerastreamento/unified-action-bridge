@@ -27,3 +27,20 @@ describe("evolução da meta do robô", () => {
     assert.deepEqual(r, { positivas: 1, negativas: 1, pendentes: 1, pctPositiva: 50 });
   });
 });
+
+import { chamouOperador } from "./bot-meta";
+describe("modo conversa na meta", () => {
+  it("chamada ao operador conta na meta e não como resolvida", () => {
+    const logs = [
+      { created_at: "2026-12-01T10:00:00Z", outcome: "sent", rule_name: "Robô (conversa)" },
+      { created_at: "2026-12-01T11:00:00Z", outcome: "handoff", rule_name: "Robô (conversa)" },
+      { created_at: "2026-12-01T12:00:00Z", outcome: "simulated", rule_name: "Robô (conversa)", detected_intent: "Chamaria o operador: x" },
+    ];
+    assert.equal(chamouOperador(logs[1]), true);
+    assert.equal(chamouOperador(logs[2]), true);
+    const [s] = evolucaoSemanal(logs);
+    assert.equal(s.avaliadas, 3);
+    assert.equal(s.resolvidas, 1);
+    assert.equal(s.chamouOperador, 2);
+  });
+});

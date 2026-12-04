@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { EnsinarRobo } from "@/components/robo/ensinar-robo";
 import { Link } from "@tanstack/react-router";
 import { MessagesSquare } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +21,67 @@ type Props = {
  * cliente e chama o operador por pop-up quando não consegue seguir. As instruções escritas aqui entram
  * em toda conversa; a lista mostra onde ele precisou de alguém, para a gestão ir ensinando.
  */
+/** Ensinamentos da equipe: pendentes para a gestão aprovar e os que já valem. */
+function Ensinos() {
+  const qc = useQueryClient();
+  const { data: lista = [] } = useQuery({
+    queryKey: ["robo-ensinos"],
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("bot_agente_ensinos")
+        .select("id, situacao, texto, status, criado_em").neq("status", "recusado").order("criado_em", { ascending: false }).limit(100);
+      return (data ?? []) as any[];
+    },
+  });
+  const decidir = async (id: string, status: "aprovado" | "recusado") => {
+    const { data: u } = await supabase.auth.getUser();
+    const { error } = await (supabase as any).from("bot_agente_ensinos")
+      .update({ status, decidido_por: u.user?.id ?? null, decidido_em: new Date().toISOString() }).eq("id", id);
+    if (error) toast.error(error.message.includes("policy") ? "Só a gestão aprova ensinamentos." : error.message);
+    qc.invalidateQueries({ queryKey: ["robo-ensinos"] });
+  };
+  const pendentes = lista.filter((e) => e.status === "pendente");
+  const valendo = lista.filter((e) => e.status === "aprovado");
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <Label>Ensinado pela equipe</Label>
+        <EnsinarRobo />
+      </div>
+      {pendentes.length > 0 && (
+        <ul className="divide-y rounded-md border border-amber-300 bg-background text-sm">
+          {pendentes.map((e) => (
+            <li key={e.id} className="flex items-start justify-between gap-3 p-3">
+              <div>
+                {e.situacao && <p className="text-xs text-muted-foreground">Quando: {e.situacao}</p>}
+                <p className="whitespace-pre-wrap">{e.texto}</p>
+              </div>
+              <div className="flex shrink-0 gap-1">
+                <Button size="sm" onClick={() => decidir(e.id, "aprovado")}>Aprovar</Button>
+                <Button size="sm" variant="outline" onClick={() => decidir(e.id, "recusado")}>Recusar</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {valendo.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nada ensinado ainda. Use "Ensinar o robô" na conversa em que ele chamou alguém.</p>
+      ) : (
+        <ul className="divide-y rounded-md border bg-background text-sm">
+          {valendo.map((e) => (
+            <li key={e.id} className="flex items-start justify-between gap-3 p-3">
+              <div>
+                {e.situacao && <p className="text-xs text-muted-foreground">Quando: {e.situacao}</p>}
+                <p className="whitespace-pre-wrap">{e.texto}</p>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => decidir(e.id, "recusado")}>Remover</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function ModoConversaRobo({ settings, patchSettings }: Props) {
   const [instrucoes, setInstrucoes] = useState<string>(settings?.agente_instrucoes ?? "");
   useEffect(() => { setInstrucoes(settings?.agente_instrucoes ?? ""); }, [settings?.agente_instrucoes]);
@@ -74,7 +138,14 @@ export function ModoConversaRobo({ settings, patchSettings }: Props) {
                 onChange={(e) => patchSettings({ agente_max_respostas: Math.min(100, Math.max(3, Number(e.target.value) || 20)) })} />
               <p className="text-xs text-muted-foreground">Depois disso, chama o operador.</p>
             </div>
+            <div className="space-y-1">
+              <Label>Avisar o setor se ninguém entrar em (min)</Label>
+              <Input type="number" min={1} max={60} className="w-28" value={settings?.agente_escalar_minutos ?? 5}
+                onChange={(e) => patchSettings({ agente_escalar_minutos: Math.min(60, Math.max(1, Number(e.target.value) || 5)) })} />
+              <p className="text-xs text-muted-foreground">Pop-up de novo para o resto do setor (ou a gestão).</p>
+            </div>
           </div>
+          <Ensinos />
           <div className="space-y-2">
             <Label>Onde o robô precisou de alguém</Label>
             {chamadas.length === 0 ? (
@@ -91,9 +162,12 @@ export function ModoConversaRobo({ settings, patchSettings }: Props) {
                     </div>
                     {c.incoming_text && <p className="text-muted-foreground">Cliente: {c.incoming_text}</p>}
                     {c.reply_text && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{c.reply_text}</p>}
-                    {c.chat_id && (
-                      <Link to="/central" search={{ chat: c.chat_id } as any} className="text-xs text-primary underline">Abrir conversa</Link>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {c.chat_id && (
+                        <Link to="/central" search={{ chat: c.chat_id } as any} className="text-xs text-primary underline">Abrir conversa</Link>
+                      )}
+                      <EnsinarRobo chatId={c.chat_id} situacao={String(c.detected_intent ?? "").replace(/^(Chamou|Chamaria) o operador: /, "")} compacto />
+                    </div>
                   </li>
                 ))}
               </ul>

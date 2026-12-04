@@ -34,6 +34,12 @@ export type EstadoAgente = {
   /** Próxima rodada do robô (espera alguns segundos para juntar mensagens seguidas do cliente). */
   pendente_ate?: number | null;
   respostas?: number;
+  /** A pausa foi o robô chamando alguém (não um operador que entrou por conta própria). */
+  chamou_operador?: boolean;
+  /** Quem já recebeu o pop-up desta chamada. */
+  notificados?: string[];
+  /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
+  escalado_em?: string | null;
 };
 
 export const SETORES_AGENTE = ["Atendimento", "Agendamento", "Financeiro", "Comercial"] as const;
@@ -248,4 +254,30 @@ export function mesmoTelefone(a: string, b: string): boolean {
 export function esperaAgente(segundos: number | null | undefined): number {
   const s = Number(segundos);
   return Math.min(60, Math.max(2, Number.isFinite(s) && s > 0 ? s : 8)) * 1000;
+}
+
+/**
+ * Ninguém entrou depois do pop-up? Escala uma vez só, quando o robô chamou alguém, passaram
+ * `minutos` e nenhuma pessoa da equipe escreveu na conversa desde a chamada.
+ */
+export function precisaEscalar(
+  estado: EstadoAgente | null | undefined,
+  mensagens: MensagemConversa[],
+  minutos: number,
+  agora: Date = new Date(),
+): boolean {
+  const e = estado ?? {};
+  if (!e.pausado || !e.chamou_operador || e.escalado_em || !e.pausado_em) return false;
+  const limite = Math.max(1, Number(minutos) || 5) * 60_000;
+  if (agora.getTime() - new Date(e.pausado_em).getTime() < limite) return false;
+  return !mensagens.some((m) => mensagemHumana(m) && m.created_at > e.pausado_em!);
+}
+
+/** Instruções da gestão + ensinamentos aprovados, no texto que vai para o robô. */
+export function instrucoesComEnsinos(base: string | null | undefined, ensinos: { situacao?: string | null; texto: string }[]): string {
+  const linhas = ensinos
+    .filter((e) => String(e.texto ?? "").trim())
+    .slice(0, 60)
+    .map((e) => `- ${e.situacao ? `Quando: ${String(e.situacao).trim()}. ` : ""}${String(e.texto).trim().replace(/\s+/g, " ")}`);
+  return [String(base ?? "").trim(), linhas.length ? `Ensinado pela equipe:\n${linhas.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }

@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Bot, Loader2, PauseCircle, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { EnsinarRobo } from "@/components/robo/ensinar-robo";
 import { assumirConversaFn, definirRoboDaConversaFn, devolverAoRoboFn, roboDaConversaFn } from "@/lib/robo-conversa.functions";
 
 /**
@@ -42,6 +43,9 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
           }}>
           <Bot className="h-4 w-4" /> <span className="hidden sm:inline">Devolver ao robô</span>
         </Button>
+        {data.motivoPausa && data.motivoPausa !== "Operador entrou na conversa" && !assumida && (
+          <EnsinarRobo chatId={chatId} situacao={data.motivoPausa} compacto />
+        )}
         {!assumida && (
           <Button size="sm" variant="outline" className="h-8 gap-1" disabled={isFetching}
             title="Você fica com a conversa; o robô continua pausado nela."

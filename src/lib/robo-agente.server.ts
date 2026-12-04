@@ -19,7 +19,9 @@ import {
   clienteEsperandoResposta,
   esperaAgente,
   historicoParaIa,
+  instrucoesComEnsinos,
   lerDecisao,
+  precisaEscalar,
   mesmoTelefone,
   promptAgente,
   respostaPermitida,
@@ -42,6 +44,7 @@ export type ConfigAgente = {
   agente_instrucoes?: string | null;
   agente_espera_segundos?: number | null;
   agente_max_respostas?: number | null;
+  agente_escalar_minutos?: number | null;
   padrao_escrita?: string | null;
   observe_only?: boolean;
   is_enabled?: boolean;
@@ -85,6 +88,7 @@ export async function agendarAgente(chatId: string, cfg: ConfigAgente, esperaMs?
 
 /** Rede de segurança do scanner: rodadas vencidas que ninguém processou (ex.: servidor reiniciou). */
 export async function processarAgentesPendentes(): Promise<number> {
+  await escalarChamadasSemResposta().catch((e) => console.error("[robo-agente] escalonamento", e));
   const { data } = await db.from("zapi_chats").select("id, bot_state").not("bot_state->agente->pendente_ate", "is", null).limit(100);
   let n = 0;
   for (const c of (data ?? []) as any[]) {
@@ -94,6 +98,21 @@ export async function processarAgentesPendentes(): Promise<number> {
     n++;
   }
   return n;
+}
+
+/** Chamadas do robô em que ninguém entrou depois de X minutos: avisa o resto do setor. */
+async function escalarChamadasSemResposta(): Promise<void> {
+  const cfg = await lerConfig();
+  if (!cfg?.modo_agente) return;
+  const minutos = Number(cfg.agente_escalar_minutos ?? 5) || 5;
+  const { data } = await db.from("zapi_chats")
+    .select("id, channel_id, phone, contact_name, sector_name, bot_state")
+    .eq("bot_state->agente->>pausado", "true").eq("bot_state->agente->>chamou_operador", "true").limit(100);
+  for (const c of (data ?? []) as any[]) {
+    const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
+    if (estado.escalado_em) continue;
+    if (precisaEscalar(estado, await mensagensDaConversa(c.id), minutos)) await escalar(c, estado, minutos);
+  }
 }
 
 async function mensagensDaConversa(chatId: string): Promise<MensagemConversa[]> {
@@ -136,6 +155,11 @@ async function exemplosAprovados(): Promise<{ assunto: string; resposta: string 
   return ((data ?? []) as any[])
     .filter((r) => String(r.reply_text ?? "").trim())
     .map((r) => ({ assunto: r.name, resposta: String(r.reply_text).split(/\n-{3,}\n/)[0].trim() }));
+}
+
+async function ensinosAprovados(): Promise<{ situacao: string | null; texto: string }[]> {
+  const { data } = await db.from("bot_agente_ensinos").select("situacao, texto").eq("status", "aprovado").order("criado_em", { ascending: false }).limit(60);
+  return (data ?? []) as any[];
 }
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
@@ -185,7 +209,7 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
 async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], cliente: ClienteIdentificado): Promise<DecisaoAgente> {
   const system = promptAgente({
     padraoEscrita: cfg.padrao_escrita,
-    instrucoes: cfg.agente_instrucoes,
+    instrucoes: instrucoesComEnsinos(cfg.agente_instrucoes, await ensinosAprovados()),
     cliente,
     nomeContato: chat.contact_name,
     exemplos: await exemplosAprovados(),
@@ -240,7 +264,7 @@ async function enviarAoCliente(chat: any, texto: string): Promise<void> {
 }
 
 /** Pop-up para quem vai assumir: o responsável da conversa; sem responsável, quem o setor indicar; senão a gestão. */
-async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado): Promise<void> {
+async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado): Promise<string[]> {
   if (d.setor && !chat.assigned_to) await assignIfNeeded(chat.id, d.setor);
   const { data: atual } = await db.from("zapi_chats").select("assigned_to").eq("id", chat.id).maybeSingle();
   let destinos: string[] = atual?.assigned_to ? [atual.assigned_to] : [];
@@ -260,6 +284,40 @@ async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "cham
       metadata: { chat_id: chat.id, channel_id: chat.channel_id },
     })));
   }
+  return destinos;
+}
+
+/** Pessoas ativas do setor da conversa (para escalar quando ninguém entrou). */
+async function pessoasDoSetor(setor: string | null): Promise<string[]> {
+  if (!setor) return [];
+  const { data: sec } = await db.from("sectors").select("id").eq("name", setor).limit(1).maybeSingle();
+  if (!sec) return [];
+  const { data: us } = await db.from("user_sector_assignments").select("user_id").eq("sector_id", sec.id);
+  const ids = [...new Set(((us ?? []) as any[]).map((u) => u.user_id))];
+  if (!ids.length) return [];
+  const { data: ativos } = await db.from("profiles").select("user_id, is_active").in("user_id", ids);
+  return ((ativos ?? []) as any[]).filter((p) => p.is_active !== false).map((p) => p.user_id);
+}
+
+/** Pop-up de novo, para o resto do setor (ou a gestão), quando ninguém entrou a tempo. */
+async function escalar(chat: any, estado: EstadoAgente, minutos: number): Promise<void> {
+  const ja = new Set(estado.notificados ?? []);
+  let destinos = (await pessoasDoSetor(chat.sector_name)).filter((u) => !ja.has(u));
+  if (!destinos.length) {
+    const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
+    destinos = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))].filter((u) => !ja.has(u));
+  }
+  if (destinos.length) {
+    await db.from("notifications").insert(destinos.map((user_id) => ({
+      user_id,
+      type: "robo_chama_operador",
+      title: `Cliente esperando há ${minutos} min: ${chat.contact_name || chat.phone}`,
+      message: `Ninguém entrou na conversa depois que o robô chamou.\nMotivo: ${estado.motivo ?? "-"}${estado.resumo ? `\n\n${estado.resumo}` : ""}`,
+      show_as_popup: true,
+      metadata: { chat_id: chat.id, channel_id: chat.channel_id },
+    })));
+  }
+  await gravarEstado(chat.id, { ...estado, escalado_em: new Date().toISOString(), notificados: [...ja, ...destinos] });
 }
 
 async function registrar(chat: any, ultimaDoCliente: string, outcome: string, extra: Record<string, unknown> = {}) {
@@ -299,7 +357,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     // Na escuta os operadores atendem normalmente: o robô só simula, então não pausa.
     const situacao = escuta ? { pausado: false, motivo: null } : situacaoAgente(limpo, mensagens, chat.robo_ativo_em);
     if (situacao.pausado) {
-      if (!limpo.pausado) await gravarEstado(chatId, { ...limpo, pausado: true, motivo: situacao.motivo, pausado_em: new Date().toISOString() });
+      if (!limpo.pausado) await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: false, motivo: situacao.motivo, pausado_em: new Date().toISOString() });
       return;
     }
     const ultimaDoCliente = [...mensagens].reverse().find((m) => !m.from_me);
@@ -333,14 +391,11 @@ export async function processarAgente(chatId: string): Promise<void> {
     if (decisao.mensagemAoCliente && respostaPermitida(decisao.mensagemAoCliente)) {
       await enviarAoCliente(chat, decisao.mensagemAoCliente);
     }
-    await gravarEstado(chatId, {
-      ...limpo,
-      pausado: true,
-      motivo: decisao.motivo,
-      resumo: decisao.resumo || null,
-      pausado_em: new Date().toISOString(),
-    });
-    await chamarOperador(chat, decisao, cliente);
+    const pausadoEm = new Date().toISOString();
+    await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: true, motivo: decisao.motivo, resumo: decisao.resumo || null, pausado_em: pausadoEm, escalado_em: null });
+    const notificados = await chamarOperador(chat, decisao, cliente);
+    const { agente: depois } = await lerEstado(chatId);
+    await gravarEstado(chatId, { ...depois, notificados });
     await registrar(chat, textoCliente, "handoff", {
       detected_intent: `Chamou o operador: ${decisao.motivo}`,
       reply_text: decisao.resumo || null,
@@ -355,7 +410,7 @@ export async function processarAgente(chatId: string): Promise<void> {
 export async function devolverAoRobo(chatId: string): Promise<void> {
   const cfg = await lerConfig();
   const { agente } = await lerEstado(chatId);
-  await gravarEstado(chatId, { ...agente, pausado: false, motivo: null, resumo: null, devolvido_em: new Date().toISOString(), respostas: 0 });
+  await gravarEstado(chatId, { ...agente, pausado: false, chamou_operador: false, motivo: null, resumo: null, escalado_em: null, notificados: [], devolvido_em: new Date().toISOString(), respostas: 0 });
   if (!cfg || !agenteDisponivel(cfg)) return;
   const mensagens = await mensagensDaConversa(chatId);
   if (clienteEsperandoResposta(mensagens)) await agendarAgente(chatId, cfg, 1500);
