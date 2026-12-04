@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 /**
  * Régua de cobrança dos clientes (aba Inadimplência). Só envia se a régua estiver ligada.
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/public/hooks/financeiro-cobranca")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request) && !(await tokenOk(request))) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request)) && !(await tokenOk(request))) return unauthorizedCronResponse();
         try {
           const { executarReguaCobranca } = await import("@/lib/finance-inadimplencia.server");
           const r = await executarReguaCobranca({ simular: false, manual: false });

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 /**
  * Importa um lote de faturas do GSystem para o Financeiro.
@@ -20,7 +20,7 @@ export const Route = createFileRoute("/api/public/hooks/sync-gsystem-faturas")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request) && !(await tokenDoBancoOk(request))) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request)) && !(await tokenDoBancoOk(request))) return unauthorizedCronResponse();
         const { syncFaturasGsystem } = await import("@/lib/finance-gsystem-sync.server");
         const res = await syncFaturasGsystem(50_000, { minutosEntreRodadas: 55 });
         return new Response(JSON.stringify(res), {

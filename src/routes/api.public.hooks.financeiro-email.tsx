@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 /**
  * Lê a caixa financeiro@ (cobranças, notas e boletos de fornecedores) e lança no contas a pagar.
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/public/hooks/financeiro-email")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request) && !(await tokenOk(request))) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request)) && !(await tokenOk(request))) return unauthorizedCronResponse();
         try {
           const { lerEmailFinanceiro } = await import("@/lib/finance-fornecedores.server");
           const r = await lerEmailFinanceiro(50_000);
