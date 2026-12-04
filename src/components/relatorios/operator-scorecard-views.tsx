@@ -86,7 +86,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
             </Select>
           </div>}
           {b && <Button variant="outline" size="sm" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" />Imprimir / salvar PDF</Button>}
-          <p className="text-xs text-muted-foreground">{fixo ? `As setas comparam com a média do ${rotuloEquipe} no mesmo período.` : "As comparações usam a média da equipe com os mesmos filtros (setor, categoria, origem e período)."}</p>
+          <p className="text-xs text-muted-foreground">{fixo ? `As setas comparam com a média (${rotuloEquipe}) no mesmo período.` : "As comparações usam a média da equipe com os mesmos filtros (setor, categoria, origem e período)."}</p>
         </CardContent>
       </Card>
 
