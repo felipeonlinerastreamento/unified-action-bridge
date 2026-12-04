@@ -567,6 +567,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.chat, search.channel]);
 
+  const chatsListaRef = useRef<any[]>([]);
+  // Na Central de Agendamento a lista junta os números; ao abrir a conversa, o canal passa a ser o dela.
+  const selecionarConversa = useCallback(
+    (id: string) => {
+      if (modoAgendamento) {
+        const c: any = chatsListaRef.current.find((x: any) => x.attendanceId === id);
+        if (c?._channelId) setSelectedChannelId(c._channelId);
+      }
+      setSelectedChatId(id);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modoAgendamento],
+  );
   const getAuthHeaders = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     return { headers: { authorization: `Bearer ${session?.access_token}` } };
@@ -594,22 +607,71 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const isConnected = channelStatus?.status === "CONNECTED";
 
   // Fetch ALL open chats from all agents
-  const { data: openChatsData, isLoading: chatsLoading, refetch: refetchChats } = useQuery({
-    queryKey: ["all-open-chats", selectedChannelId],
+  const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
+    queryKey: ["channels-empresa"],
+    enabled: isAuthenticated && modoAgendamento,
     queryFn: async () => {
+      const { data } = await (supabase as any).from("channels").select("id, empresa");
+      return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
+    },
+  });
+  const idsCanais = (channels as any[]).map((c: any) => c.id).join(",");
+  const { data: openChatsData, isLoading: chatsLoading, refetch: refetchChats } = useQuery({
+    queryKey: modoAgendamento ? ["all-open-chats", "agendamento", idsCanais] : ["all-open-chats", selectedChannelId],
+    queryFn: async () => {
+      if (modoAgendamento) {
+        // Central de Agendamento: uma lista só com todos os números. Da Online entram só as conversas do
+        // setor Agendamento; do número de outra empresa (ex.: Seu Instalador), todas.
+        const auth = await getAuthHeaders();
+        const partes = await Promise.all(
+          (channels as any[]).map(async (ch: any) => {
+            try {
+              const r = (await listAllOpenChats({ data: { channelId: ch.id }, ...auth })) as { chats: ChatItem[]; users: any[] };
+              const empresa = empresaDosCanais[ch.id] || "";
+              const chats = (r.chats || [])
+                .filter((c: any) => empresa || /agend/i.test(String(c.currentSector?.description || "")))
+                .map((c: any) => ({
+                  ...c,
+                  _channelId: ch.id,
+                  currentSector: {
+                    ...(c.currentSector || {}),
+                    description: `${c.currentSector?.description || "Agendamento"} · ${empresa || "Online"}`,
+                  },
+                }));
+              return { chats, users: r.users || [] };
+            } catch {
+              return { chats: [] as any[], users: [] as any[] };
+            }
+          }),
+        );
+        const chats = partes
+          .flatMap((p) => p.chats)
+          .sort((a: any, b: any) =>
+            new Date(b.lastMessage?.utcDhMessage || 0).getTime() - new Date(a.lastMessage?.utcDhMessage || 0).getTime(),
+          );
+        const vistos = new Set<string>();
+        const users = partes.flatMap((p) => p.users).filter((u: any) => {
+          const id = String(u?.id ?? "");
+          if (vistos.has(id)) return false;
+          vistos.add(id);
+          return true;
+        });
+        return { chats, users, total: chats.length };
+      }
       if (!selectedChannelId) return { chats: [], users: [], total: 0 };
       return await listAllOpenChats({
         data: { channelId: selectedChannelId },
         ...await getAuthHeaders(),
       }) as { chats: ChatItem[]; users: any[]; total: number };
     },
-    enabled: !!selectedChannelId && isAuthenticated,
+    enabled: isAuthenticated && (modoAgendamento ? (channels as any[]).length > 0 : !!selectedChannelId),
     refetchInterval: 20000,
     staleTime: 15000,
     refetchOnWindowFocus: false,
   });
 
   const rawAllChats = openChatsData?.chats || [];
+  chatsListaRef.current = rawAllChats;
   const gsystemUsers = openChatsData?.users || [];
   const onlineAgents = gsystemUsers.filter((u: any) => u.status === "ONLINE").length;
 
@@ -637,19 +699,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     },
   });
 
-  const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
-    queryKey: ["channels-empresa"],
-    enabled: isAuthenticated && modoAgendamento,
-    queryFn: async () => {
-      const { data } = await (supabase as any).from("channels").select("id, empresa");
-      return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
-    },
-  });
-  const canalDeOutraEmpresa = !!empresaDosCanais[selectedChannelId];
-  const chatsDoModo = useMemo(() => {
-    if (!modoAgendamento || canalDeOutraEmpresa) return rawAllChats;
-    return rawAllChats.filter((c: any) => /agend/i.test(String(c.currentSector?.description || "")));
-  }, [rawAllChats, modoAgendamento, canalDeOutraEmpresa]);
+  const chatsDoModo = rawAllChats;
   const allChats = useMemo(() => {
     const map = avatarByPhone || {};
     if (!Object.keys(map).length) return chatsDoModo;
@@ -3316,7 +3366,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 <WifiOff className="h-3 w-3" /> Desconectado
               </Badge>
             ) : null}
-            {channels.length > 1 && (
+            {channels.length > 1 && !modoAgendamento && (
               <Select value={selectedChannelId} onValueChange={setSelectedChannelId}>
                 <SelectTrigger className="w-48">
                   <SelectValue placeholder="Selecionar canal" />
@@ -3449,7 +3499,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               <ChatQueueList
                 chats={filteredChats}
                 selectedChatId={selectedChatId}
-                onSelectChat={setSelectedChatId}
+                onSelectChat={selecionarConversa}
                 isLoading={chatsLoading}
                 totalChats={allChats.length}
                 onlineAgents={onlineAgents}
