@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   Users, Clock, MessageSquare, Bot, CheckCircle2, UserCheck,
   AlertTriangle, Maximize2, Minimize2, TrendingUp,
-  Zap, Ghost, Settings2, RotateCcw, Move,
+  Zap, Ghost, Settings2, RotateCcw, Move, ArrowLeft, Target,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FloatingBlock, type FloatRect } from "@/components/painel/floating-block";
@@ -24,12 +24,13 @@ type BlockId =
   | "setores"
   | "queue" | "inatt" | "bot" | "tmr" | "tma" | "fin"
   | "zombie" | "engage" | "tmer"
-  | "ops" | "critical" | "zombieList" | "ranking" | "openTickets";
+  | "ops" | "critical" | "zombieList" | "ranking" | "openTickets" | "tmaMeta";
 
 type BlockGroup = "kpiMain" | "kpiSub" | "panel" | "full";
 
 const BLOCK_META: Record<BlockId, { label: string; group: BlockGroup; defaultSpan: number; defaultVisible: boolean }> = {
   setores:    { label: "Filas por setor (Atendimento e Agendamento)", group: "full", defaultSpan: 1, defaultVisible: true },
+  tmaMeta:    { label: "Gráfico • Tempo médio de atendimento × meta", group: "full", defaultSpan: 1, defaultVisible: true },
   queue:      { label: "KPI • Fila aguardando",       group: "kpiMain", defaultSpan: 1, defaultVisible: true },
   inatt:      { label: "KPI • Em atendimento",        group: "kpiMain", defaultSpan: 1, defaultVisible: true },
   bot:        { label: "KPI • Bot travado",           group: "kpiMain", defaultSpan: 1, defaultVisible: true },
@@ -71,6 +72,7 @@ const PANEL_SPAN_CLASS: Record<number, string> = {
 // Posições padrão do modo "balões flutuantes" (canvas de 1920px de largura)
 const DEFAULT_FLOAT: Record<BlockId, FloatRect> = {
   setores:    { x: 0,    y: 1240, w: 1904, h: 330 },
+  tmaMeta:    { x: 0,    y: 0,    w: 1904, h: 520 },
   queue:      { x: 0,    y: 0,   w: 456, h: 200 },
   inatt:      { x: 480,  y: 0,   w: 456, h: 200 },
   bot:        { x: 960,  y: 0,   w: 456, h: 200 },
@@ -87,9 +89,17 @@ const DEFAULT_FLOAT: Record<BlockId, FloatRect> = {
   openTickets:{ x: 0,    y: 924, w: 1904, h: 300 },
 };
 
+// Itens retirados do painel a pedido do Felipe (04/12/2026): não aparecem nem em "Personalizar".
+const BLOCOS_RETIRADOS = new Set<BlockId>([
+  "queue", "inatt", "bot", "fin", "tmr", "tma", "tmer", "engage", "zombie", "zombieList", "ops", "openTickets",
+]);
+const BLOCOS_DO_PAINEL = (Object.keys(BLOCK_META) as BlockId[]).filter((id) => !BLOCOS_RETIRADOS.has(id));
+
 function maxSpanFor(group: BlockGroup): number {
   return group === "kpiMain" ? 4 : group === "kpiSub" ? 5 : group === "panel" ? 12 : 1;
 }
+
+import { META_TMA_MIN, resumoTma } from "@/lib/painel-tma";
 
 export const Route = createFileRoute("/painel-tv")({
   component: PainelTvPage,
@@ -105,7 +115,7 @@ const THRESH = {
   tmerTargetMin: 3,           // tempo médio entre msgs do cliente e resposta
   operatorOnlineMin: 2,
   tmrTargetMin: 3,
-  tmaTargetMin: 20,
+  tmaTargetMin: META_TMA_MIN,
   dailyFinalizedGoal: 30,
 };
 
@@ -224,7 +234,7 @@ function PainelTvPage() {
   };
   const resetLayout = () => persistLayout(DEFAULT_LAYOUT);
 
-  const isVisible = (id: BlockId) => layout.visible[id] !== false;
+  const isVisible = (id: BlockId) => !BLOCOS_RETIRADOS.has(id) && layout.visible[id] !== false;
   const mainKpiClass = (id: BlockId) => MAIN_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-1";
   const subKpiClass = (id: BlockId) => SUB_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-1";
   const panelClass = (id: BlockId) => PANEL_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-4";
@@ -270,7 +280,7 @@ function PainelTvPage() {
   };
 
   const canvasHeight = useMemo(() => {
-    const bottoms = (Object.keys(BLOCK_META) as BlockId[])
+    const bottoms = BLOCOS_DO_PAINEL
       .filter((id) => layout.visible[id] !== false)
       .map((id) => (floats[id] ?? DEFAULT_FLOAT[id]).y + (floats[id] ?? DEFAULT_FLOAT[id]).h);
     return Math.max(600, ...bottoms) + 48;
@@ -454,7 +464,7 @@ function PainelTvPage() {
   // Todas as mensagens (ambos sentidos) dos chats de hoje — para TMER e Engajamento
   const { data: todayMessages = [] } = useQuery<any[]>({
     queryKey: ["painel-tv-today-messages", todayChats.map((c) => c.id).join(",")],
-    enabled: isAuthenticated && allowed && todayChats.length > 0,
+    enabled: false, // só servia ao TMER e ao engajamento, retirados do painel
     refetchInterval: 30000,
     queryFn: async () => {
       const ids = todayChats.map((c) => c.id);
@@ -479,7 +489,7 @@ function PainelTvPage() {
   const inAttendanceIds = openChats.filter((c) => c.status === "em_atendimento").map((c) => c.id);
   const { data: lastMsgByChat = [] } = useQuery<any[]>({
     queryKey: ["painel-tv-last-msg", inAttendanceIds.join(",")],
-    enabled: isAuthenticated && allowed && inAttendanceIds.length > 0,
+    enabled: false, // só servia aos chats zumbis, retirados do painel
     refetchInterval: 15000,
     queryFn: async () => {
       const chunks: any[] = [];
@@ -665,6 +675,7 @@ function PainelTvPage() {
   const tmaAvg = tmaValues.length ? tmaValues.reduce((a, b) => a + b, 0) / tmaValues.length : 0;
 
   const finalizedToday = closedToday.length;
+  const tmaHoje = resumoTma(closedToday as any[], now);
   // Card "Operadores online": somente operadores do setor Atendimento
   const atendimentoSet = new Set(atendimentoUserIds);
   const opsProfiles = atendimentoSet.size > 0
@@ -809,6 +820,11 @@ function PainelTvPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            {!isPanelOnly && !isFs && (
+              <Button asChild variant="outline" size="sm" className="border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white">
+                <Link to="/"><ArrowLeft className="h-4 w-4 mr-1" /> Voltar</Link>
+              </Button>
+            )}
             <Popover>
               <PopoverTrigger asChild>
                 <Button variant="outline" size="sm" className="border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:text-white">
@@ -824,7 +840,7 @@ function PainelTvPage() {
                 </div>
                 <ScrollArea className="h-[420px]">
                   <div className="p-3 space-y-2">
-                    {(Object.keys(BLOCK_META) as BlockId[]).map((id) => {
+                    {BLOCOS_DO_PAINEL.map((id) => {
                       const meta = BLOCK_META[id];
                       const max = maxSpanFor(meta.group);
                       const currentSpan = layout.span[id] ?? meta.defaultSpan;
@@ -941,105 +957,8 @@ function PainelTvPage() {
         </div>
       ))}
 
-      {/* KPIs principais */}
-      <div className={cn("grid grid-cols-4 gap-6", freeMode && "hidden")}>
-        {isVisible("queue") && wrap("queue", (
-          <div className={cn("bg-slate-900 border-l-8 p-6 rounded-r-xl shadow-2xl min-w-0 overflow-hidden", queueAccent, mainKpiClass("queue"))}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 text-sm font-bold uppercase tracking-widest truncate">Fila Aguardando</span>
-              <Clock className={cn("h-5 w-5 shrink-0", queueText)} />
-            </div>
-            <div className={cn("text-[clamp(2.75rem,5.5vw,6rem)] leading-none font-black mt-2 tabular-nums whitespace-nowrap", queueText)}>{waiting.length}</div>
-            <p className="text-sm text-slate-500 mt-2">
-              + antigo: <span className={cn("font-bold", queueText)}>{fmtMinutes(oldestWaitingMin)}</span>
-            </p>
-          </div>
-        ))}
-        {isVisible("inatt") && wrap("inatt", (
-          <div className={cn("bg-slate-900 border-l-8 border-blue-500 p-6 rounded-r-xl shadow-2xl min-w-0 overflow-hidden", mainKpiClass("inatt"))}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 text-sm font-bold uppercase tracking-widest truncate">Em Atendimento</span>
-              <MessageSquare className="h-5 w-5 text-blue-400 shrink-0" />
-            </div>
-            <div className="text-[clamp(2.75rem,5.5vw,6rem)] leading-none font-black text-blue-400 mt-2 tabular-nums whitespace-nowrap">{inAttendance.length}</div>
-            <p className="text-sm text-slate-500 mt-2">chats ativos</p>
-          </div>
-        ))}
-        {isVisible("bot") && wrap("bot", (
-          <div className={cn("bg-slate-900 border-l-8 p-6 rounded-r-xl shadow-2xl min-w-0 overflow-hidden", botStuck.length > 0 ? "border-red-600" : "border-slate-700", mainKpiClass("bot"))}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 text-sm font-bold uppercase tracking-widest truncate">Bot Travado</span>
-              <Bot className={cn("h-5 w-5 shrink-0", botStuck.length > 0 ? "text-red-500" : "text-slate-500")} />
-            </div>
-            <div className={cn("text-[clamp(2.75rem,5.5vw,6rem)] leading-none font-black mt-2 tabular-nums whitespace-nowrap", botStuck.length > 0 ? "text-red-500" : "text-slate-300")}>
-              {String(botStuck.length).padStart(2, "0")}
-            </div>
-            <p className="text-sm text-slate-500 mt-2">&gt; {THRESH.botIdleMin}min sem resposta</p>
-          </div>
-        ))}
-        {isVisible("fin") && wrap("fin", (
-          <div className={cn("bg-slate-900 border-l-8 border-emerald-500 p-6 rounded-r-xl shadow-2xl min-w-0 overflow-hidden", mainKpiClass("fin"))}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-slate-400 text-sm font-bold uppercase tracking-widest truncate">Finalizados Hoje</span>
-              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
-            </div>
-            <div className="text-[clamp(2.75rem,5.5vw,6rem)] leading-none font-black text-emerald-400 mt-2 tabular-nums whitespace-nowrap">{finalizedToday}</div>
-            <p className="text-sm text-slate-500 mt-2">
-              meta {THRESH.dailyFinalizedGoal} • <span className="text-emerald-400 font-bold">{Math.round((finalizedToday / THRESH.dailyFinalizedGoal) * 100)}%</span>
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {/* Métricas secundárias */}
-      <div className={cn("grid grid-cols-5 gap-4", freeMode && "hidden")}>
-        {isVisible("tmr") && wrap("tmr", (
-          <div className={cn("bg-slate-900/50 p-4 rounded-lg border border-slate-800 min-w-0 overflow-hidden", subKpiClass("tmr"))}>
-            <span className="text-slate-500 text-xs font-bold uppercase">TMR (1ª resposta)</span>
-            <div className={cn("text-[clamp(1.5rem,2.6vw,2.5rem)] leading-none font-bold mt-1 font-mono tabular-nums whitespace-nowrap", tmrAvg > THRESH.tmrTargetMin ? "text-red-400" : "text-white")}>
-              {tmrValues.length ? fmtMinutes(tmrAvg) : "—"}
-            </div>
-            <p className="text-[11px] text-slate-600 mt-1 uppercase">meta ≤ {THRESH.tmrTargetMin}min</p>
-          </div>
-        ))}
-        {isVisible("tma") && wrap("tma", (
-          <div className={cn("bg-slate-900/50 p-4 rounded-lg border border-slate-800 min-w-0 overflow-hidden", subKpiClass("tma"))}>
-            <span className="text-slate-500 text-xs font-bold uppercase">TMA (Média)</span>
-            <div className={cn("text-[clamp(1.5rem,2.6vw,2.5rem)] leading-none font-bold mt-1 font-mono tabular-nums whitespace-nowrap", tmaAvg > THRESH.tmaTargetMin ? "text-red-400" : "text-white")}>
-              {tmaValues.length ? fmtMinutes(tmaAvg) : "—"}
-            </div>
-            <p className="text-[11px] text-slate-600 mt-1 uppercase">meta ≤ {THRESH.tmaTargetMin}min</p>
-          </div>
-        ))}
-        {isVisible("tmer") && wrap("tmer", (
-          <div className={cn("bg-slate-900/50 p-4 rounded-lg border border-slate-800 min-w-0 overflow-hidden", subKpiClass("tmer"))}>
-            <span className="text-slate-500 text-xs font-bold uppercase">TMER</span>
-            <div className={cn("text-[clamp(1.5rem,2.6vw,2.5rem)] leading-none font-bold mt-1 font-mono tabular-nums whitespace-nowrap", tmerAvg > THRESH.tmerTargetMin ? "text-red-400" : "text-white")}>
-              {tmerValues.length ? fmtMinutes(tmerAvg) : "—"}
-            </div>
-            <p className="text-[11px] text-slate-600 mt-1 uppercase">meta ≤ {THRESH.tmerTargetMin}min</p>
-          </div>
-        ))}
-        {isVisible("engage") && wrap("engage", (
-          <div className={cn("bg-slate-900/50 p-4 rounded-lg border border-slate-800 min-w-0 overflow-hidden", subKpiClass("engage"))}>
-            <span className="text-slate-500 text-xs font-bold uppercase">Taxa Engajamento</span>
-            <div className={cn("text-[clamp(1.5rem,2.6vw,2.5rem)] leading-none font-bold mt-1 font-mono tabular-nums whitespace-nowrap",
-              engagementRate >= 70 ? "text-emerald-400" : engagementRate >= 40 ? "text-amber-400" : "text-red-400")}>
-              {tmrValues.length ? `${Math.round(engagementRate)}%` : "—"}
-            </div>
-            <p className="text-[11px] text-slate-600 mt-1 uppercase">≤ {THRESH.engagementTargetMin}min ({engagedCount}/{tmrValues.length})</p>
-          </div>
-        ))}
-        {isVisible("zombie") && wrap("zombie", (
-          <div className={cn("bg-slate-900/50 p-4 rounded-lg border", zombies.length > 0 ? "border-purple-500/50" : "border-slate-800", "min-w-0 overflow-hidden", subKpiClass("zombie"))}>
-            <span className="text-slate-500 text-xs font-bold uppercase">Chats Zumbis</span>
-            <div className={cn("text-[clamp(1.5rem,2.6vw,2.5rem)] leading-none font-bold mt-1 font-mono tabular-nums whitespace-nowrap", zombies.length > 0 ? "text-purple-400" : "text-white")}>
-              {String(zombies.length).padStart(2, "0")}
-            </div>
-            <p className="text-[11px] text-slate-600 mt-1 uppercase">sem resposta &gt; {THRESH.zombieMin}min</p>
-          </div>
-        ))}
-      </div>
+      {/* Tempo médio de atendimento × meta (15 min) */}
+      {isVisible("tmaMeta") && wrap("tmaMeta", <GraficoTmaMeta resumo={tmaHoje} />)}
 
       {/* Listas detalhadas */}
       {(isVisible("zombieList") || isVisible("ops") || isVisible("ranking") || isVisible("critical") || isVisible("openTickets")) && (
@@ -1258,7 +1177,95 @@ function PainelTvPage() {
     </div>
   );
 
-  // Em fullscreen ou para usuário "Apenas Painel TV": sem AppLayout (tela toda)
-  if (isFs || isPanelOnly) return content;
-  return <AppLayout>{content}</AppLayout>;
+  // Painel sempre ocupa a tela toda (sem o menu lateral); o botão "Voltar" no topo sai do painel.
+  return content;
+}
+
+// ============ Gráfico: tempo médio de atendimento × meta ============
+function fmtMin(m: number | null): string {
+  if (m === null || !Number.isFinite(m)) return "—";
+  if (m < 60) return `${Math.round(m)} min`;
+  const h = Math.floor(m / 60);
+  return `${h}h${String(Math.round(m % 60)).padStart(2, "0")}`;
+}
+
+function GraficoTmaMeta({ resumo }: { resumo: ReturnType<typeof resumoTma> }) {
+  const meta = META_TMA_MIN;
+  const acima = resumo.qtd > 0 && resumo.media > meta;
+  const corMedia = resumo.qtd === 0 ? "text-slate-400" : acima ? "text-red-500" : "text-emerald-400";
+  // Escala vertical: pelo menos 2× a meta, para a linha da meta ficar sempre visível.
+  const maior = Math.max(meta * 2, ...resumo.barras.map((b) => b.media ?? 0));
+  const topo = Math.ceil(maior / 10) * 10;
+  const W = 1300, H = 380, ml = 64, mr = 24, mt = 24, mb = 52;
+  const largura = W - ml - mr, altura = H - mt - mb;
+  const y = (v: number) => mt + altura - (Math.min(v, topo) / topo) * altura;
+  const n = Math.max(1, resumo.barras.length);
+  const passo = largura / n;
+  const barra = Math.min(90, passo * 0.62);
+  const marcas = Array.from({ length: 5 }, (_, i) => Math.round((topo / 4) * i));
+
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-[440px_minmax(0,1fr)] gap-6 rounded-xl border-2 p-6",
+        acima ? "border-red-600/70 bg-red-950/20" : "border-emerald-600/60 bg-emerald-950/10",
+      )}
+    >
+      <div className="flex flex-col justify-center gap-4">
+        <div className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-slate-400">
+          <Clock className="h-5 w-5" /> Tempo médio de atendimento — hoje
+        </div>
+        <div className={cn("text-[120px] font-black leading-none tabular-nums", corMedia)}>
+          {resumo.qtd ? fmtMin(resumo.media) : "—"}
+        </div>
+        <div className="flex items-center gap-2 text-2xl font-bold text-amber-400">
+          <Target className="h-6 w-6" /> Meta: {meta} min
+        </div>
+        <div className={cn("text-xl font-bold", resumo.qtd === 0 ? "text-slate-500" : acima ? "text-red-400" : "text-emerald-400")}>
+          {resumo.qtd === 0
+            ? "Nenhum atendimento finalizado hoje"
+            : acima
+              ? `${fmtMin(resumo.media - meta)} acima da meta`
+              : "Dentro da meta"}
+        </div>
+        <div className="text-base text-slate-400">
+          {resumo.qtd} atendimento{resumo.qtd === 1 ? "" : "s"} finalizado{resumo.qtd === 1 ? "" : "s"} ·{" "}
+          <span className="font-bold text-slate-200">{resumo.pctNaMeta}%</span> dentro da meta
+        </div>
+      </div>
+
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-[380px] w-full" role="img" aria-label={`Tempo médio de atendimento por hora; meta de ${meta} minutos`}>
+        {marcas.map((v) => (
+          <g key={v}>
+            <line x1={ml} x2={W - mr} y1={y(v)} y2={y(v)} stroke="#1e293b" strokeWidth={1} />
+            <text x={ml - 10} y={y(v) + 5} textAnchor="end" fontSize={16} fill="#64748b">{v}</text>
+          </g>
+        ))}
+        <text x={ml - 10} y={mt - 8} textAnchor="end" fontSize={13} fill="#64748b">min</text>
+        {resumo.barras.map((b, i) => {
+          const cx = ml + passo * i + passo / 2;
+          const cor = b.media === null ? "#334155" : b.media > meta ? "#ef4444" : "#10b981";
+          return (
+            <g key={b.hora}>
+              {b.media !== null && (
+                <>
+                  <rect x={cx - barra / 2} y={y(b.media)} width={barra} height={Math.max(2, mt + altura - y(b.media))} rx={4} fill={cor} />
+                  <text x={cx} y={y(b.media) - 8} textAnchor="middle" fontSize={18} fontWeight={700} fill="#e2e8f0">
+                    {Math.round(b.media)}
+                  </text>
+                </>
+              )}
+              <text x={cx} y={H - mb + 24} textAnchor="middle" fontSize={16} fill="#94a3b8">{b.rotulo}</text>
+              {b.qtd > 0 && (
+                <text x={cx} y={H - mb + 44} textAnchor="middle" fontSize={13} fill="#64748b">{b.qtd} at.</text>
+              )}
+            </g>
+          );
+        })}
+        <line x1={ml} x2={W - mr} y1={y(meta)} y2={y(meta)} stroke="#f59e0b" strokeWidth={4} strokeDasharray="14 8" />
+        <rect x={W - mr - 150} y={y(meta) - 34} width={150} height={28} rx={6} fill="#f59e0b" />
+        <text x={W - mr - 75} y={y(meta) - 14} textAnchor="middle" fontSize={17} fontWeight={800} fill="#0f172a">META {meta} MIN</text>
+      </svg>
+    </div>
+  );
 }
