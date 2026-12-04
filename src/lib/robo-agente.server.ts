@@ -21,6 +21,7 @@ import {
   historicoComOrientacao,
   historicoParaIa,
   instrucoesComEnsinos,
+  mensagensDoAtendimentoAtual,
   lerDecisao,
   precisaEscalar,
   mesmoTelefone,
@@ -86,7 +87,7 @@ async function lerConfig(): Promise<ConfigAgente | null> {
 
 async function lerEstado(chatId: string): Promise<{ bot: Record<string, any>; agente: EstadoAgente; chat: any }> {
   const { data: chat } = await db.from("zapi_chats")
-    .select("id, channel_id, phone, contact_name, assigned_to, sector_name, bot_state, robo_ativo, robo_ativo_em")
+    .select("id, channel_id, phone, contact_name, assigned_to, sector_name, bot_state, robo_ativo, robo_ativo_em, closed_at")
     .eq("id", chatId).maybeSingle();
   const bot = (chat?.bot_state ?? {}) as Record<string, any>;
   return { bot, agente: (bot.agente ?? {}) as EstadoAgente, chat };
@@ -496,7 +497,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     const escuta = !geral && !manual && !!cfg.observe_only;
     if (!geral && !manual && !escuta) return;
 
-    const mensagens = await mensagensDaConversa(chatId);
+    const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(chatId), chat.closed_at ? new Date(chat.closed_at).toISOString() : null);
     // Sem mensagem nova do cliente, só fala quando o operador pediu (ligou/devolveu com orientação).
     if (!clienteEsperandoResposta(mensagens) && !agente.forcar) return; // alguém já respondeu
     // Na escuta os operadores atendem normalmente: o robô só simula, então não pausa.
