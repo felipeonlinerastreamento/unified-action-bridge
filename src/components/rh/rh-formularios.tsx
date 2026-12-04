@@ -165,7 +165,7 @@ export function FeriasDialog({ colabs, ausencias, ferias, registro, colaboradorI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [f.colaborador_id, sugerido]);
   const salvar = async () => {
-    if (!f.colaborador_id || !f.aquisitivo_inicio || !f.data_inicio || !f.data_fim) { toast.error("Preencha colaborador, período aquisitivo e datas."); return; }
+    if (!f.colaborador_id || !f.aquisitivo_inicio || !f.data_inicio || !f.data_fim) { toast.error("Preencha colaborador, início do período aquisitivo e datas."); return; }
     if (f.data_fim < f.data_inicio) { toast.error("A data final é antes da inicial."); return; }
     setBusy(true);
     try {
@@ -181,11 +181,20 @@ export function FeriasDialog({ colabs, ausencias, ferias, registro, colaboradorI
           <DialogDescription>As férias podem ser divididas em até 3 períodos (um com pelo menos 14 dias e os outros com pelo menos 5) e até 10 dias podem ser vendidos (abono). Confira com a contabilidade.</DialogDescription></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2 text-sm">
           <Campo label="Colaborador" className="sm:col-span-2"><ColabSelect colabs={colabs} value={f.colaborador_id} onChange={(v) => setF((p: any) => ({ ...p, colaborador_id: v, aquisitivo_inicio: "" }))} /></Campo>
-          <Campo label="Período aquisitivo" className="sm:col-span-2">
-            <Select value={f.aquisitivo_inicio || NONE} onValueChange={(v) => set("aquisitivo_inicio", v === NONE ? "" : v)}><SelectTrigger><SelectValue placeholder={c?.data_admissao ? "Escolha" : "Informe a admissão na ficha"} /></SelectTrigger>
-              <SelectContent>{periodos.map((p) => <SelectItem key={p.inicio} value={p.inicio}>{dataBR(p.inicio)} a {dataBR(p.fim)} · saldo {p.saldo} de {p.direito} dia(s){p.situacao === "vencida" ? " · VENCIDA" : ""}</SelectItem>)}</SelectContent></Select>
-            {c && !c.data_admissao && <p className="mt-1 text-xs text-destructive">Este colaborador está sem data de admissão. Preencha na ficha dele (aba Colaboradores) para os períodos aquisitivos aparecerem.</p>}
-            {c && c.data_admissao && !periodos.length && <p className="mt-1 text-xs text-muted-foreground">Ainda não há período aquisitivo para este colaborador.</p>}
+          <Campo label="Período aquisitivo (início)" className="sm:col-span-2">
+            <Input type="date" value={f.aquisitivo_inicio ?? ""} onChange={(e) => set("aquisitivo_inicio", e.target.value)} />
+            {periodos.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {periodos.map((p) => (
+                  <button key={p.inicio} type="button" onClick={() => set("aquisitivo_inicio", p.inicio)}
+                    className={`rounded border px-2 py-0.5 text-[11px] ${f.aquisitivo_inicio === p.inicio ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted"}`}>
+                    {dataBR(p.inicio)} a {dataBR(p.fim)} · saldo {p.saldo}/{p.direito}{p.situacao === "vencida" ? " · VENCIDA" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+            {f.aquisitivo_inicio && !per && <p className="mt-1 text-xs text-muted-foreground">Data digitada à mão: o saldo deste período não é calculado automaticamente.</p>}
+            {c && !c.data_admissao && <p className="mt-1 text-xs text-muted-foreground">Sem data de admissão na ficha: digite o início do período aquisitivo acima.</p>}
           </Campo>
           <Campo label="Início"><Input type="date" value={f.data_inicio} onChange={(e) => set("data_inicio", e.target.value)} /></Campo>
           <Campo label="Fim"><Input type="date" value={f.data_fim} onChange={(e) => set("data_fim", e.target.value)} /></Campo>
