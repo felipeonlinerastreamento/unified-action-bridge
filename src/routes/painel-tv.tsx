@@ -17,9 +17,11 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FloatingBlock, type FloatRect } from "@/components/painel/floating-block";
+import { SETORES_PAINEL, metricasPorSetor, type SetorPainel } from "@/lib/painel-setores";
 
 // ============ Personalização de layout ============
 type BlockId =
+  | "setores"
   | "queue" | "inatt" | "bot" | "tmr" | "tma" | "fin"
   | "zombie" | "engage" | "tmer"
   | "ops" | "critical" | "zombieList" | "ranking" | "openTickets";
@@ -27,6 +29,7 @@ type BlockId =
 type BlockGroup = "kpiMain" | "kpiSub" | "panel" | "full";
 
 const BLOCK_META: Record<BlockId, { label: string; group: BlockGroup; defaultSpan: number; defaultVisible: boolean }> = {
+  setores:    { label: "Filas por setor (Atendimento e Agendamento)", group: "full", defaultSpan: 1, defaultVisible: true },
   queue:      { label: "KPI • Fila aguardando",       group: "kpiMain", defaultSpan: 1, defaultVisible: true },
   inatt:      { label: "KPI • Em atendimento",        group: "kpiMain", defaultSpan: 1, defaultVisible: true },
   bot:        { label: "KPI • Bot travado",           group: "kpiMain", defaultSpan: 1, defaultVisible: true },
@@ -67,6 +70,7 @@ const PANEL_SPAN_CLASS: Record<number, string> = {
 
 // Posições padrão do modo "balões flutuantes" (canvas de 1920px de largura)
 const DEFAULT_FLOAT: Record<BlockId, FloatRect> = {
+  setores:    { x: 0,    y: 1240, w: 1904, h: 330 },
   queue:      { x: 0,    y: 0,   w: 456, h: 200 },
   inatt:      { x: 480,  y: 0,   w: 456, h: 200 },
   bot:        { x: 960,  y: 0,   w: 456, h: 200 },
@@ -365,7 +369,7 @@ function PainelTvPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from("service_tickets")
-        .select("id, closed_at, created_at, opened_by, assigned_to, category")
+        .select("id, closed_at, created_at, opened_by, assigned_to, category, sector")
         .eq("status", "finalizado")
         .gte("closed_at", todayStartISO)
         .limit(2000);
@@ -416,7 +420,7 @@ function PainelTvPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from("zapi_chats")
-        .select("id, created_at, assigned_to")
+        .select("id, created_at, assigned_to, sector_name")
         .gte("created_at", todayStartISO)
         .in("status", ["em_atendimento", "finalizado"])
         .limit(1000);
@@ -537,6 +541,31 @@ function PainelTvPage() {
     },
   });
 
+  // Operadores de cada setor do painel (Atendimento e Agendamento)
+  const { data: opsPorSetor = { atendimento: [], agendamento: [] } } = useQuery<Record<SetorPainel, string[]>>({
+    queryKey: ["painel-tv-ops-por-setor"],
+    enabled: isAuthenticated && allowed,
+    refetchInterval: 60000,
+    queryFn: async () => {
+      const { data: sectorRows } = await supabase.from("sectors").select("id, name");
+      const ids: Record<SetorPainel, string[]> = { atendimento: [], agendamento: [] };
+      for (const s of (sectorRows || []) as any[]) {
+        const n = String(s.name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        if (n.includes("agend")) ids.agendamento.push(s.id);
+        else if (n === "atendimento") ids.atendimento.push(s.id);
+      }
+      const todos = [...ids.atendimento, ...ids.agendamento];
+      const out: Record<SetorPainel, string[]> = { atendimento: [], agendamento: [] };
+      if (!todos.length) return out;
+      const { data: assigns } = await supabase.from("user_sector_assignments").select("user_id, sector_id").in("sector_id", todos);
+      for (const a of (assigns || []) as any[]) {
+        const chave: SetorPainel = ids.agendamento.includes(a.sector_id) ? "agendamento" : "atendimento";
+        if (a.user_id && !out[chave].includes(a.user_id)) out[chave].push(a.user_id);
+      }
+      return out;
+    },
+  });
+
   // ==== Cálculos ====
   // Aguardando = chats na fila (sem responsável) OU chats com mensagem do cliente
   // ainda não respondida (unread_count > 0). O tempo de espera considera a última
@@ -573,6 +602,18 @@ function PainelTvPage() {
     if (diff >= 0 && diff < 24 * 60) tmrValues.push(diff);
   }
   const tmrAvg = tmrValues.length ? tmrValues.reduce((a, b) => a + b, 0) / tmrValues.length : 0;
+
+  // Métricas separadas por setor (linha Atendimento e linha Agendamento)
+  const onlineDe = (ids: string[]) =>
+    profiles.filter((p) => ids.includes(p.user_id) && p.last_seen_at && minutesAgo(p.last_seen_at) <= THRESH.operatorOnlineMin).length;
+  const porSetor = metricasPorSetor({
+    agora: now.getTime(),
+    chatsAbertos: openChats as any[],
+    fechadosHoje: closedToday as any[],
+    chatsHoje: todayChats as any[],
+    primeiraRespostaPorChat: firstByChat,
+    onlinePorSetor: { atendimento: onlineDe(opsPorSetor.atendimento), agendamento: onlineDe(opsPorSetor.agendamento) },
+  });
 
   // Engajamento: % de chats onde 1ª resposta ≤ engagementTargetMin
   const engagedCount = tmrValues.filter((v) => v <= THRESH.engagementTargetMin).length;
@@ -853,6 +894,52 @@ function PainelTvPage() {
       {freeMode && (
         <div ref={setCanvas} className="relative w-full" style={{ height: canvasHeight }} />
       )}
+
+      {/* Filas por setor: uma linha para Atendimento e outra para Agendamento */}
+      {isVisible("setores") && wrap("setores", (
+        <div className="flex flex-col gap-3">
+          {SETORES_PAINEL.map(({ chave, nome }) => {
+            const m = porSetor[chave];
+            const corFila = m.maisAntigoMin >= THRESH.queueRedMin ? "text-red-500" : m.maisAntigoMin >= THRESH.queueYellowMin ? "text-amber-400" : "text-slate-100";
+            const celula = (rotulo: string, valor: React.ReactNode, cor = "text-white", extra?: React.ReactNode) => (
+              <div className="min-w-0">
+                <div className="text-[11px] text-slate-500 font-bold uppercase tracking-widest truncate">{rotulo}</div>
+                <div className={cn("text-4xl leading-tight font-black tabular-nums whitespace-nowrap", cor)}>{valor}</div>
+                {extra && <div className="text-xs text-slate-500 truncate">{extra}</div>}
+              </div>
+            );
+            return (
+              <div key={chave} className="grid grid-cols-[220px_repeat(6,minmax(0,1fr))_minmax(0,2fr)] items-center gap-5 bg-slate-900 border border-slate-800 rounded-xl px-6 py-4">
+                <div className="min-w-0">
+                  <div className="text-2xl font-extrabold uppercase tracking-tight text-white truncate">{nome}</div>
+                  <div className="text-xs text-slate-500">fila e métricas do setor</div>
+                </div>
+                {celula("Fila aguardando", m.aguardando, corFila, m.aguardando ? `+ antigo: ${fmtMinutes(m.maisAntigoMin)}` : "sem espera")}
+                {celula("Em atendimento", m.emAtendimento, "text-blue-400")}
+                {celula("Finalizados hoje", m.finalizadosHoje, "text-emerald-400")}
+                {celula("TMR", fmtMinutes(m.tmrMin), m.tmrMin > THRESH.tmrTargetMin ? "text-red-400" : "text-white", `meta ${THRESH.tmrTargetMin}min`)}
+                {celula("TMA hoje", fmtMinutes(m.tmaMin), m.tmaMin > THRESH.tmaTargetMin ? "text-amber-400" : "text-white", `meta ${THRESH.tmaTargetMin}min`)}
+                {celula("Operadores online", m.operadoresOnline, m.operadoresOnline ? "text-emerald-400" : "text-slate-500")}
+                <div className="min-w-0">
+                  <div className="text-[11px] text-slate-500 font-bold uppercase tracking-widest">Próximos da fila</div>
+                  {m.proximos.length === 0 ? (
+                    <div className="text-sm text-slate-500 mt-1">Ninguém esperando</div>
+                  ) : (
+                    <div className="mt-1 space-y-0.5">
+                      {m.proximos.map((x, i) => (
+                        <div key={i} className="flex items-center justify-between gap-3 text-sm">
+                          <span className="truncate text-slate-200">{x.nome}</span>
+                          <span className={cn("tabular-nums font-bold shrink-0", x.minutos >= THRESH.queueRedMin ? "text-red-400" : x.minutos >= THRESH.queueYellowMin ? "text-amber-400" : "text-slate-400")}>{fmtMinutes(x.minutos) === "—" ? "agora" : fmtMinutes(x.minutos)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ))}
 
       {/* KPIs principais */}
       <div className={cn("grid grid-cols-4 gap-6", freeMode && "hidden")}>
