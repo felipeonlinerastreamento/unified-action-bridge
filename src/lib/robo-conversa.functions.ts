@@ -30,6 +30,7 @@ export const roboDaConversaFn = createServerFn({ method: "POST" })
       modoAgente,
       agendamentoAtivo: modoAgente && cfg?.agendamento_ativo === true,
       modo: (chat?.bot_state?.agente?.modo ?? "atendimento") as "atendimento" | "agendamento",
+      orientacao: (chat?.bot_state?.agente?.orientacao ?? null) as string | null,
       pausado: pausa.pausado,
       motivoPausa: pausa.motivo,
       resumoPausa: pausa.resumo,
@@ -43,7 +44,7 @@ export const roboDaConversaFn = createServerFn({ method: "POST" })
 
 export const definirRoboDaConversaFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ chatId: z.string().uuid(), ativo: z.boolean(), modo: z.enum(["atendimento", "agendamento"]).optional() }).parse(d))
+  .inputValidator((d) => z.object({ chatId: z.string().uuid(), ativo: z.boolean(), modo: z.enum(["atendimento", "agendamento"]).optional(), orientacao: z.string().max(1000).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     await equipeAtiva(context);
     if (data.ativo) {
@@ -59,7 +60,11 @@ export const definirRoboDaConversaFn = createServerFn({ method: "POST" })
     // Ligar o robô numa conversa já começada: ele assume a partir daqui (responde se o cliente estiver esperando).
     if (data.ativo) {
       const { devolverAoRobo } = await import("@/lib/robo-agente.server");
-      await devolverAoRobo(data.chatId, data.modo ?? "atendimento");
+      const { lerOrientacao } = await import("@/lib/robo-agente");
+      await devolverAoRobo(data.chatId, data.modo ?? "atendimento", lerOrientacao(data.orientacao));
+    } else {
+      const { limparAgente } = await import("@/lib/robo-agente.server");
+      await limparAgente(data.chatId);
     }
     return { ok: true };
   });
@@ -67,11 +72,12 @@ export const definirRoboDaConversaFn = createServerFn({ method: "POST" })
 /** "Devolver ao robô": o operador entrou, resolveu o que precisava e o robô segue a conversa. */
 export const devolverAoRoboFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ chatId: z.string().uuid() }).parse(d))
+  .inputValidator((d) => z.object({ chatId: z.string().uuid(), orientacao: z.string().max(1000).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     await equipeAtiva(context);
     const { devolverAoRobo } = await import("@/lib/robo-agente.server");
-    await devolverAoRobo(data.chatId);
+    const { lerOrientacao } = await import("@/lib/robo-agente");
+    await devolverAoRobo(data.chatId, undefined, lerOrientacao(data.orientacao));
     return { ok: true };
   });
 

@@ -3,7 +3,9 @@ import {
   clienteEsperandoResposta,
   esperaAgente,
   historicoParaIa,
+  historicoComOrientacao,
   instrucoesComEnsinos,
+  lerOrientacao,
   lerDecisao,
   precisaEscalar,
   mesmoTelefone,
@@ -144,5 +146,26 @@ describe("escalonamento e ensinos", () => {
     expect(instrucoesComEnsinos("Base.", [{ situacao: "Pedido de jornada", texto: "Peça placa e mês." }]))
       .toBe("Base.\n\nEnsinado pela equipe:\n- Quando: Pedido de jornada. Peça placa e mês.");
     expect(instrucoesComEnsinos("", [])).toBe("");
+  });
+});
+
+describe("orientação do operador", () => {
+  test("vai para o prompt como objetivo desta conversa", () => {
+    const p = promptAgente({ cliente: null, orientacao: "Agendar manutenção de duas placas", agora: new Date("2026-12-04T12:00:00Z") });
+    expect(p).toContain("Orientação do operador para ESTA conversa");
+    expect(p).toContain("Agendar manutenção de duas placas");
+    expect(promptAgente({ cliente: null, agora: new Date() })).not.toContain("Orientação do operador");
+  });
+  test("última fala da equipe: acrescenta a vez do robô com o objetivo", () => {
+    const h = historicoComOrientacao([{ role: "user", content: "oi" }, { role: "assistant", content: "Bom dia" }], "Agendar manutenção");
+    expect(h).toHaveLength(3);
+    expect(h[2].role).toBe("user");
+    expect(h[2].content).toContain("Objetivo: Agendar manutenção");
+    // Cliente esperando: nada muda.
+    expect(historicoComOrientacao([{ role: "user", content: "oi" }], "x")).toEqual([{ role: "user", content: "oi" }]);
+  });
+  test("orientação vazia vira nada; longa é cortada", () => {
+    expect(lerOrientacao("  ")).toBeNull();
+    expect(lerOrientacao("x".repeat(1200))?.length).toBe(1000);
   });
 });
