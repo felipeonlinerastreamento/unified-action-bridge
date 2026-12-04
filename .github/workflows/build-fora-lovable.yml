@@ -41,9 +41,18 @@ jobs:
     runs-on: ubuntu-latest
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
     steps:
       - uses: actions/checkout@v4
         if: env.FLY_API_TOKEN != ''
+      - name: Migrações do banco (automático)
+        # Aplica as migrações novas antes de publicar. Sem o segredo SUPABASE_DB_URL, pula
+        # (aí continua valendo o script 9 no PC).
+        if: env.FLY_API_TOKEN != '' && env.SUPABASE_DB_URL != ''
+        run: |
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          export SUPABASE_DB_URL="$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n')"
+          bash scripts/aplicar-migracoes.sh
       - uses: superfly/flyctl-actions/setup-flyctl@master
         if: env.FLY_API_TOKEN != ''
       - name: Deploy no Fly (teste)
