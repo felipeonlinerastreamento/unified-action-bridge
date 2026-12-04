@@ -21,7 +21,10 @@ export function EnsinarRobo({ chatId, situacao, compacto }: { chatId?: string | 
       setTexto("");
       setAberto(false);
     } catch (e: any) {
-      toast.error(e?.message ?? "Não foi possível salvar.");
+      // Erro de validação vem como lista em JSON: mostra só a mensagem.
+      let msg = String(e?.message ?? "Não foi possível salvar.");
+      try { const l = JSON.parse(msg); if (Array.isArray(l) && l[0]?.message) msg = l[0].message; } catch { /* texto simples */ }
+      toast.error(msg);
     } finally {
       setSalvando(false);
     }
@@ -43,9 +46,12 @@ export function EnsinarRobo({ chatId, situacao, compacto }: { chatId?: string | 
             </DialogDescription>
           </DialogHeader>
           <Textarea rows={5} value={texto} onChange={(e) => setTexto(e.target.value)} autoFocus />
+          <p className={`text-right text-xs ${texto.length > 8000 ? "text-destructive" : "text-muted-foreground"}`}>
+            {texto.length.toLocaleString("pt-BR")} / 8.000 · roteiro inteiro vai em Configurações › Robô › Instruções para o robô
+          </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAberto(false)}>Cancelar</Button>
-            <Button onClick={salvar} disabled={salvando || texto.trim().length < 5}>Salvar</Button>
+            <Button onClick={salvar} disabled={salvando || texto.trim().length < 5 || texto.length > 8000}>Salvar</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

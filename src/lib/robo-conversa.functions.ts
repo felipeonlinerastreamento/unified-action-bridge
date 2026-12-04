@@ -123,7 +123,9 @@ export const ensinarRoboFn = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({
     chatId: z.string().uuid().nullable().optional(),
     situacao: z.string().max(300).nullable().optional(),
-    texto: z.string().trim().min(5).max(1500),
+    texto: z.string().trim()
+      .min(5, "Escreva pelo menos uma frase.")
+      .max(8000, "Texto muito longo (máximo 8.000 caracteres). Para um roteiro inteiro, use o campo Instruções para o robô."),
   }).parse(d))
   .handler(async ({ data, context }) => {
     await equipeAtiva(context);
