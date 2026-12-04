@@ -1,7 +1,7 @@
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -378,7 +378,10 @@ function MultiSelectFilter({
   );
 }
 
-function CentralPage() {
+// modo "agendamento": mesma Central, mostrando só as conversas do setor Agendamento da Online
+// e todas as do WhatsApp de outra empresa (canal com "Empresa" preenchida, ex.: Seu Instalador).
+export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
+  const modoAgendamento = modo === "agendamento";
   const { isAuthenticated, isLoading: authLoading, session, user, hasRole, profile } = useAuth();
   const isAdmin = hasRole("admin");
   const { canFinalizeWithoutMessage: canSkipClosing } = useUserPermissions();
@@ -549,7 +552,7 @@ function CentralPage() {
     enabled: isAuthenticated,
   });
 
-  const search = Route.useSearch();
+  const search = useSearch({ strict: false }) as { chat?: string; channel?: string };
   useEffect(() => {
     if (channels.length > 0 && !selectedChannelId) {
       setSelectedChannelId(search.channel || channels[0].id);
@@ -634,10 +637,23 @@ function CentralPage() {
     },
   });
 
+  const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
+    queryKey: ["channels-empresa"],
+    enabled: isAuthenticated && modoAgendamento,
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("channels").select("id, empresa");
+      return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
+    },
+  });
+  const canalDeOutraEmpresa = !!empresaDosCanais[selectedChannelId];
+  const chatsDoModo = useMemo(() => {
+    if (!modoAgendamento || canalDeOutraEmpresa) return rawAllChats;
+    return rawAllChats.filter((c: any) => /agend/i.test(String(c.currentSector?.description || "")));
+  }, [rawAllChats, modoAgendamento, canalDeOutraEmpresa]);
   const allChats = useMemo(() => {
     const map = avatarByPhone || {};
-    if (!Object.keys(map).length) return rawAllChats;
-    return rawAllChats.map((c: any) => {
+    if (!Object.keys(map).length) return chatsDoModo;
+    return chatsDoModo.map((c: any) => {
       const currentImg = c.linkImage || c.contact?.linkImage;
       if (currentImg && !String(currentImg).includes("avatar-default")) return c;
       const digits = String(c.contact?.number || c.contact?.secondaryName || "").replace(/\D/g, "");
@@ -649,7 +665,7 @@ function CentralPage() {
         contact: { ...(c.contact || {}), linkImage: found },
       };
     });
-  }, [rawAllChats, avatarByPhone]);
+  }, [chatsDoModo, avatarByPhone]);
 
   // Fetch SLA rules for time-based coloring
   const { data: slaRules = [] } = useQuery({
@@ -3277,7 +3293,7 @@ function CentralPage() {
         <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
           <div className="min-w-0 flex items-center gap-2 flex-wrap">
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">Central de Atendimento</h1>
+              <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">{modoAgendamento ? "Central de Agendamento" : "Central de Atendimento"}</h1>
               <p className="text-[11px] sm:text-xs text-muted-foreground leading-none">
                 {allChats.length} atendimento(s) ativo(s) • {onlineAgents} agente(s) online
               </p>
