@@ -112,3 +112,16 @@ export function escolherVariacao(texto: string, sorteio: () => number = Math.ran
   if (partes.length <= 1) return String(texto || "");
   return partes[Math.floor(sorteio() * partes.length) % partes.length];
 }
+
+/**
+ * Assina a resposta do robô como o responsável da conversa, igual ao operador:
+ * "_*Felipe*_\n<texto>". Sem responsável ativo, vai sem assinatura.
+ */
+export function assinarComoResponsavel(texto: string, nomeResponsavel: string | null | undefined): string {
+  const primeiro = String(nomeResponsavel ?? "").trim().split(/\s+/)[0] ?? "";
+  if (!primeiro || !texto.trim()) return texto;
+  const esc = primeiro.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`^(_\\*${esc}\\*_\\n|\\*${esc}:\\*\\s+|${esc}:\\s+)`, "i").test(texto)) return texto;
+  return `_*${primeiro}*_\n${texto}`;
+}
+

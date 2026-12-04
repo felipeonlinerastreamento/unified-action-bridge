@@ -1,6 +1,7 @@
 // Robô de Atendimento — motor de respostas automáticas por assunto.
 // Server-only. Chamado pelo webhook da Z-API e pelo scanner público.
 
+import { assinarComoResponsavel } from "@/lib/bot-aprendizado";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadZapiChannel, zapiSendText } from "./zapi.server";
 import { escolherVariacao } from "./bot-aprendizado";
@@ -676,7 +677,7 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
         detected_intent: rule.name,
         confidence: aiConfidence || null,
         collected_data: collectedObs,
-        reply_text: renderReply(templateObs, { operatorName, contactName: params.contactName, collected: collectedObs }),
+        reply_text: assinarComoResponsavel(renderReply(templateObs, { operatorName, contactName: params.contactName, collected: collectedObs }), operatorName),
         outcome: "simulated",
       });
       return false;
@@ -863,11 +864,11 @@ export async function dispatchDueAutoReplies(): Promise<{ sent: number; skipped:
           : pending.use_complete
             ? rule!.reply_text_complete || ""
             : rule!.reply_text);
-      const text = renderReply(template, {
+      const text = assinarComoResponsavel(renderReply(template, {
         operatorName,
         contactName: chat.contact_name,
         collected,
-      });
+      }), operatorName);
       if (!text.trim()) {
         await clearPending();
         skipped++;
