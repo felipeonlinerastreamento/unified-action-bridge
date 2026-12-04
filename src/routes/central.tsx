@@ -611,7 +611,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     queryKey: ["channels-empresa"],
     enabled: isAuthenticated && modoAgendamento,
     queryFn: async () => {
-      const { data } = await (supabase as any).from("channels").select("id, empresa");
+      const { data } = await (supabase as any).rpc("list_channel_empresas");
       return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
     },
   });
