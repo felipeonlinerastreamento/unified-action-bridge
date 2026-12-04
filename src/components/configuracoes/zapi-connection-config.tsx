@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { Copy, Check, Wifi, WifiOff, Plus, RefreshCw, Loader2, PhoneOff } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { getChannelStatus, setupZapiWebhooks, updateCallRejectionConfig } from "@/lib/zapi.functions";
+import { urlRepasseValida } from "@/lib/central-agendamento";
 
 export function ZapiConnectionConfig() {
   const qc = useQueryClient();
@@ -24,6 +25,7 @@ export function ZapiConnectionConfig() {
     bot_mode: "always",
     is_active: true,
     empresa: "online",
+    repassar_webhook_url: "",
   });
   const [copied, setCopied] = useState(false);
   const DEFAULT_REJECT_MSG =
@@ -55,6 +57,7 @@ export function ZapiConnectionConfig() {
         bot_mode: (current as any).bot_mode || "always",
         is_active: !!current.is_active,
         empresa: (current as any).empresa === "seu_instalador" ? "seu_instalador" : "online",
+        repassar_webhook_url: (current as any).repassar_webhook_url || "",
       });
       const savedEnabled = (current as any).call_reject_enabled;
       setRejectEnabled(savedEnabled === undefined ? true : !!savedEnabled);
@@ -71,6 +74,10 @@ export function ZapiConnectionConfig() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedId) throw new Error("Selecione um canal");
+      const repasse = form.repassar_webhook_url.trim();
+      if (repasse && !urlRepasseValida(repasse)) {
+        throw new Error("Endereço de repasse inválido: use https e não aponte para o webhook do próprio Gestão.");
+      }
       const { error } = await supabase
         .from("channels")
         .update({
@@ -81,6 +88,7 @@ export function ZapiConnectionConfig() {
           bot_mode: form.bot_mode,
           is_active: form.is_active,
           empresa: form.empresa,
+          repassar_webhook_url: repasse || null,
           platform: "zapi",
         } as any)
         .eq("id", selectedId);
@@ -239,6 +247,19 @@ export function ZapiConnectionConfig() {
                     As conversas deste número não aparecem no Chat, não passam pelo robô nem recebem mensagens automáticas da Online.
                   </p>
                 )}
+              </div>
+              <div className="space-y-1 md:col-span-2">
+                <Label>Repassar os eventos também para (opcional)</Label>
+                <Input
+                  value={form.repassar_webhook_url}
+                  onChange={(e) => setForm({ ...form, repassar_webhook_url: e.target.value })}
+                  placeholder="https://www.seuinstalador.com.br/api/public/zapi/webhook..."
+                  className="font-mono text-xs"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Cole aqui o endereço que estava na Z-API antes. Cada mensagem recebida ou enviada neste número (inclusive as
+                  respondidas no Gestão) é copiada para esse sistema, e a conversa fica nos dois.
+                </p>
               </div>
               <div className="space-y-1">
                 <Label>Modo do bot</Label>

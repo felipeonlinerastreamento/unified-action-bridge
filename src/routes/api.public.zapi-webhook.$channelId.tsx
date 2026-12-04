@@ -15,6 +15,7 @@ import {
 import { evaluateMessageTriggers } from "@/lib/message-triggers.server";
 import { processNoCommAutomation } from "@/lib/no-comm-automation.server";
 import { SETOR_SEU_INSTALADOR, empresaDoCanal } from "@/lib/central-agendamento";
+import { repassarEventoZapi } from "@/lib/zapi-repasse.server";
 import { evaluateInboundForAutoReply, isAutoReplyGloballyEnabled, isObserveOnlyActive, testeManualPermitido } from "@/lib/bot-auto-reply.server";
 
 // Z-API webhook payload (loose schema — Z-API sends many event shapes)
@@ -173,6 +174,8 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
         try {
           const raw = await request.text();
           body = raw ? JSON.parse(raw) : {};
+          // Canal com repasse (ex.: número do Seu Instalador): o outro sistema recebe o mesmo evento.
+          repassarEventoZapi(channelId, raw);
         } catch {
           return new Response("Invalid JSON", { status: 400 });
         }

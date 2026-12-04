@@ -990,6 +990,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           empresa: string
+          repassar_webhook_url: string | null
           id: string
           is_active: boolean
           name: string
@@ -1009,6 +1010,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           empresa?: string
+          repassar_webhook_url?: string | null
           id?: string
           is_active?: boolean
           name: string
@@ -1027,6 +1029,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           empresa?: string
+          repassar_webhook_url?: string | null
           id?: string
           is_active?: boolean
           name?: string

@@ -158,3 +158,22 @@ export function contarPorOrigem(lista: ConversaCentral[]): Record<"todas" | Empr
     seu_instalador: abertas.filter((c) => c.empresa === "seu_instalador").length,
   };
 }
+
+/**
+ * Endereço para repassar os eventos da Z-API de um canal (ex.: o webhook antigo do sistema do
+ * Seu Instalador, para ele continuar recebendo e marcar como respondida a conversa atendida no Gestão).
+ * Só https, sem apontar para o próprio webhook do Gestão (evita repasse em círculo).
+ */
+export function urlRepasseValida(url: string | null | undefined): string | null {
+  const t = String(url || "").trim();
+  if (!t) return null;
+  let u: URL;
+  try {
+    u = new URL(t);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
+  if (u.pathname.includes("/api/public/zapi-webhook/")) return null;
+  return u.toString();
+}

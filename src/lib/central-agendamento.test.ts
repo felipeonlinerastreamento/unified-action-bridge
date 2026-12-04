@@ -110,3 +110,15 @@ test("ordem: não lidas primeiro, depois a mais recente; contagem por origem", (
   assert.deepEqual(ordenarConversas(lista).map((c) => c.id).slice(0, 3), ["naolida", "nova", "velha"]);
   assert.deepEqual(contarPorOrigem(lista), { todas: 3, online: 2, seu_instalador: 1 });
 });
+
+test("repasse do webhook: só https e nunca para o próprio webhook do Gestão", async () => {
+  const { urlRepasseValida } = await import("./central-agendamento.ts");
+  assert.equal(
+    urlRepasseValida(" https://www.seuinstalador.com.br/api/public/zapi/webhook?x=1 "),
+    "https://www.seuinstalador.com.br/api/public/zapi/webhook?x=1",
+  );
+  assert.equal(urlRepasseValida("http://www.seuinstalador.com.br/api/public/zapi/webhook"), null);
+  assert.equal(urlRepasseValida("https://gestao.onlinerastreamento.com.br/api/public/zapi-webhook/abc?secret=1"), null);
+  assert.equal(urlRepasseValida("não é endereço"), null);
+  assert.equal(urlRepasseValida(""), null);
+});
