@@ -324,7 +324,8 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
       system,
       messages: conversa,
       tools: ultima ? ferramentas.filter((f) => FERRAMENTAS_FINAIS.has(f.name) || f.name === "registrar_agendamento") : ferramentas,
-      toolChoice: { type: "any" },
+      // Alguns modelos não aceitam tool_choice "any" (obrigar ferramenta): a IA escolhe e o texto direto vira resposta.
+      toolChoice: { type: "auto" },
     });
     if (!r.ok) {
       console.error("[robo-agente] IA", r.erro);
@@ -357,7 +358,11 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
       })) });
       continue;
     }
-    if (!usos.length) return lerDecisao(null, null);
+    if (!usos.length) {
+      // Respondeu em texto, sem chamar ferramenta: vale como resposta ao cliente (passa pelo mesmo filtro).
+      const texto = blocos.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n").trim();
+      return texto ? { acao: "responder", texto } : lerDecisao(null, null);
+    }
     conversa.push({ role: "assistant", content: blocos });
     const resultados = [];
     for (const u of usos) {
