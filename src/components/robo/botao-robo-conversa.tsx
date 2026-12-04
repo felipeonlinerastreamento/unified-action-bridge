@@ -20,7 +20,17 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
     retry: false,
     queryFn: () => ler({ data: { chatId } }),
   });
-  if (!data || (!data.permitido && !data.ativo) || data.geral) return null;
+  if (!data || data.geral) return null;
+  if (!data.permitido && !data.ativo) {
+    // Desligado na configuração: mostra o botão apagado, explicando onde ligar.
+    return (
+      <Button variant="outline" size="sm" className="h-8 gap-1 opacity-50" disabled
+        title="Para usar, a gestão liga 'Fase de testes: habilitar o robô por conversa' em Configurações › Robô de atendimento.">
+        <Bot className="h-4 w-4" />
+        <span className="hidden sm:inline">Habilitar robô</span>
+      </Button>
+    );
+  }
   const alternar = async () => {
     try {
       await definir({ data: { chatId, ativo: !data.ativo } });
