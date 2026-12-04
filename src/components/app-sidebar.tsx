@@ -1,6 +1,6 @@
 import logoPin from "@/assets/logo-online-pin.png";
 import logoFull from "@/assets/logo-online-horizontal.png";
-import { Wallet, WifiOff, ShieldAlert, Briefcase, Truck, Gauge } from "lucide-react";
+import { Wallet, WifiOff, ShieldAlert, Briefcase, Truck, Gauge, ClipboardCheck } from "lucide-react";
 import { useFinanceAccess } from "@/components/financeiro/use-fin";
 import {
   MessageSquare,
@@ -457,6 +457,16 @@ export function AppSidebar() {
                               <Link to="/meu-desempenho" search={{ operador: profile?.user_id ?? undefined } as any}>
                                 <Gauge className="h-3.5 w-3.5" />
                                 <span>Desempenho da equipe</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
+                        {(isAdmin || isGestor) && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith("/configuracoes/auditoria-qualidade")}>
+                              <Link to="/configuracoes/auditoria-qualidade">
+                                <ClipboardCheck className="h-3.5 w-3.5" />
+                                <span>Auditoria de qualidade</span>
                               </Link>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>

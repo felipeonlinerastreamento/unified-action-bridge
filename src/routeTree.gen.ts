@@ -54,6 +54,7 @@ import { Route as ConfiguracoesEstoqueRouteImport } from './routes/configuracoes
 import { Route as ConfiguracoesFluxoAtendimentoRouteImport } from './routes/configuracoes.fluxo-atendimento'
 import { Route as ConfiguracoesNotificacoesRouteImport } from './routes/configuracoes.notificacoes'
 import { Route as ConfiguracoesPopupDiarioRouteImport } from './routes/configuracoes.popup-diario'
+import { Route as ConfiguracoesAuditoriaQualidadeRouteImport } from './routes/configuracoes.auditoria-qualidade'
 import { Route as ConfiguracoesRoboAtendimentoRouteImport } from './routes/configuracoes.robo-atendimento'
 import { Route as ConfiguracoesUsuariosRouteImport } from './routes/configuracoes.usuarios'
 import { Route as ConfiguracoesZapiRouteImport } from './routes/configuracoes.zapi'
@@ -343,6 +344,12 @@ const ConfiguracoesPopupDiarioRoute =
   ConfiguracoesPopupDiarioRouteImport.update({
     id: '/popup-diario',
     path: '/popup-diario',
+    getParentRoute: () => ConfiguracoesRoute,
+  } as any)
+const ConfiguracoesAuditoriaQualidadeRoute =
+  ConfiguracoesAuditoriaQualidadeRouteImport.update({
+    id: '/auditoria-qualidade',
+    path: '/auditoria-qualidade',
     getParentRoute: () => ConfiguracoesRoute,
   } as any)
 const ConfiguracoesRoboAtendimentoRoute =
@@ -694,6 +701,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes/fluxo-atendimento': typeof ConfiguracoesFluxoAtendimentoRoute
   '/configuracoes/notificacoes': typeof ConfiguracoesNotificacoesRoute
   '/configuracoes/popup-diario': typeof ConfiguracoesPopupDiarioRoute
+  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/robo-atendimento': typeof ConfiguracoesRoboAtendimentoRoute
   '/configuracoes/usuarios': typeof ConfiguracoesUsuariosRoute
   '/configuracoes/zapi': typeof ConfiguracoesZapiRoute
@@ -793,6 +801,7 @@ export interface FileRoutesByTo {
   '/configuracoes/fluxo-atendimento': typeof ConfiguracoesFluxoAtendimentoRoute
   '/configuracoes/notificacoes': typeof ConfiguracoesNotificacoesRoute
   '/configuracoes/popup-diario': typeof ConfiguracoesPopupDiarioRoute
+  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/robo-atendimento': typeof ConfiguracoesRoboAtendimentoRoute
   '/configuracoes/usuarios': typeof ConfiguracoesUsuariosRoute
   '/configuracoes/zapi': typeof ConfiguracoesZapiRoute
@@ -897,6 +906,7 @@ export interface FileRoutesById {
   '/configuracoes/fluxo-atendimento': typeof ConfiguracoesFluxoAtendimentoRoute
   '/configuracoes/notificacoes': typeof ConfiguracoesNotificacoesRoute
   '/configuracoes/popup-diario': typeof ConfiguracoesPopupDiarioRoute
+  '/configuracoes/auditoria-qualidade': typeof ConfiguracoesAuditoriaQualidadeRoute
   '/configuracoes/robo-atendimento': typeof ConfiguracoesRoboAtendimentoRoute
   '/configuracoes/usuarios': typeof ConfiguracoesUsuariosRoute
   '/configuracoes/zapi': typeof ConfiguracoesZapiRoute
@@ -1002,6 +1012,7 @@ export interface FileRouteTypes {
     | '/configuracoes/fluxo-atendimento'
     | '/configuracoes/notificacoes'
     | '/configuracoes/popup-diario'
+    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/robo-atendimento'
     | '/configuracoes/usuarios'
     | '/configuracoes/zapi'
@@ -1101,6 +1112,7 @@ export interface FileRouteTypes {
     | '/configuracoes/fluxo-atendimento'
     | '/configuracoes/notificacoes'
     | '/configuracoes/popup-diario'
+    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/robo-atendimento'
     | '/configuracoes/usuarios'
     | '/configuracoes/zapi'
@@ -1204,6 +1216,7 @@ export interface FileRouteTypes {
     | '/configuracoes/fluxo-atendimento'
     | '/configuracoes/notificacoes'
     | '/configuracoes/popup-diario'
+    | '/configuracoes/auditoria-qualidade'
     | '/configuracoes/robo-atendimento'
     | '/configuracoes/usuarios'
     | '/configuracoes/zapi'
@@ -1636,6 +1649,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfiguracoesPopupDiarioRouteImport
       parentRoute: typeof ConfiguracoesRoute
     }
+    '/configuracoes/auditoria-qualidade': {
+      id: '/configuracoes/auditoria-qualidade'
+      path: '/auditoria-qualidade'
+      fullPath: '/configuracoes/auditoria-qualidade'
+      preLoaderRoute: typeof ConfiguracoesAuditoriaQualidadeRouteImport
+      parentRoute: typeof ConfiguracoesRoute
+    }
     '/configuracoes/robo-atendimento': {
       id: '/configuracoes/robo-atendimento'
       path: '/robo-atendimento'
@@ -2063,6 +2083,7 @@ interface ConfiguracoesRouteChildren {
   ConfiguracoesFluxoAtendimentoRoute: typeof ConfiguracoesFluxoAtendimentoRoute
   ConfiguracoesNotificacoesRoute: typeof ConfiguracoesNotificacoesRoute
   ConfiguracoesPopupDiarioRoute: typeof ConfiguracoesPopupDiarioRoute
+  ConfiguracoesAuditoriaQualidadeRoute: typeof ConfiguracoesAuditoriaQualidadeRoute
   ConfiguracoesRoboAtendimentoRoute: typeof ConfiguracoesRoboAtendimentoRoute
   ConfiguracoesUsuariosRoute: typeof ConfiguracoesUsuariosRoute
   ConfiguracoesZapiRoute: typeof ConfiguracoesZapiRoute
@@ -2083,6 +2104,7 @@ const ConfiguracoesRouteChildren: ConfiguracoesRouteChildren = {
   ConfiguracoesFluxoAtendimentoRoute: ConfiguracoesFluxoAtendimentoRoute,
   ConfiguracoesNotificacoesRoute: ConfiguracoesNotificacoesRoute,
   ConfiguracoesPopupDiarioRoute: ConfiguracoesPopupDiarioRoute,
+  ConfiguracoesAuditoriaQualidadeRoute: ConfiguracoesAuditoriaQualidadeRoute,
   ConfiguracoesRoboAtendimentoRoute: ConfiguracoesRoboAtendimentoRoute,
   ConfiguracoesUsuariosRoute: ConfiguracoesUsuariosRoute,
   ConfiguracoesZapiRoute: ConfiguracoesZapiRoute,
