@@ -18,6 +18,7 @@ import {
   FERRAMENTAS_FINAIS,
   clienteEsperandoResposta,
   esperaAgente,
+  historicoComOrientacao,
   historicoParaIa,
   instrucoesComEnsinos,
   lerDecisao,
@@ -310,12 +311,14 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     cliente,
     nomeContato: chat.contact_name,
     exemplos: await exemplosAprovados(),
+    orientacao: estado.orientacao ?? null,
     agora: new Date(),
   });
   const system = agendar
     ? `${systemBase}\n${promptAgendamento({ modoAgendamento: estado.modo === "agendamento", cfg: configAgendamento(cfg), hoje: hojeBrasilia() })}`
     : systemBase;
-  const conversa: any[] = historicoParaIa(mensagens).map((m) => ({ role: m.role, content: m.content }));
+  const conversa: any[] = historicoComOrientacao(historicoParaIa(mensagens), estado.orientacao)
+    .map((m) => ({ role: m.role, content: m.content }));
   if (!conversa.length) return lerDecisao(null, null);
   for (let rodada = 0; rodada < RODADAS_MAX; rodada++) {
     const ultima = rodada === RODADAS_MAX - 1;
@@ -484,7 +487,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     const { agente, chat } = await lerEstado(chatId);
     if (!chat || !agente.pendente_ate) return;
     if (Date.now() + 500 < Number(agente.pendente_ate)) return; // chegou mensagem nova: a rodada seguinte responde
-    const limpo: EstadoAgente = { ...agente, pendente_ate: null };
+    const limpo: EstadoAgente = { ...agente, pendente_ate: null, forcar: false };
     await gravarEstado(chatId, limpo);
     if (!cfg || !agenteDisponivel(cfg)) return;
 
@@ -494,7 +497,8 @@ export async function processarAgente(chatId: string): Promise<void> {
     if (!geral && !manual && !escuta) return;
 
     const mensagens = await mensagensDaConversa(chatId);
-    if (!clienteEsperandoResposta(mensagens)) return; // alguém já respondeu
+    // Sem mensagem nova do cliente, só fala quando o operador pediu (ligou/devolveu com orientação).
+    if (!clienteEsperandoResposta(mensagens) && !agente.forcar) return; // alguém já respondeu
     // Na escuta os operadores atendem normalmente: o robô só simula, então não pausa.
     const situacao = escuta ? { pausado: false, motivo: null } : situacaoAgente(limpo, mensagens, chat.robo_ativo_em);
     if (situacao.pausado) {
@@ -595,13 +599,20 @@ async function entregarAgendamento(
 }
 
 /** "Devolver ao robô": tira a pausa e, se o cliente estiver esperando, o robô responde já. */
-export async function devolverAoRobo(chatId: string, modo?: "atendimento" | "agendamento"): Promise<void> {
+export async function devolverAoRobo(chatId: string, modo?: "atendimento" | "agendamento", orientacao?: string | null): Promise<void> {
   const cfg = await lerConfig();
   const { agente } = await lerEstado(chatId);
-  await gravarEstado(chatId, { ...agente, ...(modo ? { modo } : {}), pausado: false, chamou_operador: false, motivo: null, resumo: null, escalado_em: null, notificados: [], devolvido_em: new Date().toISOString(), respostas: 0 });
+  const temOrientacao = !!String(orientacao ?? "").trim();
+  await gravarEstado(chatId, { ...agente, ...(modo ? { modo } : {}), orientacao: temOrientacao ? orientacao : (agente.orientacao ?? null), forcar: temOrientacao, pausado: false, chamou_operador: false, motivo: null, resumo: null, escalado_em: null, notificados: [], devolvido_em: new Date().toISOString(), respostas: 0 });
   if (!cfg || !agenteDisponivel(cfg)) return;
   const mensagens = await mensagensDaConversa(chatId);
-  if (clienteEsperandoResposta(mensagens)) await agendarAgente(chatId, cfg, 1500);
+  if (clienteEsperandoResposta(mensagens) || temOrientacao) await agendarAgente(chatId, cfg, 1500);
+}
+
+/** Robô desligado na conversa: esquece a orientação e a pausa. */
+export async function limparAgente(chatId: string): Promise<void> {
+  const { agente } = await lerEstado(chatId);
+  await gravarEstado(chatId, { ...agente, orientacao: null, forcar: false, pendente_ate: null, pausado: false, chamou_operador: false, motivo: null, resumo: null });
 }
 
 /** Situação do robô na conversa para a tela (botão no topo do chat). */

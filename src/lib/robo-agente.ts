@@ -40,6 +40,10 @@ export type EstadoAgente = {
   notificados?: string[];
   /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
   escalado_em?: string | null;
+  /** Orientação do operador ao ligar/devolver o robô nesta conversa (ex.: "agendar manutenção de duas placas"). */
+  orientacao?: string | null;
+  /** Rodada pedida pelo operador: o robô fala mesmo sem mensagem nova do cliente. */
+  forcar?: boolean;
   /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
   modo?: "atendimento" | "agendamento";
   /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
@@ -129,6 +133,7 @@ export function promptAgente(p: {
   cliente: ClienteIdentificado;
   nomeContato?: string | null;
   exemplos?: { assunto: string; resposta: string }[];
+  orientacao?: string | null;
   agora: Date;
 }): string {
   const data = new Intl.DateTimeFormat("pt-BR", {
@@ -155,7 +160,7 @@ Como conduzir:
 
 Padrão de escrita:
 ${padraoOuPadrao(p.padraoEscrita)}
-${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (use como referência de tom e conteúdo, adaptando à conversa):\n${exemplos}\n` : ""}`;
+${String(p.orientacao ?? "").trim() ? `\nOrientação do operador para ESTA conversa (é o objetivo agora; siga-a a partir do ponto em que a conversa está, sem repetir o que já foi dito):\n${String(p.orientacao).trim()}\n` : ""}${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (use como referência de tom e conteúdo, adaptando à conversa):\n${exemplos}\n` : ""}`;
 }
 
 /** Ferramentas oferecidas à IA (formato da Messages API da Anthropic). */
@@ -287,4 +292,25 @@ export function instrucoesComEnsinos(base: string | null | undefined, ensinos: {
     .slice(0, 60)
     .map((e) => `- ${e.situacao ? `Quando: ${String(e.situacao).trim()}. ` : ""}${String(e.texto).trim().replace(/\n{3,}/g, "\n\n")}`);
   return [String(base ?? "").trim(), linhas.length ? `Ensinado pela equipe:\n${linhas.join("\n")}` : ""].filter(Boolean).join("\n\n");
+}
+
+/** Limpa a orientação digitada pelo operador (vazia = nenhuma; no máximo 1.000 caracteres). */
+export function lerOrientacao(v: unknown): string | null {
+  const t = String(v ?? "").trim().replace(/\s+\n/g, "\n");
+  return t ? t.slice(0, 1000) : null;
+}
+
+/**
+ * Conversa para a IA numa rodada pedida pelo operador: se a última fala é da equipe, acrescenta a vez do robô
+ * (a IA precisa terminar numa mensagem do "user") com a orientação, para ele puxar a conversa dali.
+ */
+export function historicoComOrientacao(
+  historico: { role: "user" | "assistant"; content: string }[],
+  orientacao: string | null | undefined,
+): { role: "user" | "assistant"; content: string }[] {
+  const h = historico.map((m) => ({ ...m }));
+  const ultima = h[h.length - 1];
+  if (ultima && ultima.role === "user") return h;
+  const nota = `[Nota interna, não é do cliente: você assumiu a conversa agora${orientacao ? `. Objetivo: ${orientacao}` : ""}. Escreva a próxima mensagem ao cliente para seguir a partir daqui.]`;
+  return [...h, { role: "user", content: nota }];
 }
