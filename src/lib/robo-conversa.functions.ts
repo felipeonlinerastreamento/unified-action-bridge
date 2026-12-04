@@ -17,8 +17,8 @@ export const roboDaConversaFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await equipeAtiva(context);
     const [{ data: cfg }, { data: chat }] = await Promise.all([
-      db.from("bot_auto_reply_settings").select("permite_teste_manual, is_enabled, observe_only, modo_agente").limit(1).maybeSingle(),
-      db.from("zapi_chats").select("robo_ativo, robo_ativo_por, robo_ativo_em").eq("id", data.chatId).maybeSingle(),
+      db.from("bot_auto_reply_settings").select("permite_teste_manual, is_enabled, observe_only, modo_agente, agendamento_ativo").limit(1).maybeSingle(),
+      db.from("zapi_chats").select("robo_ativo, robo_ativo_por, robo_ativo_em, bot_state").eq("id", data.chatId).maybeSingle(),
     ]);
     const modoAgente = cfg?.modo_agente === true;
     let pausa = { pausado: false, motivo: null as string | null, resumo: null as string | null };
@@ -28,6 +28,8 @@ export const roboDaConversaFn = createServerFn({ method: "POST" })
     }
     return {
       modoAgente,
+      agendamentoAtivo: modoAgente && cfg?.agendamento_ativo === true,
+      modo: (chat?.bot_state?.agente?.modo ?? "atendimento") as "atendimento" | "agendamento",
       pausado: pausa.pausado,
       motivoPausa: pausa.motivo,
       resumoPausa: pausa.resumo,
@@ -41,7 +43,7 @@ export const roboDaConversaFn = createServerFn({ method: "POST" })
 
 export const definirRoboDaConversaFn = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ chatId: z.string().uuid(), ativo: z.boolean() }).parse(d))
+  .inputValidator((d) => z.object({ chatId: z.string().uuid(), ativo: z.boolean(), modo: z.enum(["atendimento", "agendamento"]).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     await equipeAtiva(context);
     if (data.ativo) {
@@ -57,7 +59,7 @@ export const definirRoboDaConversaFn = createServerFn({ method: "POST" })
     // Ligar o robô numa conversa já começada: ele assume a partir daqui (responde se o cliente estiver esperando).
     if (data.ativo) {
       const { devolverAoRobo } = await import("@/lib/robo-agente.server");
-      await devolverAoRobo(data.chatId);
+      await devolverAoRobo(data.chatId, data.modo ?? "atendimento");
     }
     return { ok: true };
   });

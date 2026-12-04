@@ -14,6 +14,7 @@ import { listarSolicitacoes, listarTecnicos } from "@/lib/seu-instalador.functio
 import { SolicitacaoDetalhesDialog } from "@/components/agenda/solicitacao-detalhes-dialog";
 import { OsDetalhesDialog } from "@/components/agenda/os-detalhes-dialog";
 import { SolicitarServicoDialog } from "@/components/agenda/solicitar-servico-dialog";
+import { PedidosDoRobo } from "@/components/agenda/pedidos-do-robo";
 import {
   asList,
   errorMessage,
@@ -120,6 +121,7 @@ function AgendaSolicitacoes() {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
+      <PedidosDoRobo />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold">

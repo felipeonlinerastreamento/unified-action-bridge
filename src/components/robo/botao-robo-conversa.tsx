@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bot, Loader2, PauseCircle, UserCheck } from "lucide-react";
+import { Bot, CalendarClock, Loader2, PauseCircle, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { EnsinarRobo } from "@/components/robo/ensinar-robo";
@@ -70,26 +70,38 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
       </Button>
     );
   }
-  const alternar = async () => {
+  const alternar = async (modo?: "atendimento" | "agendamento") => {
     try {
-      await definir({ data: { chatId, ativo: !data.ativo } });
-      toast.success(data.ativo ? "Robô desligado nesta conversa." : data.modoAgente
+      await definir({ data: { chatId, ativo: !data.ativo, modo } });
+      toast.success(data.ativo ? "Robô desligado nesta conversa." : modo === "agendamento"
+        ? "Robô de agendamento ligado: ele coleta os dados, calcula o deslocamento e entrega a ficha ao Agendamento."
+        : data.modoAgente
         ? "Robô ligado: ele conduz a conversa a partir daqui e chama você se precisar."
         : "Robô ligado nesta conversa: ele responde as próximas mensagens do cliente.");
       atualizar();
     } catch (e: any) { toast.error(e?.message ?? "Falha."); }
   };
+  const agendando = data.ativo && data.modo === "agendamento";
   return (
+    <div className="flex items-center gap-1">
+    {!data.ativo && data.agendamentoAtivo && (
+      <Button variant="outline" size="sm" className="h-8 gap-1" disabled={isFetching} onClick={() => alternar("agendamento")}
+        title="Ligar o robô para agendar instalação, manutenção ou retirada nesta conversa">
+        <CalendarClock className="h-4 w-4" />
+        <span className="hidden sm:inline">Robô agendamento</span>
+      </Button>
+    )}
     <Button
       variant={data.ativo ? "default" : "outline"}
       size="sm"
       className={`h-8 gap-1 ${data.ativo ? "bg-emerald-600 text-white hover:bg-emerald-700" : ""}`}
-      onClick={alternar}
+      onClick={() => alternar("atendimento")}
       disabled={isFetching}
       title={data.ativo ? "Robô respondendo nesta conversa (teste). Clique para desligar." : "Ligar o robô só nesta conversa (fase de testes)"}
     >
       {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
-      <span className="hidden sm:inline">{data.ativo ? "Robô ligado" : "Habilitar robô"}</span>
+      <span className="hidden sm:inline">{data.ativo ? (agendando ? "Robô agendando" : "Robô ligado") : "Habilitar robô"}</span>
     </Button>
+    </div>
   );
 }

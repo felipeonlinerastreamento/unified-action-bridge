@@ -40,6 +40,13 @@ export type EstadoAgente = {
   notificados?: string[];
   /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
   escalado_em?: string | null;
+  /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
+  modo?: "atendimento" | "agendamento";
+  /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
+  deslocamento?: {
+    endereco: string; lat: number; lng: number; distanciaIdaKm: number; estimada: boolean;
+    cobra: boolean; kmCobrados: number; valor: number | null;
+  } | null;
 };
 
 export const SETORES_AGENTE = ["Atendimento", "Agendamento", "Financeiro", "Comercial"] as const;

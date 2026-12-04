@@ -82,6 +82,59 @@ function Ensinos() {
   );
 }
 
+/** Robô de agendamento: taxa de deslocamento a partir do marco zero de BH (Praça Sete). */
+function AgendamentoRobo({ settings, patchSettings }: Props) {
+  const [base, setBase] = useState<string>(settings?.agendamento_base_endereco ?? "");
+  useEffect(() => { setBase(settings?.agendamento_base_endereco ?? ""); }, [settings?.agendamento_base_endereco]);
+  const num = (v: string) => (v.trim() === "" ? null : Math.max(0, Number(v.replace(",", ".")) || 0));
+  return (
+    <div className="space-y-3 rounded-md border bg-background p-3">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label className="text-base">Robô de agendamento</Label>
+          <p className="text-sm text-muted-foreground">
+            Aparece o botão <b>Robô agendamento</b> na conversa. Ele pergunta o serviço (instalação, manutenção ou retirada),
+            o endereço, 3 opções de dia e horário, a(s) placa(s) e quem recebe o técnico; calcula a distância pela estrada
+            e, acima do raio, informa a taxa e pede o aceite. A ficha vai para Agenda › Solicitações › Pedidos do robô,
+            com pop-up para o setor Agendamento.
+          </p>
+        </div>
+        <Switch checked={!!settings?.agendamento_ativo} onCheckedChange={(v) => patchSettings({ agendamento_ativo: v })} />
+      </div>
+      {settings?.agendamento_ativo && (
+        <div className="flex flex-wrap gap-6">
+          <div className="space-y-1">
+            <Label>Raio sem taxa (km, só ida)</Label>
+            <Input type="number" min={0} className="w-28" value={settings?.agendamento_raio_km ?? 30}
+              onChange={(e) => patchSettings({ agendamento_raio_km: num(e.target.value) ?? 30 })} />
+          </div>
+          <div className="space-y-1">
+            <Label>Valor por km (R$)</Label>
+            <Input type="number" min={0} step="0.01" className="w-28" value={settings?.agendamento_valor_km ?? ""}
+              onChange={(e) => patchSettings({ agendamento_valor_km: num(e.target.value) })} />
+            <p className="text-xs text-muted-foreground">Passou do raio, cobra todos os km. Vazio: chama o operador.</p>
+          </div>
+          <div className="flex items-center gap-2 pt-6">
+            <Switch checked={!!settings?.agendamento_ida_volta} onCheckedChange={(v) => patchSettings({ agendamento_ida_volta: v })} />
+            <Label>Cobrar ida e volta</Label>
+          </div>
+          <div className="min-w-[280px] flex-1 space-y-1">
+            <Label>Ponto zero</Label>
+            <Input value={base} onChange={(e) => setBase(e.target.value)}
+              onBlur={() => {
+                if ((settings?.agendamento_base_endereco ?? "") !== base) {
+                  // Endereço novo: a localização é refeita no próximo cálculo.
+                  patchSettings({ agendamento_base_endereco: base, agendamento_base_lat: null, agendamento_base_lng: null });
+                }
+              }} />
+            <p className="text-xs text-muted-foreground">Padrão: Praça Sete (marco zero de Belo Horizonte).</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ModoConversaRobo({ settings, patchSettings }: Props) {
   const [instrucoes, setInstrucoes] = useState<string>(settings?.agente_instrucoes ?? "");
   useEffect(() => { setInstrucoes(settings?.agente_instrucoes ?? ""); }, [settings?.agente_instrucoes]);
@@ -145,6 +198,7 @@ export function ModoConversaRobo({ settings, patchSettings }: Props) {
               <p className="text-xs text-muted-foreground">Pop-up de novo para o resto do setor (ou a gestão).</p>
             </div>
           </div>
+          <AgendamentoRobo settings={settings} patchSettings={patchSettings} />
           <Ensinos />
           <div className="space-y-2">
             <Label>Onde o robô precisou de alguém</Label>
