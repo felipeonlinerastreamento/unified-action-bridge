@@ -132,6 +132,7 @@ import {
 import { ChatQueueList } from "@/components/central/chat-queue-list";
 import { MyAttendanceKpis } from "@/components/central/my-attendance-kpis";
 import { FloatingChatsProvider } from "@/components/central/floating-chats-context";
+import { FinalizarOutraEmpresa } from "@/components/central/finalizar-outra-empresa";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { WhisperToggle } from "@/components/central/whisper-toggle";
@@ -431,6 +432,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [groupsSearch, setGroupsSearch] = useState("");
   const [newChatPickedContact, setNewChatPickedContact] = useState<PickedContact | null>(null);
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
+  const [finalizarOutraEmpresa, setFinalizarOutraEmpresa] = useState(false);
   const [showFinalizeReview, setShowFinalizeReview] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
   const [finalizeFinancial, setFinalizeFinancial] = useState(false);
@@ -609,7 +611,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   // Fetch ALL open chats from all agents
   const { data: empresaDosCanais = {}, isSuccess: empresasCarregadas } = useQuery<Record<string, string>>({
     queryKey: ["channels-empresa"],
-    enabled: isAuthenticated && modoAgendamento,
+    enabled: isAuthenticated,
     queryFn: async () => {
       const { data } = await (supabase as any).rpc("list_channel_empresas");
       return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
@@ -3728,6 +3730,11 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           size="sm"
                           title="Finalizar atendimento"
                           onClick={() => {
+                            // Conversa de outra empresa (ex.: Seu Instalador): finalização simples, sem o fluxo da Online.
+                            if (empresaDosCanais[selectedChannelId]) {
+                              setFinalizarOutraEmpresa(true);
+                              return;
+                            }
                             if (isUnidentified) {
                               setIdentModalOpen(true);
                               toast.info("Cadastre o contato para concluir a finalização.");
@@ -6573,6 +6580,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <FinalizarOutraEmpresa
+        aberto={finalizarOutraEmpresa}
+        aoFechar={() => setFinalizarOutraEmpresa(false)}
+        chatId={selectedChatId}
+        channelId={selectedChannelId}
+        empresa={empresaDosCanais[selectedChannelId] || ""}
+        finalizar={async () => {
+          await finalizeChat({ data: { channelId: selectedChannelId, chatId: selectedChatId }, ...await getAuthHeaders() });
+          setSelectedChatId("");
+          await queryClient.invalidateQueries({ queryKey: ["all-open-chats"] });
+        }}
+      />
 
       {/* Floating chat windows layer */}
       <FloatingChatsLayer onOpenInPanel={(id) => setSelectedChatId(id)} />
