@@ -14,6 +14,8 @@ export function useComunicados() {
     queryKey: [...CHAVE_COMUNICADOS, "lista"],
     enabled: isAuthenticated,
     staleTime: 60_000,
+    // O selo do menu e a janela obrigatória aparecem sem precisar recarregar a página.
+    refetchInterval: 60_000,
     queryFn: async (): Promise<Comunicado[]> => {
       const { data, error } = await db.from("comunicados").select("*").order("created_at", { ascending: false }).limit(300);
       if (error) {
