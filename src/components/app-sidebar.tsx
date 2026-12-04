@@ -1,7 +1,8 @@
 import logoPin from "@/assets/logo-online-pin.png";
 import logoFull from "@/assets/logo-online-horizontal.png";
-import { Wallet, WifiOff, ShieldAlert, Briefcase, Truck, Gauge, ClipboardCheck } from "lucide-react";
+import { Wallet, WifiOff, ShieldAlert, Briefcase, Gauge, ClipboardCheck } from "lucide-react";
 import { useFinanceAccess } from "@/components/financeiro/use-fin";
+import { Online360MenuItem } from "@/components/online360-menu-item";
 import {
   MessageSquare,
   Headphones,
@@ -42,7 +43,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
-import { ONLINE360_URL, URL_TO_MENU_SLUG, isApplicationPath, isComunicacaoPath, isContatosPath, isGestaoPath } from "@/lib/menu-catalog";
+import { URL_TO_MENU_SLUG, isApplicationPath, isComunicacaoPath, isContatosPath, isGestaoPath } from "@/lib/menu-catalog";
 import { useComunicadosPendentes } from "@/components/comunicados/dados";
 import { useEffect, useState } from "react";
 import { useSidebarCounters } from "@/hooks/use-sidebar-counters";
@@ -375,16 +376,7 @@ export function AppSidebar() {
                           </SidebarMenuSubItem>
                         )}
 
-                        {showOnline360 && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild>
-                              <a href={ONLINE360_URL} target="_blank" rel="noopener noreferrer" title="Abre o Online 360 em uma nova aba">
-                                <Truck className="h-3.5 w-3.5" />
-                                <span>Online 360</span>
-                              </a>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        )}
+                        {showOnline360 && <Online360MenuItem />}
 
                         {showAgenda && (
                           <Collapsible open={agendaOpen} onOpenChange={setAgendaOpen} className="group/agenda">
