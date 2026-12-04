@@ -125,7 +125,7 @@ export function AppSidebar() {
     unread_operator_msgs: unreadOperatorMsgs,
   } = useSidebarCounters();
 
-  const isConfigActive = location.pathname.startsWith("/configuracoes") || location.pathname.startsWith("/gamificacao");
+  const isConfigActive = location.pathname.startsWith("/configuracoes") || location.pathname.startsWith("/gamificacao/admin");
   const isAgendaActive = location.pathname.startsWith("/agenda");
   const isAtendimentosActive = location.pathname.startsWith("/atendimentos");
 
@@ -136,7 +136,7 @@ export function AppSidebar() {
   };
 
   const visibleConfigItems = configSubItems.filter((sub) => canSeeUrl(sub.url));
-  const showConfigMenu = isAdmin || visibleConfigItems.length > 0 || canSeeGamification({ isAdmin });
+  const showConfigMenu = isAdmin || isGestor || visibleConfigItems.length > 0;
 
   const visibleAgendaItems = agendaSubItems.filter((sub) => canSeeUrl(sub.url));
 
@@ -148,7 +148,7 @@ export function AppSidebar() {
   const showReconnect = canSeeUrl("/reconnect");
   const showGestaoEventos = canSeeUrl("/gestao-eventos");
   const showOnline360 = canSeeMenu("online360");
-  const showApps = showOnline360 || showPainelTv || showAssistente || showAgenda || showReconnect || showGestaoEventos;
+  const showApps = showGamificacao || showOnline360 || showPainelTv || showAssistente || showAgenda || showReconnect || showGestaoEventos;
   const isAppsActive = isApplicationPath(location.pathname);
   const [appsOpen, setAppsOpen] = useState(isAppsActive);
   const [agendaOpen, setAgendaOpen] = useState(isAgendaActive);
@@ -366,6 +366,17 @@ export function AppSidebar() {
                           </SidebarMenuSubItem>
                         ))}
 
+                        {showGamificacao && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith("/gamificacao") && !location.pathname.startsWith("/gamificacao/admin")}>
+                              <Link to="/gamificacao">
+                                <Trophy className="h-3.5 w-3.5" />
+                                <span>Gamificação</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
+
                         {showOnline360 && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton asChild>
@@ -429,12 +440,12 @@ export function AppSidebar() {
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <SidebarMenuSub>
-                        {showGamificacao && (
+                        {showGamificacao && (isAdmin || isGestor) && (
                           <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith("/gamificacao")}>
-                              <Link to="/gamificacao">
+                            <SidebarMenuSubButton asChild isActive={location.pathname.startsWith("/gamificacao/admin")}>
+                              <Link to="/gamificacao/admin">
                                 <Trophy className="h-3.5 w-3.5" />
-                                <span>Gamificação</span>
+                                <span>Gamificação (gestão)</span>
                               </Link>
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>

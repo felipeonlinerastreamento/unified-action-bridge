@@ -104,7 +104,7 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 
 // Itens do grupo "Aplicações" do menu lateral (a Agenda entra com seus submenus).
 // Gamificação fica dentro de Configurações (pedido do Felipe, 03/12/2026).
-export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda"] as const;
+export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
 export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "gestao-eventos", "online360"];
 
 /** Online 360 (PCM e gestão de frota) roda em outro endereço; o menu abre em nova aba. */
@@ -133,6 +133,8 @@ export function isContatosPath(pathname: string): boolean {
 }
 
 export function isApplicationPath(pathname: string): boolean {
+  // Gestão da gamificação fica em Configurações; o resto da Gamificação (o resumo do colaborador) em Aplicações.
+  if (pathname.startsWith("/gamificacao/admin")) return false;
   return APPLICATION_MENU_URLS.some((url) => pathname === url || pathname.startsWith(`${url}/`));
 }
 

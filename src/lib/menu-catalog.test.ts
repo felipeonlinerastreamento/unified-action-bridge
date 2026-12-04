@@ -36,7 +36,8 @@ describe("Grupo Aplicações", () => {
   });
   test("grupo abre nas páginas das aplicações", () => {
     assert.equal(isApplicationPath("/agenda/timeline"), true);
-    assert.equal(isApplicationPath("/gamificacao/loja"), false);
+    assert.equal(isApplicationPath("/gamificacao/loja"), true);
+    assert.equal(isApplicationPath("/gamificacao/admin"), false);
     assert.equal(isApplicationPath("/painel-tv"), true);
     assert.equal(isApplicationPath("/configuracoes/assistente-ia"), false);
     assert.equal(isApplicationPath("/crm"), false);
