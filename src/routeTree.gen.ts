@@ -17,6 +17,7 @@ import { Route as CentralRouteImport } from './routes/central'
 import { Route as ChatOperadoresRouteImport } from './routes/chat-operadores'
 import { Route as ComunicadosRouteImport } from './routes/comunicados'
 import { Route as MeuDesempenhoRouteImport } from './routes/meu-desempenho'
+import { Route as CentralAgendamentoRouteImport } from './routes/central-agendamento'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ContatosRouteImport } from './routes/contatos'
 import { Route as ContratosRouteImport } from './routes/contratos'
@@ -151,6 +152,11 @@ const ComunicadosRoute = ComunicadosRouteImport.update({
 const MeuDesempenhoRoute = MeuDesempenhoRouteImport.update({
   id: '/meu-desempenho',
   path: '/meu-desempenho',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CentralAgendamentoRoute = CentralAgendamentoRouteImport.update({
+  id: '/central-agendamento',
+  path: '/central-agendamento',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -673,6 +679,7 @@ export interface FileRoutesByFullPath {
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
   '/meu-desempenho': typeof MeuDesempenhoRoute
+  '/central-agendamento': typeof CentralAgendamentoRoute
   '/configuracoes': typeof ConfiguracoesRouteWithChildren
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
@@ -777,6 +784,7 @@ export interface FileRoutesByTo {
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
   '/meu-desempenho': typeof MeuDesempenhoRoute
+  '/central-agendamento': typeof CentralAgendamentoRoute
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
   '/crm': typeof CrmRoute
@@ -880,6 +888,7 @@ export interface FileRoutesById {
   '/chat-operadores': typeof ChatOperadoresRoute
   '/comunicados': typeof ComunicadosRoute
   '/meu-desempenho': typeof MeuDesempenhoRoute
+  '/central-agendamento': typeof CentralAgendamentoRoute
   '/configuracoes': typeof ConfiguracoesRouteWithChildren
   '/contatos': typeof ContatosRoute
   '/contratos': typeof ContratosRoute
@@ -987,6 +996,7 @@ export interface FileRouteTypes {
     | '/chat-operadores'
     | '/comunicados'
     | '/meu-desempenho'
+    | '/central-agendamento'
     | '/configuracoes'
     | '/contatos'
     | '/contratos'
@@ -1091,6 +1101,7 @@ export interface FileRouteTypes {
     | '/chat-operadores'
     | '/comunicados'
     | '/meu-desempenho'
+    | '/central-agendamento'
     | '/contatos'
     | '/contratos'
     | '/crm'
@@ -1193,6 +1204,7 @@ export interface FileRouteTypes {
     | '/chat-operadores'
     | '/comunicados'
     | '/meu-desempenho'
+    | '/central-agendamento'
     | '/configuracoes'
     | '/contatos'
     | '/contratos'
@@ -1299,6 +1311,7 @@ export interface RootRouteChildren {
   ChatOperadoresRoute: typeof ChatOperadoresRoute
   ComunicadosRoute: typeof ComunicadosRoute
   MeuDesempenhoRoute: typeof MeuDesempenhoRoute
+  CentralAgendamentoRoute: typeof CentralAgendamentoRoute
   ConfiguracoesRoute: typeof ConfiguracoesRouteWithChildren
   ContatosRoute: typeof ContatosRoute
   ContratosRoute: typeof ContratosRoute
@@ -1402,6 +1415,13 @@ declare module '@tanstack/react-router' {
       path: '/meu-desempenho'
       fullPath: '/meu-desempenho'
       preLoaderRoute: typeof MeuDesempenhoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/central-agendamento': {
+      id: '/central-agendamento'
+      path: '/central-agendamento'
+      fullPath: '/central-agendamento'
+      preLoaderRoute: typeof CentralAgendamentoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -2222,6 +2242,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChatOperadoresRoute: ChatOperadoresRoute,
   ComunicadosRoute: ComunicadosRoute,
   MeuDesempenhoRoute: MeuDesempenhoRoute,
+  CentralAgendamentoRoute: CentralAgendamentoRoute,
   ConfiguracoesRoute: ConfiguracoesRouteWithChildren,
   ContatosRoute: ContatosRoute,
   ContratosRoute: ContratosRoute,

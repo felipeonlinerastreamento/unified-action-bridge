@@ -70,6 +70,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 
 const mainItems = [
   { title: "Chat", url: "/central", icon: Headphones },
+  { title: "Central de Agendamento", url: "/central-agendamento", icon: CalendarClock },
   { title: "CRM", url: "/crm", icon: UserPlus },
   { title: "Contatos", url: "/contatos", icon: Users },
   { title: "Meu Desempenho", url: "/meu-desempenho", icon: Gauge },
