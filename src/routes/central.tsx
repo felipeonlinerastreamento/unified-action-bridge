@@ -1,4 +1,7 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
+import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
+import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -58,6 +61,8 @@ import { ChatControleTab } from "@/components/central/chat-controle-tab";
 import { FullConversationHistoryDialog } from "@/components/central/full-conversation-history-dialog";
 import { CompanySharedNote } from "@/components/central/company-shared-note";
 import { DetectedPlatesCard } from "@/components/central/detected-plates-card";
+import { CampoPlacas } from "@/components/central/campo-placas";
+import { normalizarPlaca, notasComPlacas, protocolosTexto } from "@/lib/placas-chamado";
 import {
   createCrmContactWithCompany,
   createSubClientWithParentCompany,
@@ -116,6 +121,7 @@ import {
   ShieldAlert,
   Wrench,
   AlertTriangle,
+  CalendarPlus,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -129,6 +135,11 @@ import {
 import { ChatQueueList } from "@/components/central/chat-queue-list";
 import { MyAttendanceKpis } from "@/components/central/my-attendance-kpis";
 import { FloatingChatsProvider } from "@/components/central/floating-chats-context";
+import { FinalizarOutraEmpresa } from "@/components/central/finalizar-outra-empresa";
+import { ContatosDoCanal } from "@/components/central/contatos-do-canal";
+import { PainelSeuInstalador } from "@/components/central/painel-seu-instalador";
+import { NovoAgendamentoDialog } from "@/components/agenda/novo-agendamento-dialog";
+import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { WhisperToggle } from "@/components/central/whisper-toggle";
@@ -214,6 +225,7 @@ interface GMessage {
   responsibleFirstName?: string;
   isCoAgent?: boolean;
   isBotMessage?: boolean;
+  transcricao?: string | null;
   dhMessage?: string;
   utcDhMessage?: string;
   unixTimeMessage?: number;
@@ -374,7 +386,10 @@ function MultiSelectFilter({
   );
 }
 
-function CentralPage() {
+// modo "agendamento": mesma Central, mostrando só as conversas do setor Agendamento da Online
+// e todas as do WhatsApp de outra empresa (canal com "Empresa" preenchida, ex.: Seu Instalador).
+export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
+  const modoAgendamento = modo === "agendamento";
   const { isAuthenticated, isLoading: authLoading, session, user, hasRole, profile } = useAuth();
   const isAdmin = hasRole("admin");
   const { canFinalizeWithoutMessage: canSkipClosing } = useUserPermissions();
@@ -412,6 +427,18 @@ function CentralPage() {
   
   const [searchTerm, setSearchTerm] = useState("");
   const [ticketPlate, setTicketPlate] = useState("");
+  // Várias placas na finalização: ticketPlate é a principal; as demais ficam aqui.
+  const [placasExtras, setPlacasExtras] = useState<string[]>([]);
+  const [variosChamados, setVariosChamados] = useState(false);
+  const placasFinalizar = useMemo(
+    () => [...new Set([ticketPlate, ...placasExtras].map(normalizarPlaca).filter(Boolean))],
+    [ticketPlate, placasExtras],
+  );
+  const setPlacasFinalizar = (lista: string[]) => {
+    setTicketPlate(lista[0] || "");
+    setPlacasExtras(lista.slice(1));
+    if (lista.length < 2) setVariosChamados(false);
+  };
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sectorFilter, setSectorFilter] = useState<string[]>([]);
   const [agentFilter, setAgentFilter] = useState<string[]>([]);
@@ -421,9 +448,13 @@ function CentralPage() {
   const [newChatMessage, setNewChatMessage] = useState("");
   const [newChatSector, setNewChatSector] = useState("");
   const [newChatTab, setNewChatTab] = useState<"saved" | "manual" | "groups">("saved");
+  // Central de Agendamento: nova conversa começa escolhendo a empresa (número de onde a mensagem sai).
+  const [newChatCanal, setNewChatCanal] = useState("");
   const [groupsSearch, setGroupsSearch] = useState("");
   const [newChatPickedContact, setNewChatPickedContact] = useState<PickedContact | null>(null);
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
+  const [finalizarOutraEmpresa, setFinalizarOutraEmpresa] = useState(false);
+  const [painelAgendar, setPainelAgendar] = useState(false);
   const [showFinalizeReview, setShowFinalizeReview] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
   const [finalizeFinancial, setFinalizeFinancial] = useState(false);
@@ -545,7 +576,7 @@ function CentralPage() {
     enabled: isAuthenticated,
   });
 
-  const search = Route.useSearch();
+  const search = useSearch({ strict: false }) as { chat?: string; channel?: string };
   useEffect(() => {
     if (channels.length > 0 && !selectedChannelId) {
       setSelectedChannelId(search.channel || channels[0].id);
@@ -560,6 +591,19 @@ function CentralPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search.chat, search.channel]);
 
+  const chatsListaRef = useRef<any[]>([]);
+  // Na Central de Agendamento a lista junta os números; ao abrir a conversa, o canal passa a ser o dela.
+  const selecionarConversa = useCallback(
+    (id: string) => {
+      if (modoAgendamento) {
+        const c: any = chatsListaRef.current.find((x: any) => x.attendanceId === id);
+        if (c?._channelId) setSelectedChannelId(c._channelId);
+      }
+      setSelectedChatId(id);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modoAgendamento],
+  );
   const getAuthHeaders = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     return { headers: { authorization: `Bearer ${session?.access_token}` } };
@@ -587,22 +631,74 @@ function CentralPage() {
   const isConnected = channelStatus?.status === "CONNECTED";
 
   // Fetch ALL open chats from all agents
-  const { data: openChatsData, isLoading: chatsLoading, refetch: refetchChats } = useQuery({
-    queryKey: ["all-open-chats", selectedChannelId],
+  const { data: empresaDosCanais = {}, isSuccess: empresasCarregadas } = useQuery<Record<string, string>>({
+    queryKey: ["channels-empresa"],
+    enabled: isAuthenticated,
     queryFn: async () => {
+      const { data } = await (supabase as any).rpc("list_channel_empresas");
+      return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
+    },
+  });
+  const idsCanais = (channels as any[]).map((c: any) => c.id).join(",");
+  // Conversa de outra empresa (ex.: Seu Instalador): cabeçalho e painel sem os itens da Online.
+  const empresaDaConversa = empresaDosCanais[selectedChannelId] || "";
+  const ehOutraEmpresa = !!empresaDaConversa;
+  const { data: openChatsData, isLoading: chatsLoading, refetch: refetchChats } = useQuery({
+    queryKey: modoAgendamento ? ["all-open-chats", "agendamento", idsCanais, JSON.stringify(empresaDosCanais)] : ["all-open-chats", selectedChannelId],
+    queryFn: async () => {
+      if (modoAgendamento) {
+        // Central de Agendamento: uma lista só com todos os números. Da Online entram só as conversas do
+        // setor Agendamento; do número de outra empresa (ex.: Seu Instalador), todas.
+        const auth = await getAuthHeaders();
+        const partes = await Promise.all(
+          (channels as any[]).map(async (ch: any) => {
+            try {
+              const r = (await listAllOpenChats({ data: { channelId: ch.id }, ...auth })) as { chats: ChatItem[]; users: any[] };
+              const empresa = empresaDosCanais[ch.id] || "";
+              const chats = (r.chats || [])
+                .filter((c: any) => empresa || /agend/i.test(String(c.currentSector?.description || "")))
+                .map((c: any) => ({
+                  ...c,
+                  _channelId: ch.id,
+                  currentSector: {
+                    ...(c.currentSector || {}),
+                    description: `${c.currentSector?.description || "Agendamento"} · ${empresa || "Online"}`,
+                  },
+                }));
+              return { chats, users: r.users || [] };
+            } catch {
+              return { chats: [] as any[], users: [] as any[] };
+            }
+          }),
+        );
+        const chats = partes
+          .flatMap((p) => p.chats)
+          .sort((a: any, b: any) =>
+            new Date(b.lastMessage?.utcDhMessage || 0).getTime() - new Date(a.lastMessage?.utcDhMessage || 0).getTime(),
+          );
+        const vistos = new Set<string>();
+        const users = partes.flatMap((p) => p.users).filter((u: any) => {
+          const id = String(u?.id ?? "");
+          if (vistos.has(id)) return false;
+          vistos.add(id);
+          return true;
+        });
+        return { chats, users, total: chats.length };
+      }
       if (!selectedChannelId) return { chats: [], users: [], total: 0 };
       return await listAllOpenChats({
         data: { channelId: selectedChannelId },
         ...await getAuthHeaders(),
       }) as { chats: ChatItem[]; users: any[]; total: number };
     },
-    enabled: !!selectedChannelId && isAuthenticated,
+    enabled: isAuthenticated && (modoAgendamento ? (channels as any[]).length > 0 && empresasCarregadas : !!selectedChannelId),
     refetchInterval: 20000,
     staleTime: 15000,
     refetchOnWindowFocus: false,
   });
 
   const rawAllChats = openChatsData?.chats || [];
+  chatsListaRef.current = rawAllChats;
   const gsystemUsers = openChatsData?.users || [];
   const onlineAgents = gsystemUsers.filter((u: any) => u.status === "ONLINE").length;
 
@@ -630,10 +726,11 @@ function CentralPage() {
     },
   });
 
+  const chatsDoModo = rawAllChats;
   const allChats = useMemo(() => {
     const map = avatarByPhone || {};
-    if (!Object.keys(map).length) return rawAllChats;
-    return rawAllChats.map((c: any) => {
+    if (!Object.keys(map).length) return chatsDoModo;
+    return chatsDoModo.map((c: any) => {
       const currentImg = c.linkImage || c.contact?.linkImage;
       if (currentImg && !String(currentImg).includes("avatar-default")) return c;
       const digits = String(c.contact?.number || c.contact?.secondaryName || "").replace(/\D/g, "");
@@ -645,7 +742,7 @@ function CentralPage() {
         contact: { ...(c.contact || {}), linkImage: found },
       };
     });
-  }, [rawAllChats, avatarByPhone]);
+  }, [chatsDoModo, avatarByPhone]);
 
   // Fetch SLA rules for time-based coloring
   const { data: slaRules = [] } = useQuery({
@@ -941,6 +1038,8 @@ function CentralPage() {
   // Reset plate when changing chat
   useEffect(() => {
     setTicketPlate("");
+    setPlacasExtras([]);
+    setVariosChamados(false);
     setReplyingTo(null);
     plateAutoAppliedRef.current = null;
   }, [selectedChatId]);
@@ -2170,7 +2269,7 @@ function CentralPage() {
 
   // Finalize chat
   const finalizeMutation = useMutation({
-    mutationFn: async ({ notes, status: statusIn, tipoPendencia, skipClosingMessage: skipMsg, escalateGestao, linkedTicketId: linkedId }: { notes?: string; status?: string; tipoPendencia?: string; skipClosingMessage?: boolean; escalateGestao?: boolean; linkedTicketId?: string } = {}) => {
+    mutationFn: async ({ notes, status: statusIn, tipoPendencia, skipClosingMessage: skipMsg, escalateGestao, linkedTicketId: linkedId, placasExtras: extrasIn }: { notes?: string; status?: string; tipoPendencia?: string; skipClosingMessage?: boolean; escalateGestao?: boolean; linkedTicketId?: string; placasExtras?: string[] } = {}) => {
       // "A resolver" = mantém protocolo aberto. O chat sai da Central, mas o
       // ticket NÃO é finalizado e o cliente continua no mesmo protocolo na
       // próxima mensagem (sem disparo do bot/saudação).
@@ -2272,6 +2371,8 @@ function CentralPage() {
         ticketForProtocol = null as any;
       }
       let createdProtocolTicket = false;
+      // Protocolos abertos para as outras placas ("Abrir vários chamados").
+      const protocolosExtras: string[] = [];
 
       // VÍNCULO A PROTOCOLO EXISTENTE: não cria/atualiza ticket — apenas anexa
       // a interação ao protocolo escolhido (comentário + entity_link) e segue
@@ -2657,7 +2758,111 @@ function CentralPage() {
       // (que já anuncia o encerramento e pede a avaliação). Se CSAT estiver
       // desativado, enviamos a mensagem de finalização tradicional.
       // Admins podem optar por não enviar nada via skipClosingMessage.
-      const protocolNumber = formatTicketProtocol(ticketForProtocol, chatDetail?.protocol || selectedChatId);
+      // "Abrir vários chamados": um chamado (e uma pendência no GSystem) por placa extra, com os mesmos
+      // dados do principal. A mensagem de encerramento sai uma vez só, com todos os protocolos.
+      if (!linkedId && extrasIn && extrasIn.length > 0 && ticketForProtocol?.id) {
+        try {
+          const { data: principal } = await supabase
+            .from("service_tickets")
+            .select("*")
+            .eq("id", ticketForProtocol.id)
+            .maybeSingle();
+          const base: any = principal || ticketForProtocol;
+          const protoPrincipal = formatTicketProtocol(base, chatDetail?.protocol || selectedChatId);
+          const baseInicio = new Date(base.created_at || Date.now()).getTime();
+          const ehTE = isTesteEquipamentoCategory(resolvedCategoryLabel || base.category, teSettings);
+          const criados: { id: string; proto: string; placa: string }[] = [];
+          for (let i = 0; i < extrasIn.length; i++) {
+            const placa = normalizarPlaca(extrasIn[i]);
+            if (!placa) continue;
+            const { data: extra, error: extraErr } = await supabase
+              .from("service_tickets")
+              .insert({
+                attendance_id: base.attendance_id || selectedChatId,
+                channel_id: base.channel_id ?? (selectedChannelId || null),
+                company_id: base.company_id ?? null,
+                contact_phone: base.contact_phone ?? (contactPhone || null),
+                contact_name: base.contact_name ?? null,
+                plate: placa,
+                status: base.status,
+                sector: base.sector ?? null,
+                category: base.category ?? resolvedCategoryLabel,
+                ...subFields,
+                notes: [notes || base.notes || "", `Aberto junto com o protocolo #${protoPrincipal} (várias placas).`].filter(Boolean).join("\n\n"),
+                opened_by: base.opened_by ?? (user?.id || null),
+                assigned_to: base.assigned_to ?? null,
+                // 1 s antes do principal: a conversa continua achando o principal como o chamado mais recente.
+                created_at: new Date(baseInicio - (i + 1) * 1000).toISOString(),
+                closed_at: base.closed_at ?? null,
+                closed_by: base.closed_by ?? null,
+                ...(finalizeFinancial && finalizeFinancialNotes.trim()
+                  ? {
+                      financial_pending: true,
+                      financial_notes: finalizeFinancialNotes.trim(),
+                      financial_requested_by: user?.id || null,
+                      financial_requested_at: new Date().toISOString(),
+                    }
+                  : {}),
+              } as any)
+              .select("*")
+              .single();
+            if (extraErr || !extra) {
+              console.error("[Finalize] Falha ao abrir chamado da placa", placa, extraErr?.message);
+              toast.error(`Não foi possível abrir o chamado da placa ${placa}: ${extraErr?.message || "erro"}`);
+              continue;
+            }
+            const proto = formatTicketProtocol(extra as any, chatDetail?.protocol || selectedChatId);
+            criados.push({ id: (extra as any).id, proto, placa });
+            protocolosExtras.push(proto);
+            // Pendência no GSystem para o chamado da placa.
+            try {
+              const authHeaders = await getAuthHeaders();
+              const pend = await createPendenciaFromAtendimento({
+                data: {
+                  attendanceId: selectedChatId,
+                  contactPhone: contactPhone || undefined,
+                  contactName: chatDetail?.contact?.name || chatDetail?.description || undefined,
+                  companyId: base.company_id || undefined,
+                  plate: placa,
+                  notes: notes || undefined,
+                  tipoPendencia: tipoPendencia || undefined,
+                  status: status || undefined,
+                },
+                ...authHeaders,
+              });
+              if (pend?.success && pend.pendenciaKey) {
+                await supabase.from("service_tickets").update({ pendencia_key: pend.pendenciaKey } as any).eq("id", (extra as any).id);
+                if (status === "Resolvido" && !ehTE) {
+                  await concluirPendencia({ data: { pendenciaKey: pend.pendenciaKey, notes: notes || undefined }, ...authHeaders });
+                }
+              } else {
+                console.warn("[Finalize] Pendência da placa não criada:", placa, pend?.message);
+              }
+            } catch (pendErr: any) {
+              console.warn("[Finalize] Erro na pendência da placa", placa, pendErr?.message);
+            }
+          }
+          if (criados.length) {
+            try {
+              await supabase.from("ticket_comments").insert({
+                ticket_id: base.id,
+                user_id: user?.id || null,
+                content: `Várias placas: também foram abertos os protocolos ${criados.map((c) => `#${c.proto} (${c.placa})`).join(", ")}.`,
+                comment_type: "system",
+              } as any);
+            } catch {
+              /* comentário é opcional */
+            }
+          }
+        } catch (e: any) {
+          console.error("[Finalize] Erro ao abrir chamados por placa:", e?.message);
+        }
+      }
+
+      const protocolNumber = protocolosTexto([
+        String(formatTicketProtocol(ticketForProtocol, chatDetail?.protocol || selectedChatId)),
+        ...protocolosExtras,
+      ]);
 
       // Carrega configuração de CSAT primeiro para decidir o que enviar.
       let csatEnabled = false;
@@ -2799,7 +3004,7 @@ function CentralPage() {
           console.warn("[Finalize] oportunidade IA falhou:", e?.message),
         );
       }
-      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve };
+      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras };
     },
     onSuccess: async (result) => {
       const wantFinancial = finalizeFinancial;
@@ -2972,7 +3177,11 @@ function CentralPage() {
         const proto = ticketRef ? formatTicketProtocol(ticketRef as any, chatDetail?.protocol || selectedChatId) : null;
         toast.success(proto ? `Marcado como "A resolver" — protocolo #${proto} continua aberto` : 'Marcado como "A resolver" — protocolo continua aberto');
       } else {
-        toast.success("Atendimento finalizado");
+        toast.success(
+          result?.protocolosExtras?.length
+            ? `Atendimento finalizado — também foram abertos os protocolos ${result.protocolosExtras.map((p: string) => `#${p}`).join(", ")}`
+            : "Atendimento finalizado",
+        );
       }
       setSelectedChatId("");
       setShowFinalizeConfirm(false);
@@ -2983,6 +3192,8 @@ function CentralPage() {
       setFinalizeEquipmentModelId("");
       setLinkedTicketId("");
       setLinkedTicketSearch("");
+      setPlacasExtras([]);
+      setVariosChamados(false);
 
       setTeData(EMPTY_TESTE_EQUIPAMENTO);
       setLiberacaoItems([]);
@@ -3074,6 +3285,7 @@ function CentralPage() {
           contactPhone: newChatPhone.replace(/\D/g, ""),
           message: newChatMessage || undefined,
           sectorId: newChatSector || undefined,
+          sectorName: modoAgendamento ? "Agendamento" : undefined,
         },
         ...await getAuthHeaders(),
       });
@@ -3176,7 +3388,7 @@ function CentralPage() {
     try {
       const { data: sess } = await supabase.auth.getSession();
       const resp = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ai-assistant`,
+        "/api/ai-assistant",
         {
           method: "POST",
           headers: {
@@ -3264,7 +3476,7 @@ function CentralPage() {
   if (authLoading || !isAuthenticated) return null;
 
   const noChannels = channels.length === 0;
-  const statusInfo = chatDetail ? STATUS_MAP[chatDetail.status ?? -1] || { label: `Status ${chatDetail.status}`, color: "" } : null;
+  const statusInfo = chatDetail && chatDetail.status != null ? STATUS_MAP[chatDetail.status] || null : null;
 
   return (
     <AppLayout>
@@ -3273,7 +3485,7 @@ function CentralPage() {
         <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
           <div className="min-w-0 flex items-center gap-2 flex-wrap">
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">Central de Atendimento</h1>
+              <h1 className="text-lg sm:text-xl font-bold text-foreground truncate">{modoAgendamento ? "Central de Agendamento" : "Central de Atendimento"}</h1>
               <p className="text-[11px] sm:text-xs text-muted-foreground leading-none">
                 {allChats.length} atendimento(s) ativo(s) • {onlineAgents} agente(s) online
               </p>
@@ -3296,7 +3508,7 @@ function CentralPage() {
                 <WifiOff className="h-3 w-3" /> Desconectado
               </Badge>
             ) : null}
-            {channels.length > 1 && (
+            {channels.length > 1 && !modoAgendamento && (
               <Select value={selectedChannelId} onValueChange={setSelectedChannelId}>
                 <SelectTrigger className="w-48">
                   <SelectValue placeholder="Selecionar canal" />
@@ -3383,7 +3595,7 @@ function CentralPage() {
                   <Button variant="outline" size="icon" className={`h-7 w-7 ${showFilters ? "bg-accent" : ""}`} onClick={() => setShowFilters(!showFilters)}>
                     <Filter className="h-3.5 w-3.5" />
                   </Button>
-                  <Button size="icon" className="h-7 w-7" onClick={() => setShowNewChatModal(true)} title="Nova conversa">
+                  <Button size="icon" className="h-7 w-7" onClick={() => { setNewChatCanal(""); setShowNewChatModal(true); }} title="Nova conversa">
                     <Plus className="h-3.5 w-3.5" />
                   </Button>
                 </div>
@@ -3429,7 +3641,7 @@ function CentralPage() {
               <ChatQueueList
                 chats={filteredChats}
                 selectedChatId={selectedChatId}
-                onSelectChat={setSelectedChatId}
+                onSelectChat={selecionarConversa}
                 isLoading={chatsLoading}
                 totalChats={allChats.length}
                 onlineAgents={onlineAgents}
@@ -3573,53 +3785,14 @@ function CentralPage() {
                               </div>
                             </PopoverContent>
                           </Popover>
-                          {assignedOperator && (
-                            <p className="text-[11px] text-muted-foreground truncate flex items-center gap-1">
-                              <UserCircle2 className="h-3 w-3" />
-                              <span>Operador: <span className="font-medium text-foreground">{assignedOperator}</span></span>
-                            </p>
-                          )}
-                          {companyPlatforms.length > 0 && (
-                            <div className="flex items-center gap-1 flex-wrap mt-0.5">
-                              <span className="text-[10px] text-muted-foreground">Plataformas:</span>
-                              {companyPlatforms.map((p) => (
-                                <Badge key={p.id} variant="outline" className="text-[10px] px-1.5 py-0">
-                                  {p.name}
-                                </Badge>
-                              ))}
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2 flex-wrap">
+                          {/* Layout B: o cabeçalho mostra só o nome; telefone, operador, plataformas, placa e etiquetas
+                              ficam no painel da direita (aba Empresa). Com o painel fechado, mostra a linha resumida. */}
+                          {!showRightPanel && (
                             <p className="text-xs text-muted-foreground truncate">
                               {chatDetail?.contact?.secondaryName || chatDetail?.contact?.number}
-                              {currentTicket?.protocol_number != null && ` • #${formatTicketProtocol(currentTicket)}`}
+                              {companyLookup ? ` • ${companyLookup.name}` : ""}
+                              {assignedOperator ? ` • ${assignedOperator}` : ""}
                             </p>
-                            {companyLookup && (
-                              <Badge variant="secondary" className="text-[10px] gap-1 max-w-[160px]">
-                                <Building2 className="h-2.5 w-2.5 shrink-0" />
-                                <span className="truncate">{companyLookup.name}</span>
-                              </Badge>
-                            )}
-                            {/* Resumo dos controles quando recolhido */}
-                            {!headerExpanded && statusInfo && (
-                              <Badge variant="outline" className={`text-[10px] ${statusInfo.color}`}>
-                                {statusInfo.label}
-                              </Badge>
-                            )}
-                            {!headerExpanded && detectedPlates.length > 0 && (
-                              <Badge variant="outline" className="text-[10px] border-blue-300 text-blue-700">
-                                🚗 {detectedPlates[detectedPlates.length - 1]}
-                              </Badge>
-                            )}
-                          </div>
-                          {localZapiChat?.id && (
-                            <div className="mt-1.5">
-                              <ChatTags
-                                chatRowId={localZapiChat.id}
-                                initialTags={(localZapiChat.tags as unknown as ChatTag[]) || []}
-                                size="xs"
-                              />
-                            </div>
                           )}
                         </div>
                       </div>
@@ -3633,9 +3806,9 @@ function CentralPage() {
                           className="gap-1 h-8"
                         >
                           <History className="h-4 w-4" />
-                          <span className="hidden sm:inline">Histórico</span>
+                          <span className="hidden 2xl:inline">Histórico</span>
                         </Button>
-                        {isAdmin && (
+                        {isAdmin && !ehOutraEmpresa && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -3659,7 +3832,7 @@ function CentralPage() {
                             className="gap-1 h-8"
                           >
                             <ShieldAlert className="h-4 w-4" />
-                            <span className="hidden sm:inline">Gestão</span>
+                            <span className="hidden 2xl:inline">Gestão</span>
                           </Button>
                          )}
                         {session?.user?.id && assignedOperatorId !== session.user.id && (
@@ -3688,7 +3861,20 @@ function CentralPage() {
                             className="gap-1 h-8"
                           >
                             <UserPlus className="h-4 w-4" />
-                            <span className="hidden sm:inline">Atribuir a mim</span>
+                            <span className="hidden 2xl:inline">Atribuir a mim</span>
+                          </Button>
+                        )}
+                        {selectedChatId && !ehOutraEmpresa && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            title={`Agendar OS no ${empresaDaConversa}`}
+                            onClick={() => setPainelAgendar(true)}
+                            className="gap-1 h-8"
+                          >
+                            <CalendarPlus className="h-4 w-4" />
+                            <span className="hidden sm:inline">Agendar</span>
                           </Button>
                         )}
                         <Button
@@ -3696,6 +3882,11 @@ function CentralPage() {
                           size="sm"
                           title="Finalizar atendimento"
                           onClick={() => {
+                            // Conversa de outra empresa (ex.: Seu Instalador): finalização simples, sem o fluxo da Online.
+                            if (empresaDosCanais[selectedChannelId]) {
+                              setFinalizarOutraEmpresa(true);
+                              return;
+                            }
                             if (isUnidentified) {
                               setIdentModalOpen(true);
                               toast.info("Cadastre o contato para concluir a finalização.");
@@ -3854,6 +4045,7 @@ function CentralPage() {
                             🚗 {detectedPlates[detectedPlates.length - 1]}
                           </Badge>
                         )}
+                        {!ehOutraEmpresa && (<>
                         <Popover>
                           <PopoverTrigger asChild>
                             <Button variant="outline" role="combobox" className="w-[180px] h-7 text-xs justify-between">
@@ -3950,6 +4142,7 @@ function CentralPage() {
                           <LinkIcon className="h-3.5 w-3.5" />
                           Vincular chamado
                         </Button>
+                        </>)}
                         <Button
                           variant="ghost"
                           size="sm"
@@ -4121,6 +4314,9 @@ function CentralPage() {
                                   {msg.isBotMessage && (
                                     <span className="opacity-80 font-normal"> (Mensagem automática)</span>
                                   )}
+                                  {msg.isBotMessage && selectedChatId && (
+                                    <AvaliacaoRobo chatId={selectedChatId} messageId={msg.IdMessage} texto={msg.text} />
+                                  )}
                                   {msg.isCoAgent && msg.responsibleFirstName && (
                                     <span className="opacity-80 font-normal"> · via co-atendimento (responsável: {msg.responsibleFirstName})</span>
                                   )}
@@ -4132,6 +4328,12 @@ function CentralPage() {
                               {(msg.mediaUrl || msg.mediaType === "call" || msg.mediaType === "call_missed" || msg.mediaType === "location") && (
                                 <div className="mb-1">
                                   <MessageMediaContent mediaUrl={msg.mediaUrl} mediaType={msg.mediaType} />
+                                  {msg.mediaType === "audio" && msg.transcricao && (
+                                    <p className="mt-1 rounded bg-black/5 px-2 py-1 text-xs italic dark:bg-white/10" title="Transcrição automática do áudio">📝 {msg.transcricao}</p>
+                                  )}
+                                  {msg.mediaType === "audio" && !msg.transcricao && msg.mediaUrl && msg.IdMessage && (
+                                    <BotaoTranscrever messageId={msg.IdMessage} />
+                                  )}
                                 </div>
                               )}
                               {msg.text && (() => {
@@ -4466,7 +4668,53 @@ function CentralPage() {
                   <TabsContent value="empresa" className="flex-1 overflow-auto m-0">
                     <ScrollArea className="h-full">
                       <div className="p-4 space-y-4">
-                        {companyPanelData && !changingCompany && !linkingSubClient ? (
+                        {/* Dados da conversa (saíram do cabeçalho — layout B) */}
+                        <div className="space-y-2 rounded-md border border-border/60 p-3 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-muted-foreground">Telefone</span>
+                            <span className="font-medium truncate">{chatDetail.contact?.number || chatDetail.contact?.secondaryName || "—"}</span>
+                          </div>
+                          {assignedOperator && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">Operador</span>
+                              <span className="font-medium truncate">{assignedOperator}</span>
+                            </div>
+                          )}
+                          {statusInfo && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">Status</span>
+                              <Badge variant="outline" className={`text-[10px] ${statusInfo.color}`}>{statusInfo.label}</Badge>
+                            </div>
+                          )}
+                          {companyPlatforms.length > 0 && (
+                            <div className="space-y-1">
+                              <span className="text-muted-foreground">Plataformas</span>
+                              <div className="flex flex-wrap gap-1">
+                                {companyPlatforms.map((p) => (
+                                  <Badge key={p.id} variant="outline" className="text-[10px] px-1.5 py-0 whitespace-nowrap">{p.name}</Badge>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {localZapiChat?.id && (
+                            <div className="space-y-1">
+                              <span className="text-muted-foreground">Etiquetas</span>
+                              <ChatTags
+                                chatRowId={localZapiChat.id}
+                                initialTags={(localZapiChat.tags as unknown as ChatTag[]) || []}
+                                size="xs"
+                              />
+                            </div>
+                          )}
+                        </div>
+                        {ehOutraEmpresa ? (
+                          <PainelSeuInstalador
+                            chatId={selectedChatId}
+                            channelId={selectedChannelId}
+                            empresa={empresaDaConversa}
+                            aoAgendar={/instalador/i.test(empresaDaConversa) ? () => setPainelAgendar(true) : undefined}
+                          />
+                        ) : companyPanelData && !changingCompany && !linkingSubClient ? (
                           <>
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
@@ -5724,12 +5972,14 @@ function CentralPage() {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-medium">Placa do veículo (Modelo AAA1111 - Não digitar hífen)</Label>
-              <Input
-                placeholder="Ex: ABC1D23"
-                value={ticketPlate}
-                onChange={(e) => setTicketPlate(e.target.value.toUpperCase().replace(/\s|-/g, ""))}
-                maxLength={8}
+              <Label className="text-xs font-medium">Placa(s) do veículo (Modelo AAA1111 - Não digitar hífen)</Label>
+              <CampoPlacas
+                placas={placasFinalizar}
+                onChange={setPlacasFinalizar}
+                variosChamados={variosChamados}
+                onVariosChamados={setVariosChamados}
+                detectadas={detectedPlates}
+                semVariosChamados={!!linkedTicketId}
               />
             </div>
 
@@ -5930,15 +6180,18 @@ function CentralPage() {
                   </Select>
                 </div>
               </div>
-              <div className="flex gap-2 items-center">
-                <span className="font-medium text-muted-foreground min-w-[88px]">Placa:</span>
-                <Input
-                  className="h-8 text-sm flex-1"
-                  placeholder="Opcional — ex: ABC1D23"
-                  value={ticketPlate}
-                  onChange={(e) => setTicketPlate(e.target.value.toUpperCase().replace(/\s|-/g, ""))}
-                  maxLength={8}
-                />
+              <div className="flex gap-2 items-start">
+                <span className="font-medium text-muted-foreground min-w-[88px] pt-2">Placa(s):</span>
+                <div className="flex-1">
+                  <CampoPlacas
+                    placas={placasFinalizar}
+                    onChange={setPlacasFinalizar}
+                    variosChamados={variosChamados}
+                    onVariosChamados={setVariosChamados}
+                    detectadas={detectedPlates}
+                    semVariosChamados={!!linkedTicketId}
+                  />
+                </div>
               </div>
               <div className="flex gap-2">
                 <span className="font-medium text-muted-foreground min-w-[88px]">Descrição:</span>
@@ -5978,6 +6231,11 @@ function CentralPage() {
                 if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
                   notesToSend = buildTesteEquipamentoNotes(teData, notesToSend);
                 }
+                // Várias placas num chamado só: todas vão na observação.
+                const abrirVarios = !linkedTicketId && variosChamados && placasFinalizar.length > 1;
+                if (!linkedTicketId && !abrirVarios && placasFinalizar.length > 1) {
+                  notesToSend = notasComPlacas(notesToSend, placasFinalizar);
+                }
                 // Persist plate if changed (somente quando não está vinculando a outro protocolo)
                 if (!linkedTicketId && currentTicket && ticketPlate !== (currentTicket.plate || "")) {
                   updatePlateMutation.mutate(ticketPlate);
@@ -5989,6 +6247,7 @@ function CentralPage() {
                   skipClosingMessage: canSkipClosing && skipClosingMessage,
                   escalateGestao: isAdmin && escalateToGestao,
                   linkedTicketId: linkedTicketId || undefined,
+                  placasExtras: abrirVarios ? placasFinalizar.slice(1) : undefined,
                 });
                 setShowFinalizeReview(false);
               }}
@@ -6244,10 +6503,41 @@ function CentralPage() {
               Nova Conversa
             </DialogTitle>
             <DialogDescription>
-              Selecione um contato salvo ou informe o telefone manualmente.
+              {modoAgendamento && !newChatCanal
+                ? "Por qual empresa a conversa vai sair?"
+                : "Selecione um contato salvo ou informe o telefone manualmente."}
             </DialogDescription>
           </DialogHeader>
 
+          {modoAgendamento && !newChatCanal ? (
+            <div className="grid gap-2 mt-2">
+              {(channels as any[]).map((ch: any) => (
+                <Button
+                  key={ch.id}
+                  variant="outline"
+                  className="h-auto py-3 justify-start"
+                  onClick={() => {
+                    setNewChatCanal(ch.id);
+                    setSelectedChannelId(ch.id);
+                    setNewChatTab("saved");
+                    setNewChatPickedContact(null);
+                    setNewChatPhone("");
+                  }}
+                >
+                  <div className="text-left">
+                    <p className="font-medium">{empresaDosCanais[ch.id] || "Online Rastreamento"}</p>
+                    <p className="text-[11px] text-muted-foreground">WhatsApp {ch.name}</p>
+                  </div>
+                </Button>
+              ))}
+            </div>
+          ) : (<>
+          {modoAgendamento && (
+            <div className="flex items-center justify-between rounded-md border bg-muted/40 px-3 py-1.5 text-xs mt-1">
+              <span>Saindo por: <strong>{empresaDosCanais[newChatCanal] || "Online Rastreamento"}</strong></span>
+              <Button variant="ghost" size="sm" className="h-6 px-2 text-xs" onClick={() => setNewChatCanal("")}>Trocar</Button>
+            </div>
+          )}
           <Tabs value={newChatTab} onValueChange={(v) => setNewChatTab(v as "saved" | "manual" | "groups")} className="mt-2">
             <TabsList className="grid grid-cols-3 w-full">
               <TabsTrigger value="saved" className="gap-1.5">
@@ -6262,13 +6552,24 @@ function CentralPage() {
             </TabsList>
 
             <TabsContent value="saved" className="space-y-3 mt-3">
-              <ContactPicker
-                selectedId={newChatPickedContact?.id}
-                onSelect={(c) => {
-                  setNewChatPickedContact(c);
-                  setNewChatPhone(c.phone);
-                }}
-              />
+              {empresaDosCanais[selectedChannelId] ? (
+                <ContatosDoCanal
+                  channelId={selectedChannelId}
+                  selectedId={newChatPickedContact?.id}
+                  onSelect={(c) => {
+                    setNewChatPickedContact(c);
+                    setNewChatPhone(c.phone);
+                  }}
+                />
+              ) : (
+                <ContactPicker
+                  selectedId={newChatPickedContact?.id}
+                  onSelect={(c) => {
+                    setNewChatPickedContact(c);
+                    setNewChatPhone(c.phone);
+                  }}
+                />
+              )}
               {newChatPickedContact && (
                 <div className="rounded-md border bg-accent/40 px-3 py-2 text-xs flex items-center justify-between">
                   <div className="min-w-0">
@@ -6398,6 +6699,7 @@ function CentralPage() {
               </Button>
             </div>
           )}
+          </>)}
         </DialogContent>
       </Dialog>
 
@@ -6493,6 +6795,39 @@ function CentralPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <NovoAgendamentoDialog
+        open={painelAgendar}
+        onClose={() => setPainelAgendar(false)}
+        onCreated={() => toast.success(`OS criada no ${empresaDaConversa || "Seu Instalador"}.`)}
+        conversaSeuInstaladorId={ehOutraEmpresa ? selectedChatId : undefined}
+        contatoInicial={{
+          nome: String(chatDetail?.contact?.name || chatDetail?.description || "").split("|")[0].trim() || undefined,
+          telefone: contactPhone || undefined,
+        }}
+      />
+
+      <FinalizarOutraEmpresa
+        aberto={finalizarOutraEmpresa}
+        aoFechar={() => setFinalizarOutraEmpresa(false)}
+        chatId={selectedChatId}
+        channelId={selectedChannelId}
+        empresa={empresaDosCanais[selectedChannelId] || ""}
+        finalizar={async () => {
+          const chatFinalizado = selectedChatId;
+          await finalizeChat({ data: { channelId: selectedChannelId, chatId: chatFinalizado }, ...await getAuthHeaders() });
+          // Finaliza também no chat do sistema do Seu Instalador (não bloqueia a finalização aqui).
+          if (/instalador/i.test(empresaDosCanais[selectedChannelId] || "")) {
+            try {
+              await finalizarConversaNoSeuInstalador({ data: { chatId: chatFinalizado }, ...await getAuthHeaders() });
+            } catch (e: any) {
+              toast.warning(`Finalizada aqui, mas não no sistema do Seu Instalador: ${e?.message || "falha na integração"}`);
+            }
+          }
+          setSelectedChatId("");
+          await queryClient.invalidateQueries({ queryKey: ["all-open-chats"] });
+        }}
+      />
 
       {/* Floating chat windows layer */}
       <FloatingChatsLayer onOpenInPanel={(id) => setSelectedChatId(id)} />

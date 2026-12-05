@@ -14,7 +14,7 @@ import {
 } from "@/lib/business-hours.server";
 import { evaluateMessageTriggers } from "@/lib/message-triggers.server";
 import { processNoCommAutomation } from "@/lib/no-comm-automation.server";
-import { evaluateInboundForAutoReply, isAutoReplyGloballyEnabled, isObserveOnlyActive } from "@/lib/bot-auto-reply.server";
+import { evaluateInboundForAutoReply, isAutoReplyGloballyEnabled, isObserveOnlyActive, testeManualPermitido } from "@/lib/bot-auto-reply.server";
 
 // Z-API webhook payload (loose schema — Z-API sends many event shapes)
 const PayloadSchema = z.object({
@@ -160,10 +160,15 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
         // Validate webhook secret
         const { data: channel, error: chErr } = await supabaseAdmin
           .from("channels")
-          .select("id, webhook_secret, is_active")
+          .select("id, webhook_secret, is_active, setor_padrao, encaminhar_webhook_url, empresa")
           .eq("id", channelId)
           .single();
         if (chErr || !channel) return new Response("Channel not found", { status: 404 });
+        // Setor em que as conversas novas deste canal entram (Central de Agendamento: canal do Seu Instalador).
+        const SETOR_ENTRADA = String((channel as any).setor_padrao || "").trim() || "Atendimento";
+        // Canal de outra empresa (ex.: Seu Instalador): sem as automações da Online (menu, fora do horário,
+        // redirecionamento de operador offline, mensagem de inatividade, robô).
+        const SEM_AUTOMACOES = !!String((channel as any).empresa || "").trim();
         if (!channel.webhook_secret || !safeEqual(providedSecret, channel.webhook_secret)) {
           return new Response("Invalid secret", { status: 401 });
         }
@@ -172,6 +177,18 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
         try {
           const raw = await request.text();
           body = raw ? JSON.parse(raw) : {};
+          // Cópia do aviso para outro sistema (ex.: Seu Instalador no Lovable), sem esperar a resposta.
+          const destinoCopia = String((channel as any).encaminhar_webhook_url || "").trim();
+          if (destinoCopia && /^https:\/\//i.test(destinoCopia)) {
+            fetch(destinoCopia, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: raw,
+              signal: AbortSignal.timeout(8000),
+            }).then((r) => {
+              if (!r.ok) console.warn(`[zapi-webhook] cópia para outro sistema respondeu ${r.status}`);
+            }).catch((e) => console.warn("[zapi-webhook] cópia para outro sistema falhou:", e?.message ?? e));
+          }
         } catch {
           return new Response("Invalid JSON", { status: 400 });
         }
@@ -190,7 +207,7 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
         // restante do trabalho silenciosamente em vez de bloquear o webhook.
         const PROCESS_BUDGET_MS = 10_000;
         const processing = (async () => {
-          await processWebhookPayload({ channelId, p });
+          await processWebhookPayload({ channelId, p, SETOR_ENTRADA, SEM_AUTOMACOES });
         })().catch((err) => {
           console.error("[zapi-webhook] processing error:", err);
         });
@@ -214,7 +231,17 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
   },
 });
 
-async function processWebhookPayload({ channelId, p }: { channelId: string; p: any }) {
+async function processWebhookPayload({
+  channelId,
+  p,
+  SETOR_ENTRADA,
+  SEM_AUTOMACOES,
+}: {
+  channelId: string;
+  p: any;
+  SETOR_ENTRADA: string;
+  SEM_AUTOMACOES: boolean;
+}) {
 
         // DeliveryCallback (variação Z-API para grupos): apenas confirmação
         // de entrega ao destinatário. Sem ids/status úteis aqui — silenciamos
@@ -544,7 +571,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
 
           // Se a mensagem for do cliente, verificar se o operador responsável está offline
           // para realizar o redirecionamento automático.
-          if (!p.fromMe && !isGroupMessage) {
+          if (!p.fromMe && !isGroupMessage && !SEM_AUTOMACOES) {
             try {
               const { data: offlineCfg } = await supabaseAdmin
                 .from("offline_routing_settings")
@@ -880,7 +907,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             // fiquem presos no bot sem responsável quando o cliente não escolhe
             // uma opção do menu.
             let initialAssigned: string | null = null;
-            const initialSector = "Atendimento";
+            const initialSector = SETOR_ENTRADA;
             initialAssigned = await pickLeastLoadedAgent(initialSector);
             if (!initialAssigned) {
               initialAssigned = await pickLeastLoadedAgentAny(initialSector);
@@ -1072,12 +1099,12 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
               // Se o chat já tinha um responsável definido manualmente,
               // mantemos esse operador em vez de sortear outro.
               let picked = ((existing as any).assigned_to as string | null) || null;
-              if (!picked) picked = await pickLeastLoadedAgent("Atendimento");
-              if (!picked) picked = await pickLeastLoadedAgentAny("Atendimento");
+              if (!picked) picked = await pickLeastLoadedAgent(SETOR_ENTRADA);
+              if (!picked) picked = await pickLeastLoadedAgentAny(SETOR_ENTRADA);
               baseUpdate.bot_state = {};
               baseUpdate.inactivity_message_sent_at = null;
               isNewConversation = true;
-              baseUpdate.sector_name = "Atendimento";
+              baseUpdate.sector_name = SETOR_ENTRADA;
               baseUpdate.assigned_to = picked;
               baseUpdate.status = picked ? "em_atendimento" : "aguardando";
               if (isPendingResolve) {
@@ -1120,14 +1147,14 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                   currentStatus !== "finalizado" && currentStatus !== "bot";
                 const shouldAutoAssign = !currentAssigned && eligibleStatus;
                 if (shouldAutoAssign) {
-                  let picked = await pickLeastLoadedAgent("Atendimento");
-                  if (!picked) picked = await pickLeastLoadedAgentAny("Atendimento");
+                  let picked = await pickLeastLoadedAgent(SETOR_ENTRADA);
+                  if (!picked) picked = await pickLeastLoadedAgentAny(SETOR_ENTRADA);
                   if (picked) {
                     await supabaseAdmin
                       .from("zapi_chats")
                       .update({
                         assigned_to: picked,
-                        sector_name: "Atendimento",
+                        sector_name: SETOR_ENTRADA,
                         status: "em_atendimento",
                       } as any)
                       .eq("id", chatId);
@@ -1165,6 +1192,21 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             const participantName = isGroupMessage && !p.fromMe
               ? (p.senderName || null)
               : null;
+
+            // Guarda o código interno (LID) do remetente ligado ao telefone e ao nome,
+            // para as marcações (@código) aparecerem com o nome no chat.
+            try {
+              const lidRaw = isGroupMessage ? p.participantLid : (p.senderLid || p.chatLid || null);
+              const lidDig = lidRaw ? String(lidRaw).replace(/\D/g, "") : "";
+              const foneDig = isGroupMessage ? (participantPhone || "") : String(phone || "").replace(/\D/g, "");
+              if (!p.fromMe && lidDig.length >= 14 && /^\d{10,13}$/.test(foneDig)) {
+                const nomeLid = String((isGroupMessage ? p.senderName : (p.chatName || p.senderName)) || "").trim() || null;
+                await supabaseAdmin.from("whatsapp_lids" as any).upsert(
+                  { lid: lidDig, phone: foneDig, ...(nomeLid ? { nome: nomeLid } : {}), atualizado_em: new Date().toISOString() } as any,
+                  { onConflict: "lid" },
+                );
+              }
+            } catch { /* não atrapalha o recebimento */ }
 
             // ECHO GUARD: Z-API às vezes entrega como ReceivedCallback (fromMe=false)
             // o eco da própria mensagem que ACABAMOS de enviar — especialmente quando
@@ -1221,6 +1263,25 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
               participantName,
               participantPhone,
             });
+
+            // Áudio do cliente: transcreve (se configurado) para o operador ler e o robô entender.
+            let textoParaRobo = text;
+            if (!p.fromMe && !isGroupMessage && mediaType === "audio" && mediaUrl) {
+              try {
+                const { transcricaoConfigurada, transcreverAudio } = await import("@/lib/transcricao.server");
+                if (transcricaoConfigurada()) {
+                  const transcrito = await transcreverAudio(mediaUrl);
+                  if (transcrito) {
+                    let upd = supabaseAdmin.from("zapi_messages").update({ transcricao: transcrito } as any).eq("chat_id", chatId);
+                    upd = p.messageId ? upd.eq("zapi_message_id", p.messageId) : upd.eq("media_url", mediaUrl);
+                    await upd;
+                    textoParaRobo = transcrito;
+                  }
+                }
+              } catch (trErr) {
+                console.warn("[zapi-webhook] transcrição falhou:", trErr);
+              }
+            }
 
             // Evaluate keyword-trigger rules on inbound messages (inclui grupos)
             if (!p.fromMe && text) {
@@ -1308,7 +1369,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             }
 
             // Automação "Sem comunicação" — inbound + outbound
-            if (text) {
+            if (text && !SEM_AUTOMACOES) {
               try {
                 const { data: chatRow2 } = await supabaseAdmin
                   .from("zapi_chats")
@@ -1334,7 +1395,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
             // ela obedece apenas à configuração de Horário de Atendimento.
             // As automações do robô (assunto/IA/fluxo) continuam respeitando o
             // interruptor global do robô.
-            if (!p.fromMe && text && !isGroupMessage && !justReopenedSilently) {
+            if (!p.fromMe && text && !isGroupMessage && !justReopenedSilently && !SEM_AUTOMACOES) {
               try {
                 // Checa horário de funcionamento ANTES do bot
                 const bh = await loadBusinessHoursSettings(supabaseAdmin);
@@ -1378,15 +1439,16 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                     }
                   }
                 } else if (!(await isAutoReplyGloballyEnabled())) {
-                  // Robô desligado, mas em modo observação: só classifica e registra (nada é enviado).
-                  if (await isObserveOnlyActive()) {
+                  // Robô desligado, mas em modo observação (só classifica e registra) ou com teste manual
+                  // permitido (responde só nas conversas em que o robô foi ligado).
+                  if ((await isObserveOnlyActive()) || (await testeManualPermitido())) {
                     try {
                       await evaluateInboundForAutoReply({
                         channelId,
                         chatId,
                         phone,
                         contactName: p.senderName || existing?.contact_name || null,
-                        incomingText: text,
+                        incomingText: textoParaRobo,
                         messageId: p.messageId || null,
                       });
                     } catch (obsErr) {
@@ -1402,7 +1464,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                       chatId,
                       phone,
                       contactName: p.senderName || existing?.contact_name || null,
-                      incomingText: text,
+                      incomingText: textoParaRobo,
                       messageId: p.messageId || null,
                     });
                   } catch (arErr) {
@@ -1416,7 +1478,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
                       chatId,
                       phone,
                       contactName: p.senderName || existing?.contact_name || null,
-                      incomingText: text,
+                      incomingText: textoParaRobo,
                     });
                   }
                 }
@@ -1427,7 +1489,7 @@ async function processWebhookPayload({ channelId, p }: { channelId: string; p: a
 
             // Mensagem de Inatividade: depois das boas-vindas/menu do bot, uma
             // única vez por conversa nova; grupos ficam de fora.
-            if (!p.fromMe && !isGroupMessage) {
+            if (!p.fromMe && !isGroupMessage && !SEM_AUTOMACOES) {
               try {
                 await sendInactivityMessageOnce(channelId, chatId, phone, outOfHoursNow);
               } catch (e) {

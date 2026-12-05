@@ -1,3 +1,11 @@
+import { ReescreverNoPadrao } from "@/components/robo/reescrever-padrao";
+import { PADRAO_ESCRITA_PADRAO } from "@/lib/bot-aprendizado";
+import { EvolucaoMeta } from "@/components/robo/evolucao-meta";
+import { ConversasComRobo } from "@/components/robo/conversas-com-robo";
+import { ModoConversaRobo } from "@/components/robo/modo-conversa";
+import { Aprendizado } from "@/components/robo/aprendizado";
+import { ValidarAvaliacoes } from "@/components/robo/validar-avaliacoes";
+import { GraduationCap, Target, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,10 +20,25 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
-import { Bot, Plus, Pencil, Trash2, FlaskConical, Lightbulb, BarChart3 } from "lucide-react";
+import {
+  Bot, Plus, Pencil, Trash2, FlaskConical, Lightbulb, Sparkles, X, ListChecks, Settings2, Eye, Send, PowerOff,
+  MessageSquareWarning,
+} from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import { CATALOG, type CatalogEntry } from "@/lib/bot-catalog";
 import { testBotAutoReply, getBotAutoReplyInsights, suggestBotAutoReplyRules } from "@/lib/bot-auto-reply.functions";
+import { chavesDoModo, contagemDoAssunto, modoDoRobo, separarRuido, type ModoRobo } from "@/lib/bot-sugestoes";
+
+const CHAVE_DESCARTADAS = "robo-atendimento:descartadas";
+const lerDescartadas = (): Set<string> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(CHAVE_DESCARTADAS) || "[]");
+    return new Set(Array.isArray(v) ? v.map(String) : []);
+  } catch {
+    return new Set();
+  }
+};
 
 type Settings = {
   id: string;
@@ -30,8 +53,10 @@ type Settings = {
   skip_when_ticket_open: boolean;
   fallback_enabled: boolean;
   fallback_text: string;
+  padrao_escrita?: string | null;
   ai_enabled: boolean;
   ai_min_confidence: number;
+  permite_teste_manual?: boolean;
 };
 
 type Rule = {
@@ -122,6 +147,13 @@ export function BotAutoReplyConfig() {
   const [testing, setTesting] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [fromSuggestion, setFromSuggestion] = useState<any | null>(null);
+  const [mostrarRuido, setMostrarRuido] = useState(false);
+  const [descartadas, setDescartadas] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : lerDescartadas()));
+  const salvarDescartadas = (novo: Set<string>) => {
+    setDescartadas(novo);
+    try { localStorage.setItem(CHAVE_DESCARTADAS, JSON.stringify([...novo].slice(-500))); } catch { /* navegador sem armazenamento */ }
+  };
 
   const { data: settings } = useQuery<Settings | null>({
     queryKey: ["bot-auto-reply-settings"],
@@ -197,10 +229,11 @@ export function BotAutoReplyConfig() {
     qc.invalidateQueries({ queryKey: ["bot-auto-reply-rules"] });
   };
 
-  const openCreate = () => { setEditing(null); setForm(EMPTY_FORM); setDialogOpen(true); };
+  const openCreate = () => { setEditing(null); setFromSuggestion(null); setForm(EMPTY_FORM); setDialogOpen(true); };
 
   const openEdit = (r: Rule) => {
     setEditing(r);
+    setFromSuggestion(null);
     setForm({
       name: r.name,
       is_enabled: r.is_enabled,
@@ -247,7 +280,9 @@ export function BotAutoReplyConfig() {
       ? await supabase.from("bot_auto_reply_rules" as any).update(payload).eq("id", editing.id)
       : await supabase.from("bot_auto_reply_rules" as any).insert(payload);
     if (error) { toast.error(error.message); return; }
-    toast.success(editing ? "Automação atualizada" : "Automação criada");
+    toast.success(editing ? "Assunto atualizado" : "Assunto criado");
+    if (fromSuggestion) setSuggestions((prev) => prev.filter((x) => x !== fromSuggestion));
+    setFromSuggestion(null);
     setDialogOpen(false);
     qc.invalidateQueries({ queryKey: ["bot-auto-reply-rules"] });
   };
@@ -290,24 +325,25 @@ export function BotAutoReplyConfig() {
     }
   };
 
-  const createFromSuggestion = async (s: any) => {
-    const { error } = await supabase.from("bot_auto_reply_rules" as any).insert({
-      name: s.name,
-      keywords: s.keywords,
-      reply_text: s.reply_text,
-      required_fields: toCanonicalList(s.required_fields || []),
-      target_sector: "Atendimento",
-    } as any);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Automação criada a partir da sugestão");
-    setSuggestions((prev) => prev.filter((x) => x !== s));
-    qc.invalidateQueries({ queryKey: ["bot-auto-reply-rules"] });
+  /** Abre o formulário já preenchido com a sugestão da IA, para revisar antes de criar. */
+  const reviewSuggestion = (sug: any) => {
+    setEditing(null);
+    setFromSuggestion(sug);
+    setForm({
+      ...EMPTY_FORM,
+      name: String(sug.name || ""),
+      keywords: (sug.keywords || []).join(", "),
+      reply_text: String(sug.reply_text || ""),
+      required_fields: toCanonicalList(sug.required_fields || []),
+    });
+    setDialogOpen(true);
   };
 
   /** Cria uma automação já preenchida com a pergunta que o robô não entendeu. */
   const createFromQuestion = (sample: { text: string; suggestedKeywords: string[] }) => {
     const words = sample.suggestedKeywords.length ? sample.suggestedKeywords : [sample.text.trim()];
     setEditing(null);
+    setFromSuggestion(null);
     setForm({
       ...EMPTY_FORM,
       name: sample.text.trim().slice(0, 60),
@@ -336,459 +372,571 @@ export function BotAutoReplyConfig() {
     qc.invalidateQueries({ queryKey: ["bot-auto-reply-insights"] });
   };
 
+  const modo = modoDoRobo(settings);
+  const naoEntendidas = (insights?.unmatchedSamples ?? []).filter((m) => !descartadas.has(m.text));
+  const { uteis: perguntasUteis, ruido: perguntasRuido } = separarRuido(naoEntendidas);
+  const perguntasVisiveis = mostrarRuido ? naoEntendidas : perguntasUteis;
+  const catalogoDisponivel = CATALOG.filter((e) => !enabledCatalogKeys.has(e.catalog_key));
+  const totalSugestoes = suggestions.length + perguntasUteis.length;
+  const totalAnalisadas =
+    (insights?.totals.sent ?? 0) + (insights?.totals.simulated ?? 0) + (insights?.totals.unmatched ?? 0) + (insights?.totals.skipped ?? 0);
+  const duvidas = contagemDoAssunto("Dúvida (resposta padrão)", insights?.topIntents);
+  const pct = (n: number) => (totalAnalisadas ? Math.round((n * 100) / totalAnalisadas) : 0);
+
+  const MODOS: Array<{ key: ModoRobo; titulo: string; texto: string; icone: any }> = [
+    { key: "desligado", titulo: "Desligado", texto: "Não lê nem responde.", icone: PowerOff },
+    { key: "observando", titulo: "Observando", texto: "Classifica e registra, sem enviar nada.", icone: Eye },
+    { key: "respondendo", titulo: "Respondendo", texto: "Responde os clientes de verdade.", icone: Send },
+  ];
+
   return (
     <div className="space-y-6">
+      {/* Situação: modo + números */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Bot className="h-5 w-5" /> Robô de Atendimento
-          </CardTitle>
-          <CardDescription>
-            Recebe a conversa antes do operador, responde saudações e coleta os dados que faltam.
-            As configurações valem para toda a empresa.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div>
-              <Label className="text-base">Robô ativo</Label>
-              <p className="text-sm text-muted-foreground">Liga ou desliga o atendimento automático.</p>
-            </div>
-            <Switch
-              checked={!!settings?.is_enabled}
-              onCheckedChange={(v) => patchSettings({ is_enabled: v })}
-            />
-          </div>
-
-          {settings && !settings.is_enabled && (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-              <p className="font-medium">Robô inativo — automações em silêncio</p>
-              <p className="mt-1">
-                Com o robô desligado, o sistema não envia menu de opções, respostas por
-                assunto/IA nem cobrança de inatividade.
-              </p>
-              <p className="mt-1">
-                A mensagem de fora do horário, a mensagem de finalização e a pesquisa de
-                satisfação são independentes e continuam sendo enviadas.
-              </p>
-            </div>
-          )}
-
-
-
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div>
-              <Label className="text-base">Modo observação</Label>
-              <p className="text-sm text-muted-foreground">
-                O robô identifica o assunto e registra, mas não envia nada ao cliente.
-              </p>
-            </div>
-            <Switch
-              checked={!!settings?.observe_only}
-              onCheckedChange={(v) => patchSettings({ observe_only: v })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border p-4">
-            <div>
-              <Label className="text-base">Não responder quem já tem chamado aberto</Label>
-              <p className="text-sm text-muted-foreground">Evita mensagem automática em atendimentos em andamento.</p>
-            </div>
-            <Switch
-              checked={!!settings?.skip_when_ticket_open}
-              onCheckedChange={(v) => patchSettings({ skip_when_ticket_open: v })}
-            />
-          </div>
-
-          <div className="space-y-3 rounded-lg border p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <Label className="text-base">Resposta para dúvidas</Label>
-                <p className="text-sm text-muted-foreground">
-                  Quando a mensagem não for claramente um dos assuntos cadastrados (texto longo,
-                  vários pedidos ou pergunta aberta), o robô envia apenas esta resposta.
-                </p>
-              </div>
-              <Switch
-                checked={settings?.fallback_enabled !== false}
-                onCheckedChange={(v) => patchSettings({ fallback_enabled: v })}
-              />
-            </div>
-            <Textarea
-              rows={2}
-              value={settings?.fallback_text ?? ""}
-              placeholder="Um momento, por favor, que estou verificando."
-              onChange={(e) => patchSettings({ fallback_text: e.target.value })}
-            />
-          </div>
-
-          <div className="space-y-3 rounded-lg border p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <Label className="text-base">Entendimento por IA</Label>
-                <p className="text-sm text-muted-foreground">
-                  Quando as palavras-chave não resolverem, a IA lê a mensagem e escolhe o assunto
-                  mais provável do catálogo. Só quando ela também não tiver certeza é que entra a
-                  resposta de dúvida.
-                </p>
-              </div>
-              <Switch
-                checked={settings?.ai_enabled !== false}
-                onCheckedChange={(v) => patchSettings({ ai_enabled: v })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Certeza mínima da IA (%)</Label>
-              <Input
-                type="number"
-                min={10}
-                max={100}
-                value={Math.round((settings?.ai_min_confidence ?? 0.6) * 100)}
-                onChange={(e) =>
-                  patchSettings({
-                    ai_min_confidence:
-                      Math.min(100, Math.max(10, Number(e.target.value) || 60)) / 100,
-                  })
-                }
-              />
-              <p className="text-xs text-muted-foreground">
-                Quanto maior, mais conservador: a IA só responde quando tiver bastante certeza.
-              </p>
-            </div>
-          </div>
-
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Espera da saudação (segundos)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={settings?.greeting_seconds ?? 10}
-                onChange={(e) => patchSettings({ greeting_seconds: Math.max(0, Number(e.target.value) || 0) })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Segunda cobrança (minutos)</Label>
-              <Input
-                type="number"
-                min={0}
-                value={settings?.follow_up_minutes ?? 10}
-                onChange={(e) => patchSettings({ follow_up_minutes: Math.max(0, Number(e.target.value) || 0) })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Início do horário de atuação</Label>
-              <Input
-                type="time"
-                value={settings?.start_hour ?? "08:00"}
-                onChange={(e) => patchSettings({ start_hour: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Fim do horário de atuação</Label>
-              <Input
-                type="time"
-                value={settings?.end_hour ?? "18:00"}
-                onChange={(e) => patchSettings({ end_hour: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Máximo de respostas por conversa</Label>
-              <Input
-                type="number"
-                min={1}
-                value={settings?.max_replies_per_chat ?? 2}
-                onChange={(e) => patchSettings({ max_replies_per_chat: Math.max(1, Number(e.target.value) || 1) })}
-              />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <FlaskConical className="h-4 w-4" /> Testar uma mensagem
-          </CardTitle>
-          <CardDescription>
-            Digite uma frase do cliente e veja qual automação responderia. Nada é enviado.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="flex gap-2">
-            <Input
-              value={testText}
-              onChange={(e) => setTestText(e.target.value)}
-              placeholder="Ex.: preciso do relatório da ABC1D23 de 01/09 a 10/09"
-              onKeyDown={(e) => { if (e.key === "Enter") runTest(); }}
-            />
-            <Button onClick={runTest} disabled={testing}>{testing ? "Testando..." : "Testar"}</Button>
-          </div>
-          {testResult && (
-            <div className="rounded-lg border p-4 text-sm space-y-2">
-              {testResult.matched ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={testResult.isFallback ? "secondary" : "default"}>
-                      {testResult.ruleName}
-                    </Badge>
-                    {testResult.sector && <Badge variant="outline">{testResult.sector}</Badge>}
-                    {testResult.isFallback && (
-                      <span className="text-xs text-muted-foreground">
-                        Tratado como dúvida: o robô só avisa que está verificando.
-                      </span>
-                    )}
-                  </div>
-                  <p className="whitespace-pre-line text-muted-foreground">{testResult.replyPreview}</p>
-                  {!!testResult.requiredFields?.length && (
-                    <p className="text-xs text-muted-foreground">
-                      Dados pedidos:{" "}
-                      {testResult.requiredFields
-                        .map((f: string) => FIELD_LABEL[canonicalField(f) || ""] || f)
-                        .join(", ")}
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Reconhecido na mensagem:{" "}
-                    {Object.keys(testResult.collected || {}).length
-                      ? Object.entries(testResult.collected as Record<string, string>)
-                          .map(([k, v]) => `${FIELD_LABEL[k] || k}: ${v}`)
-                          .join(" · ")
-                      : "—"}
-                  </p>
-                  {!!testResult.missingFields?.length && (
-                    <p className="text-xs text-muted-foreground">
-                      Ainda falta:{" "}
-                      {testResult.missingFields
-                        .map((f: string) => FIELD_LABEL[f] || f)
-                        .join(", ")}
-                    </p>
-                  )}
-                  {testResult.dataComplete && (
-                    <p className="text-xs text-muted-foreground">
-                      {testResult.willReply
-                        ? "O cliente já enviou tudo — o robô usaria a resposta de confirmação."
-                        : "O cliente já enviou tudo e não há resposta de confirmação — o robô ficaria calado e passaria ao operador."}
-                    </p>
-                  )}
-
-                </>
-              ) : (
-                <p className="text-muted-foreground">
-                  Nenhuma automação responderia — a conversa seguiria direto para o operador.
-                </p>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Catálogo de sugestões prontas</CardTitle>
-          <CardDescription>
-            Habilite com um clique. Cada uma já vem com texto e os dados que o robô deve pedir.
-            No modo observação, o robô já classifica as mensagens nestes assuntos mesmo antes de habilitar; o número mostra quantas chegaram nos últimos 30 dias.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {CATALOG.map((entry) => {
-              const already = enabledCatalogKeys.has(entry.catalog_key);
-              const seen = insights?.topIntents.find((t) => t.name === entry.name)?.count ?? 0;
-              return (
-                <div key={entry.catalog_key} className="flex flex-col gap-2 rounded-lg border p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">
-                      {entry.name}
-                      <Badge variant={seen ? "default" : "outline"} className="ml-2 align-middle" title="Mensagens classificadas neste assunto nos últimos 30 dias">
-                        {seen} msg
-                      </Badge>
+        <CardContent className="space-y-5 pt-6">
+          <div className="space-y-2">
+            <Label className="text-base">Como o robô está trabalhando</Label>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {MODOS.map((m) => {
+                const ativo = modo === m.key;
+                const Icone = m.icone;
+                return (
+                  <button
+                    key={m.key}
+                    type="button"
+                    onClick={() => {
+                      if (m.key === modo) return;
+                      if (m.key === "respondendo" && !confirm("O robô vai responder os clientes de verdade no WhatsApp. Confirma?")) return;
+                      patchSettings(chavesDoModo(m.key));
+                    }}
+                    className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors ${
+                      ativo
+                        ? m.key === "respondendo"
+                          ? "border-green-600 bg-green-50 dark:bg-green-950/30"
+                          : m.key === "observando"
+                            ? "border-amber-500 bg-amber-50 dark:bg-amber-950/30"
+                            : "border-foreground/40 bg-muted"
+                        : "hover:bg-muted/50"
+                    }`}
+                  >
+                    <Icone className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      <span className="block text-sm font-medium">{m.titulo}</span>
+                      <span className="block text-xs text-muted-foreground">{m.texto}</span>
                     </span>
-                    <Button
-                      size="sm"
-                      variant={already ? "secondary" : "default"}
-                      disabled={already}
-                      onClick={() => enableFromCatalog(entry)}
-                    >
-                      {already ? "Habilitada" : "Habilitar"}
-                    </Button>
-                  </div>
-                  {entry.required_fields.length ? (
-                    <div className="flex flex-wrap gap-1">
-                      {entry.required_fields.map((f) => (
-                        <Badge key={f} variant="outline">{f}</Badge>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="text-xs text-muted-foreground">Sem dados obrigatórios</span>
-                  )}
-                  <p className="whitespace-pre-line text-sm text-muted-foreground">{entry.reply_text}</p>
-                </div>
-              );
-            })}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <div>
-            <CardTitle>Automações ativas</CardTitle>
-            <CardDescription>
-              Edite nome, palavras-chave, texto, dados obrigatórios, fila de destino e prioridade.
-            </CardDescription>
-          </div>
-          <Button size="sm" onClick={openCreate}>
-            <Plus className="mr-2 h-4 w-4" /> Criar automação
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {rules.length === 0 ? (
-            <div className="py-6 text-center text-sm text-muted-foreground">
-              Nenhuma automação. Habilite uma do catálogo acima ou crie uma nova.
+                  </button>
+                );
+              })}
             </div>
-          ) : (
-            <div className="space-y-3">
-              {rules.map((r) => (
-                <div key={r.id} className="flex items-start justify-between gap-4 rounded-lg border p-4">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{r.name}</span>
-                      {r.target_sector && <Badge variant="secondary">{r.target_sector}</Badge>}
-                      {r.from_catalog && <Badge variant="outline">catálogo</Badge>}
-                      {r.is_greeting && <Badge variant="outline">saudação</Badge>}
-                    </div>
-                    {!!(r.keywords || []).length && (
-                      <p className="truncate text-xs text-muted-foreground">
-                        Palavras-chave: {(r.keywords || []).join(", ")}
-                      </p>
-                    )}
-                    <p className="whitespace-pre-line text-sm text-muted-foreground">{r.reply_text}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Switch checked={r.is_enabled} onCheckedChange={(v) => toggleRule(r, v)} />
-                    <Button variant="ghost" size="icon" onClick={() => openEdit(r)}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button variant="ghost" size="icon" onClick={() => removeRule(r)}>
-                      <Trash2 className="h-4 w-4 text-destructive" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <BarChart3 className="h-4 w-4" /> Perguntas mais frequentes (30 dias)
-            </CardTitle>
-            <CardDescription>
-              Assuntos detectados, respostas enviadas e mensagens que o robô não entendeu.
-            </CardDescription>
+            {modo !== "respondendo" && (
+              <p className="text-xs text-muted-foreground">
+                Com o robô sem responder, o sistema não envia menu, respostas por assunto/IA nem cobrança de inatividade.
+                Mensagem de fora do horário, de finalização e pesquisa de satisfação continuam sendo enviadas.
+              </p>
+            )}
           </div>
-          <Button size="sm" variant="outline" onClick={loadSuggestions} disabled={suggesting}>
-            <Lightbulb className="mr-2 h-4 w-4" />
-            {suggesting ? "Analisando..." : "Sugerir automações"}
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-4">
+
           <div className="grid gap-3 sm:grid-cols-4">
             {[
-              { label: "Respostas enviadas", value: insights?.totals.sent ?? 0 },
-              { label: "Simuladas", value: insights?.totals.simulated ?? 0 },
-              { label: "Sem automação", value: insights?.totals.unmatched ?? 0 },
-              { label: "Ignoradas", value: insights?.totals.skipped ?? 0 },
+              { label: "Mensagens analisadas (30 dias)", value: totalAnalisadas, hint: null },
+              {
+                label: modo === "respondendo" ? "Respondidas por assunto" : "Respondidas por assunto (simulado)",
+                value: Math.max(0, (insights?.totals.sent ?? 0) + (insights?.totals.simulated ?? 0) - duvidas),
+                hint: `${pct(Math.max(0, (insights?.totals.sent ?? 0) + (insights?.totals.simulated ?? 0) - duvidas))}%`,
+              },
+              { label: "Só \"estou verificando\"", value: duvidas, hint: `${pct(duvidas)}% — quanto menor, melhor` },
+              { label: "Não entendidas", value: insights?.totals.unmatched ?? 0, hint: `${pct(insights?.totals.unmatched ?? 0)}%` },
             ].map((k) => (
               <div key={k.label} className="rounded-lg border p-3">
                 <div className="text-2xl font-semibold">{k.value}</div>
                 <div className="text-xs text-muted-foreground">{k.label}</div>
+                {k.hint && <div className="text-xs text-muted-foreground/80">{k.hint}</div>}
               </div>
             ))}
           </div>
-
-          {!!insights?.topIntents.length && (
-            <div className="space-y-1">
-              <Label>Assuntos mais detectados</Label>
-              {insights.topIntents.map((i) => (
-                <div key={i.name} className="flex items-center justify-between rounded border px-3 py-2 text-sm">
-                  <span>{i.name}</span>
-                  <Badge variant="secondary">{i.count}</Badge>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!!insights?.unmatchedSamples.length && (
-            <div className="space-y-2">
-              <Label>Perguntas mais frequentes sem automação</Label>
-              <p className="text-xs text-muted-foreground">
-                Agrupadas por repetição. Crie uma automação nova ou aplique a pergunta a uma já existente.
-              </p>
-              <div className="max-h-96 space-y-2 overflow-y-auto">
-                {insights.unmatchedSamples.map((m) => (
-                  <div key={m.id} className="space-y-2 rounded-lg border p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-sm">{m.text}</p>
-                      <Badge variant={m.count > 1 ? "default" : "secondary"}>{m.count}x</Badge>
-                    </div>
-                    {!!m.suggestedKeywords.length && (
-                      <p className="text-xs text-muted-foreground">
-                        Palavras-chave sugeridas: {m.suggestedKeywords.join(", ")}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="outline" onClick={() => createFromQuestion(m)}>
-                        <Plus className="mr-1 h-3.5 w-3.5" /> Criar automação
-                      </Button>
-                      <Select onValueChange={(v) => addQuestionToRule(v, m)}>
-                        <SelectTrigger className="h-8 w-[240px]">
-                          <SelectValue placeholder="Aplicar a uma automação..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {rules.map((r) => (
-                            <SelectItem key={r.id} value={r.id}>
-                              {r.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {!!suggestions.length && (
-            <div className="space-y-2">
-              <Label>Sugestões do sistema</Label>
-              {suggestions.map((s, idx) => (
-                <div key={idx} className="space-y-2 rounded-lg border p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{s.name}</span>
-                    <Button size="sm" onClick={() => createFromSuggestion(s)}>Criar automação</Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Palavras-chave: {(s.keywords || []).join(", ")}</p>
-                  <p className="whitespace-pre-line text-sm text-muted-foreground">{s.reply_text}</p>
-                </div>
-              ))}
-            </div>
-          )}
         </CardContent>
       </Card>
+
+      <Tabs defaultValue="sugestoes" className="space-y-4">
+        <TabsList className="flex h-auto flex-wrap justify-start">
+          <TabsTrigger value="sugestoes" className="gap-1">
+            <Lightbulb className="h-3.5 w-3.5" /> Sugestões
+            {totalSugestoes > 0 && <Badge className="ml-1 h-5 px-1.5">{totalSugestoes}</Badge>}
+          </TabsTrigger>
+          <TabsTrigger value="assuntos" className="gap-1">
+            <ListChecks className="h-3.5 w-3.5" /> Assuntos
+            <Badge variant="secondary" className="ml-1 h-5 px-1.5">{rules.filter((r) => r.is_enabled).length}</Badge>
+          </TabsTrigger>
+          <TabsTrigger value="aprendizado" className="gap-1">
+            <GraduationCap className="h-3.5 w-3.5" /> Aprendizado
+          </TabsTrigger>
+          <TabsTrigger value="meta" className="gap-1">
+            <Target className="h-3.5 w-3.5" /> Evolução da meta
+          </TabsTrigger>
+          <TabsTrigger value="avaliacoes" className="gap-1">
+            <ThumbsUp className="h-3.5 w-3.5" /> Avaliações
+          </TabsTrigger>
+          <TabsTrigger value="testar" className="gap-1">
+            <FlaskConical className="h-3.5 w-3.5" /> Testar
+          </TabsTrigger>
+          <TabsTrigger value="config" className="gap-1">
+            <Settings2 className="h-3.5 w-3.5" /> Configurações
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="aprendizado" className="space-y-4"><Aprendizado /></TabsContent>
+        <TabsContent value="meta" className="space-y-4"><EvolucaoMeta /></TabsContent>
+        <TabsContent value="avaliacoes" className="space-y-4"><ValidarAvaliacoes /></TabsContent>
+
+        {/* ---------------- SUGESTÕES ---------------- */}
+        <TabsContent value="sugestoes" className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4" /> Novos assuntos sugeridos pela IA
+                </CardTitle>
+                <CardDescription>
+                  A IA lê as mensagens que o robô não entendeu nos últimos 30 dias e agrupa em assuntos. Revise o texto antes de criar.
+                </CardDescription>
+              </div>
+              <Button size="sm" onClick={loadSuggestions} disabled={suggesting}>
+                <Lightbulb className="mr-2 h-4 w-4" />
+                {suggesting ? "Analisando..." : suggestions.length ? "Gerar de novo" : "Gerar sugestões"}
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {!suggestions.length ? (
+                <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  {suggesting
+                    ? "Lendo as mensagens..."
+                    : "Clique em \"Gerar sugestões\". Leva alguns segundos e nada é criado sem você revisar."}
+                </div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {suggestions.map((s, idx) => (
+                    <div key={idx} className="flex flex-col gap-3 rounded-lg border p-4">
+                      <div className="font-medium">{s.name}</div>
+                      <p className="whitespace-pre-line rounded-md bg-muted/50 p-3 text-sm">{s.reply_text}</p>
+                      {!!(s.required_fields || []).length && (
+                        <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                          Pede: {(s.required_fields || []).map((f: string) => <Badge key={f} variant="outline">{f}</Badge>)}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1">
+                        {(s.keywords || []).slice(0, 10).map((k: string) => (
+                          <Badge key={k} variant="secondary" className="font-normal">{k}</Badge>
+                        ))}
+                      </div>
+                      <div className="mt-auto flex gap-2">
+                        <Button size="sm" onClick={() => reviewSuggestion(s)}>
+                          <Pencil className="mr-1 h-3.5 w-3.5" /> Revisar e criar
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setSuggestions((prev) => prev.filter((x) => x !== s))}>
+                          <X className="mr-1 h-3.5 w-3.5" /> Descartar
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessageSquareWarning className="h-4 w-4" /> Mensagens que o robô não entendeu
+              </CardTitle>
+              <CardDescription>
+                Ensine o robô: crie um assunto novo ou junte a mensagem a um assunto que já existe. Agradecimentos e
+                respostas curtas ("ok", "obrigado", placas soltas) ficam escondidos.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {perguntasUteis.length} para revisar
+                  {perguntasRuido.length > 0 && ` · ${perguntasRuido.length} curtas escondidas`}
+                  {descartadas.size > 0 && ` · ${descartadas.size} ignoradas`}
+                </span>
+                <div className="flex items-center gap-3">
+                  {descartadas.size > 0 && (
+                    <button type="button" className="underline" onClick={() => salvarDescartadas(new Set())}>
+                      Mostrar ignoradas
+                    </button>
+                  )}
+                  <label className="flex items-center gap-2">
+                    <Switch checked={mostrarRuido} onCheckedChange={setMostrarRuido} />
+                    Mostrar curtas
+                  </label>
+                </div>
+              </div>
+              {!perguntasVisiveis.length ? (
+                <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  Nada para revisar agora. 🎉
+                </div>
+              ) : (
+                <div className="max-h-[32rem] divide-y overflow-y-auto rounded-lg border">
+                  {perguntasVisiveis.map((m) => (
+                    <div key={m.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm">"{m.text}"</p>
+                        <p className="text-xs text-muted-foreground">
+                          {m.count > 1 ? `${m.count} vezes` : "1 vez"}
+                          {!!m.suggestedKeywords.length && ` · palavras: ${m.suggestedKeywords.join(", ")}`}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button size="sm" variant="outline" onClick={() => createFromQuestion(m)}>
+                          <Plus className="mr-1 h-3.5 w-3.5" /> Novo assunto
+                        </Button>
+                        <Select onValueChange={(v) => addQuestionToRule(v, m)}>
+                          <SelectTrigger className="h-8 w-[190px]">
+                            <SelectValue placeholder="Juntar a um assunto..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {rules.map((r) => (
+                              <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Ignorar esta mensagem"
+                          onClick={() => salvarDescartadas(new Set([...descartadas, m.text]))}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---------------- ASSUNTOS ---------------- */}
+        <TabsContent value="assuntos" className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-start justify-between gap-4">
+              <div>
+                <CardTitle>Assuntos que o robô responde</CardTitle>
+                <CardDescription>
+                  Cada assunto tem palavras-chave, o texto de resposta e os dados que o robô pede. O número mostra
+                  quantas mensagens caíram nele em 30 dias.
+                </CardDescription>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <ReescreverNoPadrao />
+                <Button size="sm" onClick={openCreate}>
+                  <Plus className="mr-2 h-4 w-4" /> Novo assunto
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {rules.length === 0 ? (
+                <div className="py-6 text-center text-sm text-muted-foreground">
+                  Nenhum assunto ainda. Ative um dos prontos abaixo ou crie um novo.
+                </div>
+              ) : (
+                <div className="divide-y rounded-lg border">
+                  {[...rules]
+                    .sort((a, b) => contagemDoAssunto(b.name, insights?.topIntents) - contagemDoAssunto(a.name, insights?.topIntents))
+                    .map((r) => {
+                      const n = contagemDoAssunto(r.name, insights?.topIntents);
+                      return (
+                        <div key={r.id} className={`flex items-start gap-3 p-3 ${r.is_enabled ? "" : "opacity-60"}`}>
+                          <Switch checked={r.is_enabled} onCheckedChange={(v) => toggleRule(r, v)} className="mt-0.5" />
+                          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openEdit(r)}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{r.name}</span>
+                              <Badge variant={n ? "default" : "outline"} className="h-5 px-1.5">{n} msg</Badge>
+                              {r.target_sector && <Badge variant="secondary">{r.target_sector}</Badge>}
+                              {r.is_greeting && <Badge variant="outline">saudação</Badge>}
+                              {!!(r.required_fields || []).length && (
+                                <span className="text-xs text-muted-foreground">
+                                  pede {(r.required_fields || []).map((f) => FIELD_LABEL[canonicalField(f) || ""] || f).join(", ")}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1 line-clamp-2 whitespace-pre-line text-sm text-muted-foreground">{r.reply_text}</p>
+                          </button>
+                          <div className="flex shrink-0 items-center">
+                            <Button variant="ghost" size="icon" onClick={() => openEdit(r)} title="Editar">
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <Button variant="ghost" size="icon" onClick={() => removeRule(r)} title="Excluir">
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {catalogoDisponivel.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Assuntos prontos para ativar</CardTitle>
+                <CardDescription>Já vêm com texto e os dados que o robô deve pedir. Ative com um clique e ajuste depois.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {catalogoDisponivel.map((entry) => {
+                    const n = contagemDoAssunto(entry.name, insights?.topIntents);
+                    return (
+                      <div key={entry.catalog_key} className="flex flex-col gap-2 rounded-lg border p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium">
+                            {entry.name}
+                            <Badge variant={n ? "default" : "outline"} className="ml-2 align-middle">{n} msg</Badge>
+                          </span>
+                          <Button size="sm" onClick={() => enableFromCatalog(entry)}>Ativar</Button>
+                        </div>
+                        <p className="line-clamp-3 whitespace-pre-line text-sm text-muted-foreground">{entry.reply_text}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* ---------------- TESTAR ---------------- */}
+        <TabsContent value="testar">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <FlaskConical className="h-4 w-4" /> Testar uma mensagem
+              </CardTitle>
+              <CardDescription>
+                Digite uma frase como o cliente escreveria e veja o que o robô responderia. Nada é enviado.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex gap-2">
+                <Input
+                  value={testText}
+                  onChange={(e) => setTestText(e.target.value)}
+                  placeholder="Ex.: preciso do relatório da ABC1D23 de 01/09 a 10/09"
+                  onKeyDown={(e) => { if (e.key === "Enter") runTest(); }}
+                />
+                <Button onClick={runTest} disabled={testing}>{testing ? "Testando..." : "Testar"}</Button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {["Bom dia, preciso da 2ª via do boleto", "Meu caminhão está sem sinal desde ontem", "Quero agendar uma instalação em Betim", "Esqueci a senha do aplicativo"].map((ex) => (
+                  <button
+                    key={ex}
+                    type="button"
+                    className="rounded-full border px-3 py-1 text-xs text-muted-foreground hover:bg-muted"
+                    onClick={() => setTestText(ex)}
+                  >
+                    {ex}
+                  </button>
+                ))}
+              </div>
+              {testResult && (
+                <div className="space-y-2 rounded-lg border p-4 text-sm">
+                  {testResult.matched ? (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={testResult.isFallback ? "secondary" : "default"}>{testResult.ruleName}</Badge>
+                        {testResult.sector && <Badge variant="outline">{testResult.sector}</Badge>}
+                        {testResult.aiUsed && <Badge variant="outline">pela IA · {Math.round((testResult.aiConfidence || 0) * 100)}%</Badge>}
+                        {testResult.isFallback && (
+                          <span className="text-xs text-muted-foreground">Não ficou claro: o robô só avisa que está verificando.</span>
+                        )}
+                      </div>
+                      <div className="rounded-md bg-green-50 p-3 dark:bg-green-950/30">
+                        <p className="mb-1 text-xs text-muted-foreground">O robô responderia:</p>
+                        <p className="whitespace-pre-line">{testResult.replyPreview}</p>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Reconhecido na mensagem:{" "}
+                        {Object.keys(testResult.collected || {}).length
+                          ? Object.entries(testResult.collected as Record<string, string>)
+                              .map(([k, v]) => `${FIELD_LABEL[k] || k}: ${v}`)
+                              .join(" · ")
+                          : "—"}
+                        {!!testResult.missingFields?.length &&
+                          ` · ainda falta: ${testResult.missingFields.map((f: string) => FIELD_LABEL[f] || f).join(", ")}`}
+                      </p>
+                      {testResult.dataComplete && (
+                        <p className="text-xs text-muted-foreground">
+                          {testResult.willReply
+                            ? "O cliente já enviou tudo — o robô usaria a resposta de confirmação."
+                            : "O cliente já enviou tudo e não há resposta de confirmação — o robô ficaria calado e passaria ao operador."}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-muted-foreground">Nenhum assunto responderia — a conversa seguiria direto para o operador.</p>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* ---------------- CONFIGURAÇÕES ---------------- */}
+        <TabsContent value="config">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><Bot className="h-5 w-5" /> Como o robô se comporta</CardTitle>
+              <CardDescription>As configurações valem para toda a empresa.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="space-y-3 rounded-lg border border-emerald-300 bg-emerald-50/40 p-4 dark:bg-emerald-950/20">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base">Fase de testes: habilitar o robô por conversa</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Com isto ligado, aparece o botão <b>Habilitar robô</b> no topo de cada conversa. O robô responde de verdade
+                      só nas conversas em que alguém ligou; todas as outras continuam em modo escuta.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={!!settings?.permite_teste_manual}
+                    onCheckedChange={(v) => patchSettings({ permite_teste_manual: v } as any)}
+                  />
+                </div>
+                <ConversasComRobo />
+              </div>
+
+              <ModoConversaRobo settings={settings as any} patchSettings={patchSettings as any} />
+
+              <div className="flex items-center justify-between rounded-lg border p-4">
+                <div>
+                  <Label className="text-base">Não responder quem já tem chamado aberto</Label>
+                  <p className="text-sm text-muted-foreground">Evita mensagem automática em atendimentos em andamento.</p>
+                </div>
+                <Switch
+                  checked={!!settings?.skip_when_ticket_open}
+                  onCheckedChange={(v) => patchSettings({ skip_when_ticket_open: v })}
+                />
+              </div>
+
+              <div className="space-y-3 rounded-lg border p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base">Entendimento por IA</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Quando as palavras-chave não resolvem, a IA lê a mensagem e escolhe o assunto mais provável.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={settings?.ai_enabled !== false}
+                    onCheckedChange={(v) => patchSettings({ ai_enabled: v })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Certeza mínima da IA (%)</Label>
+                  <Input
+                    type="number"
+                    min={10}
+                    max={100}
+                    className="w-32"
+                    value={Math.round((settings?.ai_min_confidence ?? 0.6) * 100)}
+                    onChange={(e) =>
+                      patchSettings({ ai_min_confidence: Math.min(100, Math.max(10, Number(e.target.value) || 60)) / 100 })
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">Quanto maior, mais conservador: a IA só escolhe quando tem bastante certeza.</p>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-lg border p-4">
+                <div>
+                  <Label className="text-base">Padrão de escrita</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Como a equipe escreve no WhatsApp. O robô segue este padrão ao aprender com as conversas, nas sugestões de
+                    assunto e no botão "Reescrever no padrão" (aba Assuntos). Coloque exemplos de "Evitar" e "Seguir".
+                  </p>
+                </div>
+                <Textarea
+                  rows={12}
+                  className="font-mono text-xs"
+                  value={settings?.padrao_escrita ?? PADRAO_ESCRITA_PADRAO}
+                  onChange={(e) => patchSettings({ padrao_escrita: e.target.value })}
+                />
+              </div>
+
+              <div className="space-y-3 rounded-lg border p-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Label className="text-base">Resposta quando não ficar claro</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Usada quando nem as palavras-chave nem a IA identificam o assunto (texto longo, vários pedidos).
+                    </p>
+                  </div>
+                  <Switch
+                    checked={settings?.fallback_enabled !== false}
+                    onCheckedChange={(v) => patchSettings({ fallback_enabled: v })}
+                  />
+                </div>
+                <Textarea
+                  rows={2}
+                  value={settings?.fallback_text ?? ""}
+                  placeholder="Um momento, por favor, que estou verificando."
+                  onChange={(e) => patchSettings({ fallback_text: e.target.value })}
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Horário de atuação</Label>
+                  <div className="flex items-center gap-2">
+                    <Input type="time" value={settings?.start_hour ?? "08:00"} onChange={(e) => patchSettings({ start_hour: e.target.value })} />
+                    <span className="text-sm text-muted-foreground">até</span>
+                    <Input type="time" value={settings?.end_hour ?? "18:00"} onChange={(e) => patchSettings({ end_hour: e.target.value })} />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>Espera antes de responder (segundos)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={settings?.greeting_seconds ?? 10}
+                    onChange={(e) => patchSettings({ greeting_seconds: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                  <p className="text-xs text-muted-foreground">Se o operador responder antes, o robô não manda nada.</p>
+                </div>
+                <div className="space-y-2">
+                  <Label>Segunda cobrança (minutos)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    value={settings?.follow_up_minutes ?? 10}
+                    onChange={(e) => patchSettings({ follow_up_minutes: Math.max(0, Number(e.target.value) || 0) })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Máximo de respostas por conversa</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={settings?.max_replies_per_chat ?? 2}
+                    onChange={(e) => patchSettings({ max_replies_per_chat: Math.max(1, Number(e.target.value) || 1) })}
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? "Editar automação" : "Nova automação"}</DialogTitle>
-            <DialogDescription>Defina como o robô reconhece e responde este assunto.</DialogDescription>
+            <DialogTitle>{editing ? "Editar assunto" : fromSuggestion ? "Revisar sugestão da IA" : "Novo assunto"}</DialogTitle>
+            <DialogDescription>Defina como o robô reconhece e responde este assunto. Confira a fila de destino e o texto antes de salvar.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="space-y-2">

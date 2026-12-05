@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 /**
  * Rotina diária de Contratos (lembretes de assinatura, avisos de vencimento e reajuste, índices).
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/public/hooks/contratos-diario")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request) && !(await tokenOk(request))) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request)) && !(await tokenOk(request))) return unauthorizedCronResponse();
         try {
           const { rotinaDiariaContratos } = await import("@/lib/contratos-automacao.server");
           const r = await rotinaDiariaContratos();

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 /**
  * Importação do Bom Controle em segundo plano: o pg_cron (job "financeiro-bomcontrole", a cada minuto,
@@ -17,7 +17,7 @@ export const Route = createFileRoute("/api/public/hooks/financeiro-bomcontrole")
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request) && !(await tokenOk(request))) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request)) && !(await tokenOk(request))) return unauthorizedCronResponse();
         try {
           const { rodadaBomControle } = await import("@/lib/finance-bomcontrole.server");
           const r = await rodadaBomControle(45_000);

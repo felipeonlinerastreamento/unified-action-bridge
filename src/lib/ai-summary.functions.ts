@@ -25,20 +25,17 @@ export const gerarResumoAtendimento = createServerFn({ method: "POST" })
 
     let summary = "";
     try {
-      const { generateResponse } = await import("@lovable.dev/ai-gateway");
-      const resp = await generateResponse({
-        model: "openai/gpt-6-astra",
-        instructions:
+      const { iaTexto } = await import("@/lib/ia.server");
+      summary += await iaTexto({
+        nivel: "forte",
+        modeloLovable: "openai/gpt-6-astra",
+        instrucoes:
           "Você resume atendimentos de uma empresa de rastreamento veicular para o histórico interno do chamado. " +
           "Escreva de 2 a 3 linhas: motivo do contato, o que foi feito e o desfecho/pendência. " +
           "Não invente fatos que não estejam na conversa.\n\n" +
           buildAiGuidelines({ ...cfg, response_format: "topicos" }),
-        input: `Conversa:\n${data.transcript}`,
+        entrada: `Conversa:\n${data.transcript}`,
       });
-      for (const item of resp.output ?? []) {
-        if (item.type !== "message") continue;
-        for (const c of item.content) if (c.type === "output_text") summary += c.text;
-      }
       summary = summary.trim();
     } catch (err) {
       console.error("[ai-summary] gateway error", err instanceof Error ? err.message : err);

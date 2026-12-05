@@ -1,8 +1,10 @@
 // Robô de Atendimento — motor de respostas automáticas por assunto.
 // Server-only. Chamado pelo webhook da Z-API e pelo scanner público.
 
+import { assinarComoResponsavel } from "@/lib/bot-aprendizado";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadZapiChannel, zapiSendText } from "./zapi.server";
+import { escolherVariacao } from "./bot-aprendizado";
 
 export type BotSettings = {
   id: string;
@@ -19,7 +21,36 @@ export type BotSettings = {
   fallback_text?: string;
   ai_enabled?: boolean;
   ai_min_confidence?: number;
+  /** Fase de testes: a gestão permite ligar o robô (respondendo de verdade) em conversas escolhidas. */
+  permite_teste_manual?: boolean;
+  /** Modo conversa: o robô conduz a conversa inteira (robo-agente.server.ts) em vez do catálogo. */
+  modo_agente?: boolean;
+  agente_instrucoes?: string | null;
+  agente_espera_segundos?: number | null;
+  agente_max_respostas?: number | null;
+  padrao_escrita?: string | null;
 };
+
+/** Teste manual permitido pela gestão? (cache curto, consultado no webhook) */
+let _testeCache: { value: boolean; at: number } | null = null;
+export async function testeManualPermitido(): Promise<boolean> {
+  if (_testeCache && Date.now() - _testeCache.at < 30_000) return _testeCache.value;
+  try {
+    const { data } = await supabaseAdmin.from("bot_auto_reply_settings").select("permite_teste_manual").limit(1).maybeSingle();
+    const value = (data as any)?.permite_teste_manual === true;
+    _testeCache = { value, at: Date.now() };
+    return value;
+  } catch {
+    return false;
+  }
+}
+
+/** Robô ligado manualmente nesta conversa (e permitido pela gestão)? */
+async function roboAtivoNaConversa(chatId: string, settings: BotSettings): Promise<boolean> {
+  if (!settings.permite_teste_manual) return false;
+  const { data } = await supabaseAdmin.from("zapi_chats").select("robo_ativo").eq("id", chatId).maybeSingle();
+  return (data as any)?.robo_ativo === true;
+}
 
 // Chave geral: quando o Robô de Atendimento está inativo, NENHUMA automação
 // de WhatsApp pode enviar mensagem (fora do horário, menu, ociosidade, CSAT).
@@ -319,9 +350,9 @@ export async function classifyWithAI(
   text: string,
   rules: BotRule[],
 ): Promise<AiClassification> {
-  const apiKey = process.env["LOVABLE_API_KEY"];
+  const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
   const candidates = rules.filter((r) => r.is_enabled);
-  if (!apiKey || candidates.length === 0 || !String(text || "").trim()) {
+  if (!iaConfigurada() || candidates.length === 0 || !String(text || "").trim()) {
     return { ruleId: null, ruleName: null, confidence: 0, note: "sem_ia" };
   }
   try {
@@ -331,12 +362,10 @@ export async function classifyWithAI(
           `${i + 1}. id=${r.id} | assunto="${r.name}" | exemplos: ${(r.keywords || []).join(", ")}`,
       )
       .join("\n");
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash",
-        messages: [
+    const ia = await iaChat({
+        nivel: "rapido",
+        modeloLovable: "google/gemini-2.5-flash",
+        mensagens: [
           {
             role: "system",
             content:
@@ -351,13 +380,11 @@ export async function classifyWithAI(
           },
           { role: "user", content: String(text).slice(0, 2000) },
         ],
-      }),
     });
-    if (!res.ok) {
-      return { ruleId: null, ruleName: null, confidence: 0, note: `ia_${res.status}` };
+    if (!ia.ok) {
+      return { ruleId: null, ruleName: null, confidence: 0, note: `ia_${ia.status}` };
     }
-    const json: any = await res.json();
-    const content = String(json?.choices?.[0]?.message?.content || "");
+    const content = ia.texto;
     const m = content.match(/\{[\s\S]*\}/);
     if (!m) return { ruleId: null, ruleName: null, confidence: 0, note: "ia_sem_json" };
     const parsed = JSON.parse(m[0]);
@@ -429,7 +456,7 @@ export function renderReply(
   },
 ): string {
   const collected = vars.collected || {};
-  return String(template || "").replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
+  return escolherVariacao(String(template || "")).replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
     if (key === "operatorName") return vars.operatorName || "nossa equipe";
     if (key === "contactName") return vars.contactName || "";
     if (collected[key]) return collected[key];
@@ -437,7 +464,7 @@ export function renderReply(
   });
 }
 
-async function operatorNameFor(chatId: string): Promise<string | null> {
+export async function operatorNameFor(chatId: string): Promise<string | null> {
   const { data: chat } = await supabaseAdmin
     .from("zapi_chats")
     .select("assigned_to")
@@ -454,7 +481,7 @@ async function operatorNameFor(chatId: string): Promise<string | null> {
   return ((profile as any).name as string) || null;
 }
 
-async function assignIfNeeded(chatId: string, sector: string | null): Promise<void> {
+export async function assignIfNeeded(chatId: string, sector: string | null): Promise<void> {
   const target = sector || "Atendimento";
   const { data: chat } = await supabaseAdmin
     .from("zapi_chats")
@@ -538,12 +565,25 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
   const { channelId, chatId, phone, incomingText } = params;
   try {
     const settings = await loadBotSettings();
-    const observe = !!settings?.observe_only;
-    if (!settings || (!settings.is_enabled && !observe)) return false;
+    if (!settings) return false;
+    // Conversa com o robô ligado manualmente (fase de testes): responde de verdade, mesmo com o
+    // restante da empresa em modo escuta.
+    const manual = await roboAtivoNaConversa(chatId, settings);
+    const observe = !manual && !!settings.observe_only;
+    if (!manual && !settings.is_enabled && !observe) return false;
     if (settings.channel_id && settings.channel_id !== channelId) return false;
     if (isGroupPhone(phone)) return false;
     // Na observação o robô registra o dia todo, para formar o histórico de assuntos.
     if (!observe && !isWithinBotWindow(settings)) return false;
+
+    // Modo conversa: o robô lê a conversa inteira e decide (responder, consultar ou chamar o operador).
+    if (settings.modo_agente) {
+      const { agenteDisponivel, agendarAgente } = await import("@/lib/robo-agente.server");
+      if (agenteDisponivel(settings)) {
+        await agendarAgente(chatId, settings);
+        return !observe;
+      }
+    }
 
     const baseRules = await loadBotRules();
     const rules = observe ? [...baseRules, ...(await catalogObserveRules(baseRules))] : baseRules;
@@ -652,7 +692,7 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
         detected_intent: rule.name,
         confidence: aiConfidence || null,
         collected_data: collectedObs,
-        reply_text: renderReply(templateObs, { operatorName, contactName: params.contactName, collected: collectedObs }),
+        reply_text: assinarComoResponsavel(renderReply(templateObs, { operatorName, contactName: params.contactName, collected: collectedObs }), operatorName),
         outcome: "simulated",
       });
       return false;
@@ -780,13 +820,21 @@ export async function dispatchDueAutoReplies(): Promise<{ sent: number; skipped:
   let sent = 0;
   let skipped = 0;
   const settings = await loadBotSettings();
-  if (!settings || !settings.is_enabled || settings.observe_only) return { sent, skipped };
+  if (!settings) return { sent, skipped };
+  if (settings.modo_agente) {
+    const { processarAgentesPendentes } = await import("@/lib/robo-agente.server");
+    sent += await processarAgentesPendentes().catch((e) => { console.error("[bot-auto-reply] agente", e); return 0; });
+  }
+  const geral = settings.is_enabled && !settings.observe_only;
+  // Fora do modo geral, só despacha nas conversas ligadas manualmente (fase de testes).
+  if (!geral && !settings.permite_teste_manual) return { sent, skipped };
 
-  const { data: chats } = await supabaseAdmin
+  let consulta = supabaseAdmin
     .from("zapi_chats")
     .select("id, channel_id, phone, contact_name, bot_state, assigned_to")
-    .not("bot_state->auto_reply_pending", "is", null)
-    .limit(100);
+    .not("bot_state->auto_reply_pending", "is", null);
+  if (!geral) consulta = consulta.eq("robo_ativo" as any, true);
+  const { data: chats } = await consulta.limit(100);
 
   const rules = await loadBotRules();
 
@@ -835,11 +883,11 @@ export async function dispatchDueAutoReplies(): Promise<{ sent: number; skipped:
           : pending.use_complete
             ? rule!.reply_text_complete || ""
             : rule!.reply_text);
-      const text = renderReply(template, {
+      const text = assinarComoResponsavel(renderReply(template, {
         operatorName,
         contactName: chat.contact_name,
         collected,
-      });
+      }), operatorName);
       if (!text.trim()) {
         await clearPending();
         skipped++;

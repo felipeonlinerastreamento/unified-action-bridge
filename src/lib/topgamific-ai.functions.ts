@@ -236,14 +236,8 @@ export const sendTopGamificAiMessage = createServerFn({ method: "POST" })
     return { message: message.slice(0, 4000), fileIds };
   })
   .handler(async ({ data, context }): Promise<TopGamificAiSendResult> => {
-    const apiKey = process.env["TOPGAMIFIC_API_KEY"];
-    if (!apiKey) {
-      return {
-        ok: false,
-        error: "Chave de integração não configurada.",
-        messages: [],
-      };
-    }
+    // Sem a chave da plataforma antiga (TOP Gamific), responde com a IA do próprio sistema.
+    const apiKey = (process.env["TOPGAMIFIC_API_KEY"] || "").trim();
 
     const { data: profile } = await context.supabase
       .from("profiles")
@@ -328,7 +322,34 @@ export const sendTopGamificAiMessage = createServerFn({ method: "POST" })
     let reply = "";
     let remoteConversationId: string | null = null;
     let remoteMessageId: string | null = null;
-    try {
+    if (!apiKey) {
+      const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+      if (!iaConfigurada()) return { ok: false, error: "IA não configurada no servidor.", messages: [] };
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: cfgRows } = await (supabaseAdmin as any).from("ai_assistant_config")
+        .select("system_prompt, tone, response_format, temperature, forbidden_topics, fallback_message").limit(1);
+      const cfg = cfgRows?.[0] ?? null;
+      const { buildAiGuidelines } = await import("@/lib/ai-guidelines");
+      const sistema = `Você é o assistente interno da Online Rastreamento (rastreamento veicular). Ajuda a equipe com dúvidas de procedimentos, produtos e atendimento. Responda em português do Brasil, de forma objetiva. Se não souber, diga que não sabe; não invente.
+
+${buildAiGuidelines(cfg)}
+
+## Base de conhecimento da empresa
+${cfg?.system_prompt || "(vazia)"}`;
+      const ia = await iaChat({
+        nivel: "rapido",
+        maxTokens: 2000,
+        mensagens: [
+          { role: "system", content: sistema },
+          ...payloadMessages.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+        ],
+      });
+      if (!ia.ok || !ia.texto.trim()) {
+        console.error("[Assistente IA] erro:", ia.status, ia.erro);
+        return { ok: false, error: ia.erro || "O assistente não retornou resposta.", messages: [] };
+      }
+      reply = ia.texto.trim();
+    } else try {
       const res = await fetch(AI_CHAT_URL, {
         method: "POST",
         headers: {

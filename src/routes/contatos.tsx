@@ -3,6 +3,7 @@ import { useState, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
+import { ContatosAbas } from "@/components/contatos/contatos-abas";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -133,6 +134,7 @@ function ContatosPage() {
   return (
     <AppLayout>
       <div className="space-y-6">
+        <ContatosAbas />
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-foreground">Clientes / Contatos</h1>

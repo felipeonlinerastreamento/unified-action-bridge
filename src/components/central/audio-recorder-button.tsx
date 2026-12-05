@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Mic, Square, Loader2, Trash2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { AudioPlayer } from "./audio-player";
 
 type Props = {
   onRecorded: (dataUrl: string, mimeType: string, durationMs: number) => Promise<void> | void;
@@ -166,32 +167,29 @@ export function AudioRecorderButton({ onRecorded, disabled, size = "icon", class
 
   if (preview) {
     return (
-      <div className={cn("flex items-center gap-1.5 rounded-md border bg-background px-2 py-1", className)}>
-        <audio
-          src={preview.blobUrl}
-          controls
-          preload="metadata"
-          className="h-8 max-w-[200px]"
-        />
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={handleDiscard}
-          title="Excluir gravação"
-          type="button"
-          className="h-8 w-8 text-destructive hover:text-destructive"
-        >
-          <Trash2 className="h-4 w-4" />
-        </Button>
-        <Button
-          size="icon"
-          onClick={handleSend}
-          title="Enviar áudio"
-          type="button"
-          className="h-8 w-8"
-        >
-          <Send className="h-4 w-4" />
-        </Button>
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-2 rounded-lg border bg-background px-2 py-1.5 shadow-sm",
+          className,
+        )}
+      >
+        <span className="text-xs font-medium text-muted-foreground">Ouça antes de enviar:</span>
+        <AudioPlayer src={preview.blobUrl} compact duracaoConhecida={preview.durationMs / 1000} />
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleDiscard}
+            title="Excluir gravação"
+            type="button"
+            className="h-8 gap-1 text-destructive hover:text-destructive"
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Excluir
+          </Button>
+          <Button size="sm" onClick={handleSend} title="Enviar áudio" type="button" className="h-8 gap-1">
+            <Send className="h-3.5 w-3.5" /> Enviar
+          </Button>
+        </div>
       </div>
     );
   }

@@ -72,7 +72,7 @@ function RelatoriosPage() {
   const [dateFrom, setDateFrom] = useState(defaults.from);
   const [dateTo, setDateTo] = useState(defaults.to);
   const [period, setPeriod] = useState("30d");
-  const [activeTab, setActiveTab] = useState("atendimentos");
+  const [activeTab, setActiveTab] = useState("resumo");
   const [plateFilter, setPlateFilter] = useState("");
   const [protocolFilter, setProtocolFilter] = useState("");
   const [operatorFilter, setOperatorFilter] = useState("");
@@ -411,9 +411,6 @@ function RelatoriosPage() {
               <TabsTrigger value="retencao" className="gap-1 text-xs">
                 <Users className="h-3.5 w-3.5" /> Retenção de Clientes
               </TabsTrigger>
-              <TabsTrigger value="atendimentos" className="gap-1 text-xs">
-                <MessageSquare className="h-3.5 w-3.5" /> Atendimentos
-              </TabsTrigger>
               <TabsTrigger value="desempenho" className="gap-1 text-xs">
                 <Trophy className="h-3.5 w-3.5" /> Desempenho
               </TabsTrigger>
@@ -422,16 +419,6 @@ function RelatoriosPage() {
               </TabsTrigger>
               <TabsTrigger value="sessoes" className="gap-1 text-xs">
                 <Clock className="h-3.5 w-3.5" /> Online / Offline
-              </TabsTrigger>
-
-              <TabsTrigger value="horarios" className="gap-1 text-xs">
-                <Clock className="h-3.5 w-3.5" /> Horários
-              </TabsTrigger>
-              <TabsTrigger value="estoque" className="gap-1 text-xs">
-                <Package className="h-3.5 w-3.5" /> Estoque
-              </TabsTrigger>
-              <TabsTrigger value="fluxos" className="gap-1 text-xs">
-                <Activity className="h-3.5 w-3.5" /> Fluxos
               </TabsTrigger>
               <TabsTrigger value="contatos" className="gap-1 text-xs">
                 <Users className="h-3.5 w-3.5" /> CRM / Contatos

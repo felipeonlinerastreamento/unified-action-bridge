@@ -89,30 +89,26 @@ export const lerComprovanteUpload = createServerFn({ method: "POST" })
     const mime = lower.endsWith(".pdf") ? "application/pdf" : lower.endsWith(".png") ? "image/png" : lower.endsWith(".webp") ? "image/webp" : "image/jpeg";
 
     let leitura: LeituraComprovante = normalizarLeitura({}, nomesCat);
-    const apiKey = process.env.LOVABLE_API_KEY;
-    if (apiKey) {
-      const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: promptLeitura(nomesCat, emps || []) },
-            {
-              role: "user",
-              content: [
-                { type: "text", text: `Arquivo: ${data.nome}` },
-                { type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } },
-              ],
-            },
-          ],
-        }),
+    const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+    if (iaConfigurada()) {
+      const { limparJson } = await import("@/lib/ia-anthropic");
+      const r = await iaChat({
+        nivel: "rapido",
+        modeloLovable: "google/gemini-2.5-flash",
+        json: true,
+        mensagens: [
+          { role: "system", content: promptLeitura(nomesCat, emps || []) },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: `Arquivo: ${data.nome}` },
+              { type: "image_url", image_url: { url: `data:${mime};base64,${buf.toString("base64")}` } },
+            ],
+          },
+        ],
       });
-      if (res.ok) {
-        const json: any = await res.json();
-        const txt = String(json?.choices?.[0]?.message?.content ?? "{}").replace(/^```json\s*|```$/g, "");
-        try { leitura = normalizarLeitura(JSON.parse(txt), nomesCat); } catch { /* fica vazio para revisão manual */ }
+      if (r.ok) {
+        try { leitura = normalizarLeitura(JSON.parse(limparJson(r.texto || "{}")), nomesCat); } catch { /* fica vazio para revisão manual */ }
       }
     }
 

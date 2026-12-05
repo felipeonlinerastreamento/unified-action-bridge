@@ -84,6 +84,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
       const { data, error } = await supabase
         .from("profiles")
         .select("user_id, name")
+        .neq("is_active", false)
         .order("name", { ascending: true });
       if (error) throw error;
       return (data || []).map((p: any) => ({

@@ -1,0 +1,34 @@
+# Gestão Online fora do Lovable — endereço de teste até a virada.
+# Segredos do servidor (SUPABASE_SERVICE_ROLE_KEY, ANTHROPIC_API_KEY etc.) vão por `fly secrets set`, nunca aqui.
+app = "gestao-online"
+primary_region = "gru"
+
+[build]
+  [build.args]
+    VITE_SUPABASE_URL = "https://vxnjegqyrjpowgakzrsv.supabase.co"
+    VITE_SUPABASE_PROJECT_ID = "vxnjegqyrjpowgakzrsv"
+    # Chave pública (publishable): vai para o navegador, pode ficar aqui. As secretas vão em `fly secrets`.
+    VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_DGKoaGiDx10oDUKLHan9eA_Cx74tHLY"
+
+[env]
+  SUPABASE_URL = "https://vxnjegqyrjpowgakzrsv.supabase.co"
+  SUPABASE_PROJECT_ID = "vxnjegqyrjpowgakzrsv"
+  SUPABASE_PUBLISHABLE_KEY = "sb_publishable_DGKoaGiDx10oDUKLHan9eA_Cx74tHLY"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/"
+    timeout = "10s"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"

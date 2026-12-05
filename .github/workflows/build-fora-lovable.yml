@@ -1,0 +1,62 @@
+# Confere se o Gestão Online compila para Node (Fly.io) e se os testes passam.
+# Roda só na branch da migração; não publica nada.
+name: Build fora do Lovable
+
+on:
+  push:
+    branches: [migracao-supabase-proprio]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install
+      - name: Testes
+        run: bun test src/lib
+      - name: Build Node (sem Lovable/Cloudflare)
+        env:
+          NITRO_PRESET: node-server
+          VITE_SUPABASE_URL: https://vxnjegqyrjpowgakzrsv.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: build-check
+          VITE_SUPABASE_PROJECT_ID: vxnjegqyrjpowgakzrsv
+        run: bun run build
+      - name: Servidor sobe e responde
+        run: |
+          PORT=3000 SUPABASE_URL=https://vxnjegqyrjpowgakzrsv.supabase.co node .output/server/index.mjs &
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/ || true)
+            if [ "$code" != "000" ]; then echo "HTTP $code"; break; fi
+            sleep 1
+          done
+          test "$code" != "000"
+          ls -la .output/server | head
+
+  deploy-teste:
+    # Publica no app de TESTE do Fly (gestao-online, São Paulo) quando o build passa.
+    # Só roda se o segredo FLY_API_TOKEN estiver cadastrado no repositório.
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.FLY_API_TOKEN != ''
+      - name: Migrações do banco (automático)
+        # Aplica as migrações novas antes de publicar. Sem o segredo SUPABASE_DB_URL, pula
+        # (aí continua valendo o script 9 no PC).
+        if: env.FLY_API_TOKEN != '' && env.SUPABASE_DB_URL != ''
+        run: |
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          bash scripts/aplicar-migracoes.sh
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != ''
+      - name: Deploy no Fly (teste)
+        if: env.FLY_API_TOKEN != ''
+        run: |
+          # o token pode ter sido colado com quebras de linha (cópia do console do Windows)
+          export FLY_API_TOKEN="$(printf '%s' "$FLY_API_TOKEN" | tr -d '\r\n')"
+          flyctl deploy -a gestao-online --config fly.toml --local-only --ha=false --yes  # build no runner do GitHub (o builder remoto travava)

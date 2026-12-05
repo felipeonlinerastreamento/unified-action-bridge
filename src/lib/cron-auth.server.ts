@@ -43,3 +43,36 @@ export function safeEqual(a: string | null | undefined, b: string | null | undef
   for (let i = 0; i < y.length; i++) diff |= (x[i % (x.length || 1)] ?? 0) ^ y[i];
   return diff === 0;
 }
+
+let tokenBanco: { valor: string | null; ate: number } | null = null;
+
+/** Token das rotinas guardado no banco (public.app_cron_token, migração 0100), com cache de 60 s. */
+async function tokenDoBanco(): Promise<string | null> {
+  if (tokenBanco && tokenBanco.ate > Date.now()) return tokenBanco.valor;
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await (supabaseAdmin as any).from("app_cron_token").select("token").eq("id", 1).maybeSingle();
+    tokenBanco = { valor: data?.token ?? null, ate: Date.now() + 60_000 };
+  } catch {
+    tokenBanco = { valor: null, ate: Date.now() + 10_000 };
+  }
+  return tokenBanco.valor;
+}
+
+/**
+ * Rotina automática autorizada: CRON_SECRET (cabeçalho) ou o token do banco em x-app-cron-token
+ * (é o que o pg_cron envia desde a migração 0100).
+ */
+export async function cronAutorizado(request: Request): Promise<boolean> {
+  if (isAuthorizedCronRequest(request)) return true;
+  const enviado = request.headers.get("x-app-cron-token");
+  const banco = enviado ? await tokenDoBanco() : null;
+  const ok = !!enviado && safeEqual(enviado, banco);
+  if (!ok) {
+    let rota = "";
+    try { rota = new URL(request.url).pathname; } catch { /* */ }
+    // Sem valores: só diz o que veio, para achar rotina recusada nos logs.
+    console.warn(`[cron] recusado ${rota} x-cron-secret=${request.headers.has("x-cron-secret")} x-app-cron-token=${!!enviado} token-no-banco=${!!banco}`);
+  }
+  return ok;
+}

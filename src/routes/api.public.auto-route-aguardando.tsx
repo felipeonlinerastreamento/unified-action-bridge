@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { isAuthorizedCronRequest, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 const TARGET_SECTOR = "Atendimento";
 const IDLE_MINUTES = 10;
@@ -169,7 +169,7 @@ export const Route = createFileRoute("/api/public/auto-route-aguardando")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request)) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request))) return unauthorizedCronResponse();
         const aguardando = await processAutoRoute();
         const bot = await processBotStuck();
         const ok = aguardando.ok && bot.ok;
@@ -180,7 +180,7 @@ export const Route = createFileRoute("/api/public/auto-route-aguardando")({
       },
 
       GET: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request)) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request))) return unauthorizedCronResponse();
         return new Response("ok");
       },
     },

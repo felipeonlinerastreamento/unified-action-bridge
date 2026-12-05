@@ -110,7 +110,7 @@ async function checkSeuInstalador(): Promise<IntegrationCheck> {
     return { key: "seu-instalador", label: "Seu Instalador", status: "unknown", responseMs: null, detail: "Chave de acesso não configurada." };
   }
   const r = await timed(async () => {
-    const res = await fetchWithTimeout("https://seuinstalador-com-br.lovable.app/api/public/integrations/v1/technicians", {
+    const res = await fetchWithTimeout(`${(process.env.SEU_INSTALADOR_API_BASE || "").trim().replace(/\/+$/, "") || "https://seuinstalador-com-br.lovable.app/api/public/integrations/v1"}/technicians`, {
       headers: { "X-Integration-Key": key, "X-External-User-Name": "Monitoramento Gestão Online", "X-Request-Id": crypto.randomUUID() },
     });
     if (!res.ok) throw new Error(`Resposta ${res.status}`);

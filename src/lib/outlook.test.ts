@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
-import { listOutlookConnectionKeys, DEFAULT_CONNECTION_KEY } from "./outlook.server";
+import { listOutlookConnectionKeys, DEFAULT_CONNECTION_KEY, graphDiretoConfigurado } from "./outlook.server";
 
 const TODAS = [
   "MICROSOFT_OUTLOOK_API_KEY",
@@ -42,6 +42,22 @@ describe("chaves de conexão do Outlook", () => {
     comChaves(["MICROSOFT_OUTLOOK_API_KEY_1"], () => {
       assert.deepEqual(listOutlookConnectionKeys(), ["MICROSOFT_OUTLOOK_API_KEY_1"]);
     });
+  });
+
+  it("com o aplicativo da empresa (MS_GRAPH_*) há uma conexão só", () => {
+    const nomes = ["MS_GRAPH_TENANT_ID", "MS_GRAPH_CLIENT_ID", "MS_GRAPH_CLIENT_SECRET"];
+    const antes = nomes.map((n) => process.env[n]);
+    try {
+      nomes.forEach((n) => (process.env[n] = "x"));
+      comChaves(["MICROSOFT_OUTLOOK_API_KEY_2"], () => {
+        assert.equal(graphDiretoConfigurado(), true);
+        assert.deepEqual(listOutlookConnectionKeys(), [DEFAULT_CONNECTION_KEY]);
+      });
+      delete process.env.MS_GRAPH_CLIENT_SECRET;
+      assert.equal(graphDiretoConfigurado(), false);
+    } finally {
+      nomes.forEach((n, i) => (antes[i] === undefined ? delete process.env[n] : (process.env[n] = antes[i])));
+    }
   });
 
   it("mantém a chave padrão como escolha inicial", () => {

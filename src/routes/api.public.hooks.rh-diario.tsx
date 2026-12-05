@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
+import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
 /**
  * Resumo diário do RH (férias vencendo, documentos, faltas, banco de horas, ausências pendentes).
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/public/hooks/rh-diario")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!isAuthorizedCronRequest(request) && !(await tokenOk(request))) return unauthorizedCronResponse();
+        if (!(await cronAutorizado(request)) && !(await tokenOk(request))) return unauthorizedCronResponse();
         try {
           const { rotinaRh } = await import("@/lib/rh.server");
           const r = await rotinaRh({ manual: false });

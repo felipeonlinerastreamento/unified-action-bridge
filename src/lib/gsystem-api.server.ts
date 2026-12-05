@@ -3,6 +3,8 @@
  * Server-only — handles JWT authentication and API calls
  */
 
+import { credenciaisGsystem, explicarErroAuth, mascararLogin } from "@/lib/gsystem-credenciais";
+
 const GSYSTEM_API_BASE = "https://api.gsystem.com.br/api";
 
 let cachedToken: string | null = null;
@@ -34,175 +36,79 @@ async function fetchWithTimeout(
 }
 
 /**
- * Validate OTP code after initial authentication (2FA step)
- * Tries common GSystem OTP endpoints. If no OTP code is configured, skips validation.
- */
-async function validateOtp(initialToken: string): Promise<string> {
-  const otpCode = process.env.GSYSTEM_OTP_CODE;
-  if (!otpCode) {
-    console.log("[GSystem Auth] No OTP code configured, skipping validation step");
-    return initialToken;
-  }
-
-  console.log("[GSystem Auth] Attempting OTP validation...");
-
-  // Try common OTP validation endpoints
-  const endpoints = [
-    "/Auth/Validate",
-    "/Auth/ValidateOTP",
-    "/Auth/OTP",
-    "/Auth/Confirm",
-    "/Auth/TwoFactor",
-    "/Auth/2FA",
-  ];
-
-  for (const endpoint of endpoints) {
-    try {
-      const res = await fetch(`${GSYSTEM_API_BASE}${endpoint}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${initialToken}`,
-        },
-        body: JSON.stringify({ Code: otpCode, Codigo: otpCode, OTP: otpCode }),
-      });
-
-      console.log(`[GSystem OTP] ${endpoint} => ${res.status}`);
-
-      if (res.ok) {
-        const text = await res.text();
-        console.log(`[GSystem OTP] Success on ${endpoint}:`, text.substring(0, 300));
-        // Try to extract a new token from the response
-        try {
-          const data = JSON.parse(text);
-          const newToken =
-            data?.JWT?.Token ?? data?.JWT ?? data?.token ?? data?.Token ??
-            data?.accessToken ?? data?.access_token;
-          if (typeof newToken === "string" && newToken.length > 10) {
-            console.log("[GSystem OTP] Got new token from OTP validation");
-            return newToken;
-          }
-        } catch {}
-        // If no new token, the initial token is now validated
-        return initialToken;
-      }
-
-      if (res.status === 404) continue; // endpoint doesn't exist, try next
-      // Non-404 error — log and continue
-      const errText = await res.text();
-      console.log(`[GSystem OTP] ${endpoint} error [${res.status}]:`, errText.substring(0, 200));
-    } catch (err) {
-      console.log(`[GSystem OTP] ${endpoint} fetch error:`, String(err).substring(0, 200));
-    }
-  }
-
-  console.log("[GSystem Auth] No OTP endpoint found, using initial token");
-  return initialToken;
-}
-
-/**
- * Authenticate with GSystem and get a JWT token
+ * Autenticação conforme docs.gsystem.com.br:
+ *  - GSYSTEM_API_KEY → cabeçalho X-API-KEY (sem login).
+ *  - Senão POST /Auth { CNPJ, Login, PasswordHash } e Bearer com JWT.Token (validade em JWT.Expiration).
  */
 async function authenticate(): Promise<string> {
   const now = Date.now();
-  if (cachedToken && now < tokenExpiry) {
-    return cachedToken;
-  }
+  if (cachedToken && now < tokenExpiry) return cachedToken;
 
-  const cnpj = process.env.GSYSTEM_CNPJ;
-  const login = process.env.GSYSTEM_LOGIN;
-  const passwordHash = process.env.GSYSTEM_PASSWORD_HASH;
-
-  if (!cnpj || !login || !passwordHash) {
-    throw new Error("Credenciais do GSystem não configuradas (GSYSTEM_CNPJ, GSYSTEM_LOGIN, GSYSTEM_PASSWORD_HASH)");
-  }
+  const c = credenciaisGsystem(process.env);
+  if (c.tipo === "faltando") throw new Error(`Credenciais do GSystem não configuradas (${c.falta.join(", ")})`);
+  if (c.tipo === "chave") throw new Error("authenticate() não se aplica com chave de API");
 
   const res = await fetchWithTimeout(`${GSYSTEM_API_BASE}/Auth`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      CNPJ: cnpj,
-      Login: login,
-      PasswordHash: passwordHash,
-    }),
+    body: JSON.stringify({ CNPJ: c.cnpj, Login: c.login, PasswordHash: c.passwordHash }),
   });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Falha na autenticação GSystem [${res.status}]: ${text}`);
-  }
-
   const text = await res.text();
-  console.log("[GSystem Auth] Response received from authentication endpoint");
+  if (!res.ok) throw new Error(explicarErroAuth(res.status, text, c));
 
-  // Try parsing as JSON first
   let data: any;
+  try { data = JSON.parse(text); } catch { data = text; }
+  const token =
+    (typeof data?.JWT === "string" ? data.JWT : data?.JWT?.Token) ??
+    data?.Token ?? data?.token ?? (typeof data === "string" ? data.replace(/^["']|["']$/g, "") : null);
+  if (!token || String(token).length < 10) {
+    if (data?.SessionId || data?.Step) throw new Error("O G-System pediu a confirmação por e-mail (2 etapas). Para integração use PasswordHash correto ou uma chave de API (GSYSTEM_API_KEY).");
+    throw new Error(`Formato de token inesperado do GSystem. Chaves: ${data && typeof data === "object" ? Object.keys(data).join(", ") : typeof data}`);
+  }
+  const exp = Date.parse(data?.JWT?.Expiration ?? "");
+  cachedToken = String(token).trim();
+  // Renova 5 min antes de vencer; sem data, 55 min.
+  tokenExpiry = Number.isFinite(exp) ? Math.max(now + 60_000, exp - 5 * 60_000) : now + 55 * 60_000;
+  return cachedToken;
+}
+
+/** Cabeçalhos de autenticação: chave de API, se houver; senão o token. */
+async function cabecalhosAuth(): Promise<Record<string, string>> {
+  const c = credenciaisGsystem(process.env);
+  if (c.tipo === "chave") return { "X-API-KEY": c.apiKey };
+  return { Authorization: `Bearer ${await authenticate()}` };
+}
+
+/** Faz a chamada; em 401 renova o token uma vez; em 429/503 espera o Retry-After (até 10 s) uma vez. */
+async function chamarGsystem(url: string, init: RequestInit): Promise<Response> {
+  let res = await fetchWithTimeout(url, { ...init, headers: { ...(init.headers as any), ...(await cabecalhosAuth()) } });
+  if (res.status === 401 && credenciaisGsystem(process.env).tipo === "login") {
+    clearGsystemToken();
+    res = await fetchWithTimeout(url, { ...init, headers: { ...(init.headers as any), ...(await cabecalhosAuth()) } });
+  }
+  if (res.status === 429 || res.status === 503) {
+    const espera = Math.min(10, Math.max(1, Number(res.headers.get("retry-after")) || 2));
+    await new Promise((r) => setTimeout(r, espera * 1000));
+    res = await fetchWithTimeout(url, { ...init, headers: { ...(init.headers as any), ...(await cabecalhosAuth()) } });
+  }
+  return res;
+}
+
+/** Testa a autenticação (botão em Configurações): diz o modo e o resultado, sem expor segredo. */
+export async function testarAutenticacaoGsystem(): Promise<{ ok: boolean; modo: string; mensagem: string }> {
+  const c = credenciaisGsystem(process.env);
+  if (c.tipo === "faltando") return { ok: false, modo: "nenhum", mensagem: `Faltam os segredos: ${c.falta.join(", ")}.` };
   try {
-    data = JSON.parse(text);
-  } catch {
-    // Response is plain text — treat as token directly
-    if (text && text.length > 10) {
-      // Remove surrounding quotes if present
-      const cleaned = text.replace(/^["']|["']$/g, "").trim();
-      cachedToken = cleaned;
-      tokenExpiry = now + 55 * 60 * 1000;
-      return cleaned;
-    }
-    throw new Error("Formato de token inesperado do GSystem (resposta não-JSON)");
+    clearGsystemToken();
+    const res = await chamarGsystem(`${GSYSTEM_API_BASE}/equipamentos?Limit=1`, { method: "GET", headers: { "Content-Type": "application/json" } });
+    const modo = c.tipo === "chave" ? "chave de API (X-API-KEY)" : `login ${mascararLogin(c.login)}`;
+    if (res.ok) return { ok: true, modo, mensagem: `Conectado ao G-System por ${modo}.` };
+    const t = (await res.text().catch(() => "")).slice(0, 200);
+    if (res.status === 403) return { ok: false, modo, mensagem: `Conectado, mas o usuário não tem a permissão Equipamentos_Equipamentos_Leitura no G-System.` };
+    return { ok: false, modo, mensagem: `G-System respondeu ${res.status}: ${t}` };
+  } catch (e: any) {
+    return { ok: false, modo: c.tipo, mensagem: String(e?.message ?? e) };
   }
-
-  console.log("[GSystem Auth] Response keys:", Object.keys(data));
-
-  // Helper: extract a JWT string from a value that may be string or object
-  function extractJwt(val: unknown): string | null {
-    if (typeof val === "string" && val.length > 10) {
-      return val.replace(/^["']|["']$/g, "").trim();
-    }
-    if (val && typeof val === "object" && !Array.isArray(val)) {
-      const obj = val as Record<string, unknown>;
-      console.log("[GSystem Auth] JWT field is object with keys:", Object.keys(obj));
-      // Try common sub-fields
-      for (const k of ["token", "Token", "accessToken", "AccessToken", "access_token", "jwt", "JWT", "value", "Value"]) {
-        if (typeof obj[k] === "string" && (obj[k] as string).length > 10) {
-          return (obj[k] as string).trim();
-        }
-      }
-      // If object has a single string value, use it
-      const vals = Object.values(obj).filter((v) => typeof v === "string" && (v as string).length > 10);
-      if (vals.length === 1) return (vals[0] as string).trim();
-    }
-    return null;
-  }
-
-  // Try known top-level fields in priority order
-  const fieldCandidates = [
-    data?.JWT, data?.jwt, data?.token, data?.Token,
-    data?.access_token, data?.AccessToken, data?.accessToken,
-    data?.resultado, data?.Resultado, data?.result, data?.Result,
-    data?.data?.token, data?.data?.Token, data?.data?.access_token,
-  ];
-
-  for (const candidate of fieldCandidates) {
-    const extracted = extractJwt(candidate);
-    if (extracted) {
-      // Step 2: Validate OTP if configured
-      const validatedToken = await validateOtp(extracted);
-      cachedToken = validatedToken;
-      tokenExpiry = now + 55 * 60 * 1000;
-      return validatedToken;
-    }
-  }
-
-  // If data itself is a string token
-  if (typeof data === "string" && data.length > 10) {
-    const validatedToken = await validateOtp(data);
-    cachedToken = validatedToken;
-    tokenExpiry = now + 55 * 60 * 1000;
-    return validatedToken;
-  }
-
-  console.error("[GSystem Auth] Could not extract token. Keys:", Object.keys(data));
-  throw new Error(`Formato de token inesperado do GSystem. Chaves: ${Object.keys(data).join(", ")}`);
 }
 
 /**
@@ -220,15 +126,10 @@ export async function gsystemApiFetch(
       throw new ModoTesteBloqueado(`a gravação no GSystem (${method.toUpperCase()} ${endpoint})`);
     }
   }
-  const token = await authenticate();
   const url = `${GSYSTEM_API_BASE}${endpoint}`;
-
-  const res = await fetchWithTimeout(url, {
+  const res = await chamarGsystem(url, {
     method,
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
+    headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
 
@@ -267,10 +168,9 @@ export async function gsystemApiFetch(
  */
 /** GET bruto para diagnóstico: devolve o status HTTP e um trecho da resposta, sem interpretar. */
 export async function gsystemRawGet(endpoint: string): Promise<{ status: number; body: string }> {
-  const token = await authenticate();
-  const res = await fetchWithTimeout(`${GSYSTEM_API_BASE}${endpoint}`, {
+  const res = await chamarGsystem(`${GSYSTEM_API_BASE}${endpoint}`, {
     method: "GET",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json" },
   });
   const text = await res.text().catch(() => "");
   return { status: res.status, body: text.slice(0, 400) };

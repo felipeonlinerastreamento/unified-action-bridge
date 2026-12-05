@@ -1,3 +1,4 @@
+import { checkOutlookConnection } from "@/lib/email-channels.functions";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -176,6 +177,8 @@ export function EmailFinanceiroCard() {
   const testar = useServerFn(statusEmailFinanceiroFn);
   const ler = useServerFn(lerEmailAgoraFn);
   const { data: cfg, error } = useQuery({ queryKey: ["fin-email-config"], retry: false, queryFn: async () => { const r = await fin.from("fin_email_config").select("*").eq("id", 1).maybeSingle(); if (r.error) throw r.error; return r.data; } });
+  // Situação da conexão com o Microsoft 365 (só confere o login do aplicativo; não lê a caixa).
+  const conexao = useQuery({ queryKey: ["outlook-connection"], staleTime: 60_000, retry: false, queryFn: () => checkOutlookConnection() });
   const { data: msgs = [] } = useQuery({ queryKey: ["fin-email-msgs"], queryFn: async () => ((await fin.from("fin_email_mensagens").select("*").order("recebido_em", { ascending: false }).limit(30)).data || []) as any[] });
   const [x, setX] = useState<any>(null);
   const [teste, setTeste] = useState<any>(null);
@@ -211,19 +214,27 @@ export function EmailFinanceiroCard() {
   return (
     <Card>
       <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Mail className="h-4 w-4" />E-mail do financeiro
+        {conexao.isLoading ? <Badge variant="outline" className="text-[10px]">verificando…</Badge>
+          : conexao.data?.connected ? <Badge className="bg-emerald-600 text-white text-[10px]">Microsoft 365 conectado</Badge>
+          : <Badge variant="destructive" className="text-[10px]">E-mail não configurado</Badge>}
+        {!x.ativo && <Badge variant="outline" className="text-[10px]">leitura desligada</Badge>}
         <Switch className="ml-auto" checked={!!x.ativo} onCheckedChange={(v) => setX({ ...x, ativo: v })} /></CardTitle></CardHeader>
       <CardContent className="space-y-2 text-sm">
         <p className="text-xs text-muted-foreground">A cada 30 minutos o sistema lê os e-mails com anexo dessa caixa: XML de nota fiscal é lido direto; PDF e imagem de boleto ou fatura passam pela leitura automática. Cada cobrança entra em Contas a pagar como "A revisar", ligada ao fornecedor, conferida e aguardando aprovação. Os e-mails não são marcados como lidos nem apagados.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="sm:col-span-2"><Label className="text-xs">Caixa</Label><Input className="h-8" value={x.mailbox} onChange={(e) => setX({ ...x, mailbox: e.target.value })} /></div>
           <div><Label className="text-xs">Ler e-mails a partir de</Label><Input type="date" className="h-8" value={x.ler_desde} onChange={(e) => setX({ ...x, ler_desde: e.target.value })} /></div>
+          {conexao.data?.direto ? (
+            <div className="sm:col-span-2 text-xs text-muted-foreground self-end pb-1">Conexão: aplicativo da empresa no Microsoft 365 (vale para qualquer caixa da empresa).</div>
+          ) : (
           <div className="sm:col-span-2"><Label className="text-xs">Conta Microsoft conectada</Label>
             <Select value={x.connection_key} onValueChange={(v) => setX({ ...x, connection_key: v })}>
               <SelectTrigger className="h-8"><SelectValue /></SelectTrigger>
               <SelectContent>{[...new Set([x.connection_key, ...(teste?.chaves ?? [])])].map((k: string) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectContent>
             </Select></div>
+          )}
         </div>
-        {teste && <p className={`text-xs ${teste.ok ? "text-emerald-700" : "text-destructive"}`}>{teste.ok ? `Conectado como ${teste.conta}; ${teste.recentes} e-mail(s) com anexo nos últimos 7 dias.` : teste.erro}</p>}
+        {teste && <p className={`text-xs ${teste.ok ? "text-emerald-700" : "text-destructive"}`}>{teste.ok ? `Caixa ${teste.conta ?? x.mailbox} acessada; ${teste.recentes} e-mail(s) com anexo nos últimos 7 dias.` : teste.erro}</p>}
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={salvar} disabled={!!busy}>{busy === "salvar" && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>
           <Button size="sm" variant="outline" onClick={doTestar} disabled={!!busy}>{busy === "testar" && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Testar caixa</Button>

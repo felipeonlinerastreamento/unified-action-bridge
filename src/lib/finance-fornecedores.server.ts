@@ -121,25 +121,21 @@ export async function decidirAprovacao(id: string, decisao: "aprovado" | "reprov
 type Leitura = { contraparte: string | null; documento_contraparte: string | null; descricao: string | null; valor: number; data_emissao: string | null; vencimento: string | null; tipo_documento: string | null; numero_documento: string | null; linha_digitavel: string | null; categoria: string | null; empresa: string | null; confianca: number };
 
 async function lerComIA(base64: string, mime: string, nome: string, categorias: string[], empresas: any[]): Promise<Leitura | null> {
-  const apiKey = process.env.LOVABLE_API_KEY;
-  if (!apiKey) return null;
+  const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+  if (!iaConfigurada()) return null;
+  const { limparJson } = await import("@/lib/ia-anthropic");
   const { promptLeitura, normalizarLeitura } = await import("@/lib/finance.functions");
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "google/gemini-2.5-flash",
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: promptLeitura(categorias, empresas) },
-        { role: "user", content: [{ type: "text", text: `Arquivo: ${nome} (recebido por e-mail no financeiro)` }, { type: "image_url", image_url: { url: `data:${mime};base64,${base64}` } }] },
-      ],
-    }),
+  const r = await iaChat({
+    nivel: "rapido",
+    modeloLovable: "google/gemini-2.5-flash",
+    json: true,
+    mensagens: [
+      { role: "system", content: promptLeitura(categorias, empresas) },
+      { role: "user", content: [{ type: "text", text: `Arquivo: ${nome} (recebido por e-mail no financeiro)` }, { type: "image_url", image_url: { url: `data:${mime};base64,${base64}` } }] },
+    ],
   });
-  if (!res.ok) return null;
-  const json: any = await res.json();
-  const txt = String(json?.choices?.[0]?.message?.content ?? "{}").replace(/^```json\s*|```$/g, "");
-  try { return normalizarLeitura(JSON.parse(txt), categorias) as Leitura; } catch { return null; }
+  if (!r.ok) return null;
+  try { return normalizarLeitura(JSON.parse(limparJson(r.texto || "{}")), categorias) as Leitura; } catch { return null; }
 }
 
 const ext = (n: string) => n.toLowerCase().split(".").pop() || "";

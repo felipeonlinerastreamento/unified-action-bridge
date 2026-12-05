@@ -320,32 +320,25 @@ async function collectOperatorsAggregate(periodDays: number): Promise<OperatorsA
 // ============================================================
 
 async function callLovableAi(systemPrompt: string, userPrompt: string): Promise<unknown | null> {
-  const apiKey = process.env.LOVABLE_API_KEY;
-  if (!apiKey) return null;
+  const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+  if (!iaConfigurada()) return null;
   try {
-    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-pro",
-        temperature: 0.4,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        response_format: { type: "json_object" },
-      }),
+    const ia = await iaChat({
+      nivel: "forte",
+      modeloLovable: "google/gemini-2.5-pro",
+      temperatura: 0.4,
+      json: true,
+      maxTokens: 8192,
+      mensagens: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
     });
-    if (!res.ok) {
-      console.error("AI gateway error", res.status, await res.text().catch(() => ""));
+    if (!ia.ok) {
+      console.error("AI error", ia.status, ia.erro);
       return null;
     }
-    const data = await res.json();
-    const text: string = data.choices?.[0]?.message?.content || "";
-    const match = text.match(/\{[\s\S]*\}/);
+    const match = ia.texto.match(/\{[\s\S]*\}/);
     if (!match) return null;
     return JSON.parse(match[0]);
   } catch (err) {

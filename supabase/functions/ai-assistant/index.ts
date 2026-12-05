@@ -84,12 +84,60 @@ export function buildAiGuidelines(settings: AiAssistantSettings | null | undefin
 }
 // <<< guidelines
 
+// ------------------------------------------------------------------ Anthropic (provedor próprio)
+// Chama a Messages API com streaming e devolve o mesmo formato SSE do gateway antigo
+// (data: {"choices":[{"delta":{"content":"..."}}]} ... data: [DONE]), para a tela não mudar.
+async function chamarAnthropicStream(apiKey: string, model: string, messages: any[]): Promise<Response> {
+  const system = messages.filter((m) => m.role === "system").map((m) => String(m.content || "")).join("\n\n");
+  const conversa = messages
+    .filter((m) => m.role !== "system" && String(m.content || "").trim())
+    .map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content) }));
+  if (!conversa.length || conversa[0].role !== "user") conversa.unshift({ role: "user", content: "Siga as instruções." });
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model, max_tokens: 4096, system: system || undefined, messages: conversa, stream: true }),
+  });
+  if (!res.ok || !res.body) return res;
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  let buf = "";
+  let entrada = 0;
+  let saida = 0;
+  const envia = (c: TransformStreamDefaultController<Uint8Array>, obj: unknown) =>
+    c.enqueue(enc.encode(`data: ${JSON.stringify(obj)}\n\n`));
+  const corpo = res.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, c) {
+      buf += dec.decode(chunk, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf("\n")) !== -1) {
+        const linha = buf.slice(0, i).replace(/\r$/, "");
+        buf = buf.slice(i + 1);
+        if (!linha.startsWith("data:")) continue;
+        try {
+          const ev = JSON.parse(linha.slice(5).trim());
+          if (ev.type === "message_start") entrada = ev.message?.usage?.input_tokens ?? 0;
+          else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+            envia(c, { choices: [{ index: 0, delta: { content: ev.delta.text } }] });
+          } else if (ev.type === "message_delta") saida = ev.usage?.output_tokens ?? saida;
+        } catch (_) { /* ignora linha incompleta */ }
+      }
+    },
+    flush(c) {
+      envia(c, { choices: [], usage: { prompt_tokens: entrada, completion_tokens: saida, total_tokens: entrada + saida } });
+      c.enqueue(enc.encode("data: [DONE]\n\n"));
+    },
+  }));
+  return new Response(corpo, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) throw new Error("LOVABLE_API_KEY is not configured");
+    const ANTHROPIC_API_KEY = (Deno.env.get("ANTHROPIC_API_KEY") || "").trim();
+    if (!ANTHROPIC_API_KEY && !LOVABLE_API_KEY) throw new Error("IA não configurada (ANTHROPIC_API_KEY)");
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const supabaseKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -218,19 +266,25 @@ ${previousTicketsContext}`;
       }
     }
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-3-flash-preview",
-        messages,
-        temperature: normalizeTemperature(cfg?.temperature),
-        stream: true,
-      }),
-    });
+    const usarAnthropic = !!ANTHROPIC_API_KEY;
+    const modelName = usarAnthropic
+      ? ((Deno.env.get("IA_MODELO_RAPIDO") || "").trim() || "claude-haiku-5-5")
+      : "google/gemini-3-flash-preview";
+    const response = usarAnthropic
+      ? await chamarAnthropicStream(ANTHROPIC_API_KEY, modelName, messages)
+      : await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${LOVABLE_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: modelName,
+            messages,
+            temperature: normalizeTemperature(cfg?.temperature),
+            stream: true,
+          }),
+        });
 
     if (!response.ok) {
       if (response.status === 429) {
@@ -257,10 +311,9 @@ ${previousTicketsContext}`;
     const inputChars = messages.reduce((acc: number, m: any) => acc + (m.content?.length || 0), 0);
     const estInputTokens = Math.ceil(inputChars / 4);
 
-    const modelName = "google/gemini-3-flash-preview";
-    // Lovable AI Gateway pricing for gemini-flash-preview (approx, USD per 1M tokens)
-    const PRICE_IN = 0.075 / 1_000_000;
-    const PRICE_OUT = 0.30 / 1_000_000;
+    // Preço aproximado em USD por token (Claude Haiku ou Gemini Flash no gateway do Lovable)
+    const PRICE_IN = (usarAnthropic ? 1 : 0.075) / 1_000_000;
+    const PRICE_OUT = (usarAnthropic ? 5 : 0.30) / 1_000_000;
 
     // Tee the response body so we can count tokens while streaming to client
     const [clientStream, logStream] = response.body!.tee();

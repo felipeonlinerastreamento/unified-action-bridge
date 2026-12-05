@@ -2,7 +2,14 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
-const API_BASE = "https://seuinstalador-com-br.lovable.app/api/public/integrations/v1";
+/** Base da API do Seu Instalador (SEU_INSTALADOR_API_BASE quando ele sair do Lovable). */
+// Lido só no servidor (dentro das funções), nunca no carregamento do módulo no navegador.
+function apiBase(): string {
+  return (
+    (process.env.SEU_INSTALADOR_API_BASE || "").trim().replace(/\/+$/, "") ||
+    "https://seuinstalador-com-br.lovable.app/api/public/integrations/v1"
+  );
+}
 
 type CallOptions = {
   path: string;
@@ -14,7 +21,7 @@ type CallOptions = {
 };
 
 function buildUrl(path: string, query?: CallOptions["query"]) {
-  const url = new URL(`${API_BASE}${path}`);
+  const url = new URL(`${apiBase()}${path}`);
   for (const [k, v] of Object.entries(query || {})) {
     if (v === undefined || v === null || v === "") continue;
     url.searchParams.set(k, String(v));
@@ -107,6 +114,26 @@ async function resolveUserName(context: any): Promise<string> {
   const name = (data as any)?.name;
   if (!name) throw new Error("Seu perfil está sem nome cadastrado. Peça ao administrador para preencher.");
   return name as string;
+}
+
+/**
+ * OS aberta a partir de uma conversa do WhatsApp do próprio Seu Instalador (Central de Agendamento):
+ * o cliente é do Seu Instalador, então não passa pelo termo técnico da Online. Confere no servidor
+ * que a conversa existe, é visível ao usuário e é de um canal do Seu Instalador.
+ */
+async function conversaDoSeuInstalador(context: any, chatId?: string): Promise<boolean> {
+  if (!chatId) return false;
+  const { data: chat } = await context.supabase.from("zapi_chats").select("channel_id").eq("id", chatId).maybeSingle();
+  if (!chat?.channel_id) return false;
+  const { data: canais } = await context.supabase.rpc("list_channel_empresas");
+  const canal = ((canais || []) as any[]).find((c) => c.id === chat.channel_id);
+  return /instalador/i.test(String(canal?.empresa || ""));
+}
+
+async function liberarAgendamento(context: any, termId?: string, conversaSeuInstaladorId?: string) {
+  if (!termId && (await conversaDoSeuInstalador(context, conversaSeuInstaladorId))) return;
+  const { assertSchedulingAllowed } = await import("./technical-terms.functions");
+  await assertSchedulingAllowed(context, termId);
 }
 
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
@@ -219,14 +246,15 @@ export const criarAgendamento = createServerFn({ method: "POST" })
         contactPhone: z.string().max(30).optional(),
         notifyContact: z.boolean().optional(),
         technicalTermId: z.string().uuid().optional(),
+        conversaSeuInstaladorId: z.string().uuid().optional(),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
-    const { assertSchedulingAllowed, markTermScheduled } = await import("./technical-terms.functions");
-    await assertSchedulingAllowed(context, data.technicalTermId);
+    const { markTermScheduled } = await import("./technical-terms.functions");
+    await liberarAgendamento(context, data.technicalTermId, data.conversaSeuInstaladorId);
     const userName = await resolveUserName(context);
-    const { idempotencyKey, technicalTermId, ...body } = data;
+    const { idempotencyKey, technicalTermId, conversaSeuInstaladorId: _conv, ...body } = data;
     if (technicalTermId) {
       const { protocolPrefixForTerm } = await import("./technical-terms.functions");
       const { ensureProtocolPrefix } = await import("./technical-service-cycle");
@@ -406,15 +434,16 @@ const thirdPartySchema = z.object({
   contactPhone: z.string().max(30).optional(),
   notifyContact: z.boolean().optional(),
   technicalTermId: z.string().uuid().optional(),
+  conversaSeuInstaladorId: z.string().uuid().optional(),
 });
 export const criarAgendamentoTerceiro = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => thirdPartySchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { assertSchedulingAllowed, markTermScheduled } = await import("./technical-terms.functions");
-    await assertSchedulingAllowed(context, data.technicalTermId);
+    const { markTermScheduled } = await import("./technical-terms.functions");
+    await liberarAgendamento(context, data.technicalTermId, data.conversaSeuInstaladorId);
     const userName = await resolveUserName(context);
-    const { idempotencyKey, technicalTermId, ...body } = data;
+    const { idempotencyKey, technicalTermId, conversaSeuInstaladorId: _conv, ...body } = data;
     if (technicalTermId) {
       const { protocolPrefixForTerm } = await import("./technical-terms.functions");
       const { ensureProtocolPrefix } = await import("./technical-service-cycle");
@@ -645,3 +674,34 @@ export const confirmarDirecionamento = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(_confirmarDirecionamento.validate)
   .handler(_confirmarDirecionamento.handle as any);
+
+/**
+ * Central de Agendamento: conversa do WhatsApp do Seu Instalador finalizada no Gestão é finalizada
+ * (arquivada) também no chat do sistema do Seu Instalador. O contato gravado na finalização vai junto.
+ */
+export const finalizarConversaNoSeuInstalador = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ chatId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const userName = await resolveUserName(context);
+    const { data: chat } = await (context as any).supabase
+      .from("zapi_chats")
+      .select("phone, contact_name, contato_referencia")
+      .eq("id", data.chatId)
+      .maybeSingle();
+    if (!chat?.phone) throw new Error("Conversa não encontrada.");
+    const phone = String(chat.phone);
+    const isGroup = /@g\.us$/.test(phone) || /-$/.test(phone) || phone.replace(/\D/g, "").length >= 15;
+    const nome = String(chat.contact_name || "").split("|")[0].trim();
+    const referencia = String(chat.contato_referencia || "").trim();
+    return await callApi<any>({
+      path: "/chat/finalize",
+      method: "POST",
+      body: {
+        phone,
+        isGroup,
+        ...(!isGroup && referencia && nome.length >= 2 ? { contactName: nome.slice(0, 120), reference: referencia.slice(0, 200) } : {}),
+      },
+      userName,
+    });
+  });

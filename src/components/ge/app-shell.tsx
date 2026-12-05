@@ -80,7 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="font-semibold">Gestão de eventos</span>
         </div>
         {isStaff && (
-          <Link to="/dashboard" className="mx-3 mt-3 rounded-md border border-sidebar-border px-3 py-1.5 text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent">
+          <Link to="/central" className="mx-3 mt-3 rounded-md border border-sidebar-border px-3 py-1.5 text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent">
             ← Voltar ao Gestão Online
           </Link>
         )}
@@ -116,7 +116,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <main className="flex-1 overflow-x-hidden">
         {/* Celular: o menu lateral some, então os itens viram uma faixa rolável no topo. */}
         <nav className="flex gap-1 overflow-x-auto border-b bg-sidebar p-2 md:hidden">
-          {isStaff && <Link to="/dashboard" className="shrink-0 rounded-md px-3 py-1.5 text-xs text-sidebar-foreground/80">← Gestão</Link>}
+          {isStaff && <Link to="/central" className="shrink-0 rounded-md px-3 py-1.5 text-xs text-sidebar-foreground/80">← Gestão</Link>}
           {[...visibleMainNav, ...(showAdmin ? visibleAdminNav : [])].map((item) => (
             <Link key={item.to} to={item.to} className={cn("shrink-0 rounded-md px-3 py-1.5 text-xs", location.pathname.startsWith(item.to) ? "bg-sidebar-primary text-sidebar-primary-foreground" : "text-sidebar-foreground/80")}>
               {item.label}

@@ -269,31 +269,32 @@ export const suggestBotAutoReplyRules = createServerFn({ method: "POST" })
       return { suggestions: [], note: "Ainda não há mensagens suficientes sem automação." };
     }
 
-    const apiKey = process.env["LOVABLE_API_KEY"];
-    if (!apiKey) return { suggestions: [], note: "Assistente indisponível no momento." };
+    const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
+    if (!iaConfigurada()) return { suggestions: [], note: "Assistente indisponível no momento." };
+    const { padraoOuPadrao } = await import("@/lib/bot-aprendizado");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: cfgEscrita } = await (supabaseAdmin as any).from("bot_auto_reply_settings").select("padrao_escrita").order("created_at", { ascending: true }).limit(1).maybeSingle();
+    const padraoEscrita = cfgEscrita?.padrao_escrita ?? null;
 
     try {
-      const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
-          messages: [
+      const ia = await iaChat({
+          nivel: "rapido",
+          modeloLovable: "google/gemini-2.5-flash",
+          mensagens: [
             {
               role: "system",
               content:
                 "Você organiza atendimentos de uma empresa de rastreamento veicular. " +
                 "Agrupe as mensagens de clientes em até 5 assuntos recorrentes e proponha uma automação para cada. " +
                 'Responda SOMENTE um JSON no formato {"suggestions":[{"name":"","keywords":[""],"reply_text":"","required_fields":[""]}]}. ' +
-                "Os textos devem estar em português do Brasil, cordiais e objetivos.",
+                "Os textos de resposta (reply_text) seguem este padrão de escrita da equipe:\n" +
+                padraoOuPadrao(padraoEscrita),
             },
             { role: "user", content: texts.slice(0, 120).join("\n") },
           ],
-        }),
       });
-      if (!res.ok) return { suggestions: [], note: "Não foi possível gerar sugestões agora." };
-      const json: any = await res.json();
-      const content = String(json?.choices?.[0]?.message?.content || "");
+      if (!ia.ok) return { suggestions: [], note: "Não foi possível gerar sugestões agora." };
+      const content = ia.texto;
       const match = content.match(/\{[\s\S]*\}/);
       if (!match) return { suggestions: [], note: "Não foi possível gerar sugestões agora." };
       const parsed = JSON.parse(match[0]);

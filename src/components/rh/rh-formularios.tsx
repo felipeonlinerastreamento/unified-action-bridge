@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Loader2, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -74,7 +74,7 @@ export function ColaboradorDialog({ colab, setores, perfis, onFechar }: { colab?
           <Campo label="Setor"><Select value={f.setor_id || NONE} onValueChange={(v) => set("setor_id", v === NONE ? null : v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>—</SelectItem>{setores.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select></Campo>
           <Campo label="Gestor"><Select value={f.gestor_user_id || NONE} onValueChange={(v) => set("gestor_user_id", v === NONE ? null : v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value={NONE}>—</SelectItem>{perfis.map((p) => <SelectItem key={p.user_id} value={p.user_id}>{p.name}</SelectItem>)}</SelectContent></Select></Campo>
           <Campo label="Tipo de contrato"><Select value={f.tipo_contrato} onValueChange={(v) => set("tipo_contrato", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(TIPOS_CONTRATO).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select></Campo>
-          <Campo label="Admissão"><Input type="date" value={f.data_admissao ?? ""} onChange={(e) => set("data_admissao", e.target.value)} /></Campo>
+          <Campo label="Data de admissão"><Input type="date" value={f.data_admissao ?? ""} onChange={(e) => set("data_admissao", e.target.value)} /></Campo>
           <Campo label="Situação"><Select value={f.situacao} onValueChange={(v) => set("situacao", v)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ativo">Ativo</SelectItem><SelectItem value="afastado">Afastado</SelectItem><SelectItem value="desligado">Desligado</SelectItem></SelectContent></Select></Campo>
           <Campo label="Salário (R$)"><Input value={f.salario ?? ""} onChange={(e) => set("salario", e.target.value)} /></Campo>
           <Campo label="Jornada"><Input value={f.jornada ?? ""} onChange={(e) => set("jornada", e.target.value)} placeholder="44h semanais, seg–sex" /></Campo>
@@ -158,8 +158,14 @@ export function FeriasDialog({ colabs, ausencias, ferias, registro, colaboradorI
   const periodos = c ? periodosFerias(c, ausencias, ferias.filter((x) => x.id !== registro?.id), hojeSP()) : [];
   const dias = f.data_inicio && f.data_fim >= f.data_inicio ? diasCorridos(f.data_inicio, f.data_fim) : 0;
   const per = periodos.find((p) => p.inicio === f.aquisitivo_inicio);
+  // Já sugere o período: o mais antigo que ainda tem saldo (senão, o mais recente).
+  const sugerido = (periodos.find((p) => p.saldo > 0) ?? periodos[periodos.length - 1])?.inicio ?? "";
+  useEffect(() => {
+    if (!registro && !f.aquisitivo_inicio && sugerido) set("aquisitivo_inicio", sugerido);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [f.colaborador_id, sugerido]);
   const salvar = async () => {
-    if (!f.colaborador_id || !f.aquisitivo_inicio || !f.data_inicio || !f.data_fim) { toast.error("Preencha colaborador, período aquisitivo e datas."); return; }
+    if (!f.colaborador_id || !f.aquisitivo_inicio || !f.data_inicio || !f.data_fim) { toast.error("Preencha colaborador, início do período aquisitivo e datas."); return; }
     if (f.data_fim < f.data_inicio) { toast.error("A data final é antes da inicial."); return; }
     setBusy(true);
     try {
@@ -175,9 +181,20 @@ export function FeriasDialog({ colabs, ausencias, ferias, registro, colaboradorI
           <DialogDescription>As férias podem ser divididas em até 3 períodos (um com pelo menos 14 dias e os outros com pelo menos 5) e até 10 dias podem ser vendidos (abono). Confira com a contabilidade.</DialogDescription></DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2 text-sm">
           <Campo label="Colaborador" className="sm:col-span-2"><ColabSelect colabs={colabs} value={f.colaborador_id} onChange={(v) => setF((p: any) => ({ ...p, colaborador_id: v, aquisitivo_inicio: "" }))} /></Campo>
-          <Campo label="Período aquisitivo" className="sm:col-span-2">
-            <Select value={f.aquisitivo_inicio || NONE} onValueChange={(v) => set("aquisitivo_inicio", v === NONE ? "" : v)}><SelectTrigger><SelectValue placeholder={c?.data_admissao ? "Escolha" : "Informe a admissão na ficha"} /></SelectTrigger>
-              <SelectContent>{periodos.map((p) => <SelectItem key={p.inicio} value={p.inicio}>{dataBR(p.inicio)} a {dataBR(p.fim)} · saldo {p.saldo} de {p.direito} dia(s){p.situacao === "vencida" ? " · VENCIDA" : ""}</SelectItem>)}</SelectContent></Select>
+          <Campo label="Período aquisitivo (início)" className="sm:col-span-2">
+            <Input type="date" value={f.aquisitivo_inicio ?? ""} onChange={(e) => set("aquisitivo_inicio", e.target.value)} />
+            {periodos.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {periodos.map((p) => (
+                  <button key={p.inicio} type="button" onClick={() => set("aquisitivo_inicio", p.inicio)}
+                    className={`rounded border px-2 py-0.5 text-[11px] ${f.aquisitivo_inicio === p.inicio ? "border-primary bg-primary/10 font-medium" : "hover:bg-muted"}`}>
+                    {dataBR(p.inicio)} a {dataBR(p.fim)} · saldo {p.saldo}/{p.direito}{p.situacao === "vencida" ? " · VENCIDA" : ""}
+                  </button>
+                ))}
+              </div>
+            )}
+            {f.aquisitivo_inicio && !per && <p className="mt-1 text-xs text-muted-foreground">Data digitada à mão: o saldo deste período não é calculado automaticamente.</p>}
+            {c && !c.data_admissao && <p className="mt-1 text-xs text-muted-foreground">Sem data de admissão na ficha: digite o início do período aquisitivo acima.</p>}
           </Campo>
           <Campo label="Início"><Input type="date" value={f.data_inicio} onChange={(e) => set("data_inicio", e.target.value)} /></Campo>
           <Campo label="Fim"><Input type="date" value={f.data_fim} onChange={(e) => set("data_fim", e.target.value)} /></Campo>

@@ -52,14 +52,15 @@ export const statusEmailFinanceiroFn = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ mailbox: z.string().email().max(200), connectionKey: z.string().max(60) }).parse(d))
   .handler(async ({ data, context }) => {
     await assertFinance((context as any).supabase);
-    const { listOutlookConnectionKeys, getOutlookProfile, listMessagesSince } = await import("@/lib/outlook.server");
+    const { listOutlookConnectionKeys, getOutlookProfile, listMessagesSince, graphDiretoConfigurado } = await import("@/lib/outlook.server");
     const chaves = listOutlookConnectionKeys();
+    const direto = graphDiretoConfigurado();
     try {
       const me = await getOutlookProfile(data.connectionKey);
       const msgs = await listMessagesSince({ connectionKey: data.connectionKey, mailbox: data.mailbox, connectedEmail: me.mail || me.userPrincipalName || null }, new Date(Date.now() - 7 * 86_400_000).toISOString(), 5);
-      return { chaves, ok: true, conta: me.mail || me.userPrincipalName || null, recentes: msgs.length, erro: null };
+      return { chaves, direto, ok: true, conta: direto ? data.mailbox : me.mail || me.userPrincipalName || null, recentes: msgs.length, erro: null };
     } catch (e: any) {
-      return { chaves, ok: false, conta: null, recentes: 0, erro: String(e?.message ?? e) };
+      return { chaves, direto, ok: false, conta: null, recentes: 0, erro: String(e?.message ?? e) };
     }
   });
 

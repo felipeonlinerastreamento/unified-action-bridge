@@ -31,7 +31,7 @@ function IndexPage() {
     return <AuthForm />;
   }
 
-  // Redirect to dashboard
+  // Entrada do sistema: Chat
   return <MetaRedirect />;
 }
 
@@ -59,7 +59,7 @@ function MetaRedirect() {
           return;
         }
       }
-      if (!cancelled) navigate({ to: "/dashboard" });
+      if (!cancelled) navigate({ to: "/central" });
     })();
     return () => {
       cancelled = true;

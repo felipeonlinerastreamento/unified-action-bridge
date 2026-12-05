@@ -23,6 +23,9 @@ export function ZapiConnectionConfig() {
     zapi_client_token: "",
     bot_mode: "always",
     is_active: true,
+    empresa: "",
+    setor_padrao: "",
+    encaminhar_webhook_url: "",
   });
   const [copied, setCopied] = useState(false);
   const DEFAULT_REJECT_MSG =
@@ -53,6 +56,9 @@ export function ZapiConnectionConfig() {
         zapi_client_token: (current as any).zapi_client_token || "",
         bot_mode: (current as any).bot_mode || "always",
         is_active: !!current.is_active,
+        empresa: (current as any).empresa || "",
+        setor_padrao: (current as any).setor_padrao || "",
+        encaminhar_webhook_url: (current as any).encaminhar_webhook_url || "",
       });
       const savedEnabled = (current as any).call_reject_enabled;
       setRejectEnabled(savedEnabled === undefined ? true : !!savedEnabled);
@@ -63,12 +69,14 @@ export function ZapiConnectionConfig() {
   }, [current?.id]);
 
   const webhookUrl = current
-    ? `https://project--40ab25b5-cec0-4fe2-8de9-27bfd1074392.lovable.app/api/public/zapi-webhook/${current.id}?secret=${(current as any).webhook_secret || ""}`
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}/api/public/zapi-webhook/${current.id}?secret=${(current as any).webhook_secret || ""}`
     : "";
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!selectedId) throw new Error("Selecione um canal");
+      const copia = form.encaminhar_webhook_url.trim();
+      if (copia && !/^https:\/\//i.test(copia)) throw new Error("O endereço da cópia precisa começar com https://");
       const { error } = await supabase
         .from("channels")
         .update({
@@ -79,6 +87,9 @@ export function ZapiConnectionConfig() {
           bot_mode: form.bot_mode,
           is_active: form.is_active,
           platform: "zapi",
+          empresa: form.empresa.trim() || null,
+          setor_padrao: form.setor_padrao.trim() || null,
+          encaminhar_webhook_url: form.encaminhar_webhook_url.trim() || null,
         } as any)
         .eq("id", selectedId);
       if (error) throw new Error(error.message);
@@ -257,6 +268,33 @@ export function ZapiConnectionConfig() {
                   placeholder="token da conta Z-API"
                   type="password"
                 />
+              </div>
+              <div className="md:col-span-2 rounded-lg border p-3 space-y-3">
+                <div>
+                  <Label className="text-sm font-medium">WhatsApp de outra empresa (ex.: Seu Instalador)</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Preencha só para um número que não é da Online. Com a empresa preenchida, as conversas desse número
+                    ficam sem as automações da Online (menu, fora do horário, inatividade, robô) e aparecem na Central de Agendamento.
+                  </p>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label>Empresa</Label>
+                    <Input value={form.empresa} onChange={(e) => setForm({ ...form, empresa: e.target.value })} placeholder="Seu Instalador" maxLength={60} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Setor em que as conversas novas entram</Label>
+                    <Input value={form.setor_padrao} onChange={(e) => setForm({ ...form, setor_padrao: e.target.value })} placeholder="Agendamento (vazio = Atendimento)" maxLength={60} />
+                  </div>
+                  <div className="space-y-1 md:col-span-2">
+                    <Label>Enviar cópia das mensagens para (opcional)</Label>
+                    <Input value={form.encaminhar_webhook_url} onChange={(e) => setForm({ ...form, encaminhar_webhook_url: e.target.value })} placeholder="https://… (webhook do sistema que usa esse número hoje)" />
+                    <p className="text-xs text-muted-foreground">
+                      O Gestão repassa cada aviso da Z-API para esse endereço, para o sistema antigo continuar funcionando.
+                      Copie aqui o webhook que está hoje no painel da Z-API ANTES de trocar pelo endereço do Gestão.
+                    </p>
+                  </div>
+                </div>
               </div>
               <div className="flex items-center gap-2 md:col-span-2">
                 <Switch

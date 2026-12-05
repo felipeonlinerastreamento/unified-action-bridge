@@ -61,21 +61,18 @@ export const gerarAnaliseGamificacao = createServerFn({ method: "POST" })
 
     let content = "";
     try {
-      const { generateResponse } = await import("@lovable.dev/ai-gateway");
-      const resp = await generateResponse({
-        model: "openai/gpt-6-astra",
-        instructions:
+      const { iaTexto } = await import("@/lib/ia.server");
+      content += await iaTexto({
+        nivel: "forte",
+        modeloLovable: "openai/gpt-6-astra",
+        instrucoes:
           "Você é o Assistente IA do Gestão Online analisando a gamificação da equipe de uma empresa de rastreamento veicular. " +
           "Com base apenas nos dados fornecidos, escreva em português, em Markdown: 1) Resumo geral; 2) Destaques (pessoas e setores); " +
           "3) Pontos de atenção (baixo engajamento, quem está sem lançamentos, métricas negativas); 4) Recomendações práticas para os gestores (missões, reconhecimento, ajustes de métricas). " +
           "Não invente números que não estejam nos dados.\n\n" +
           buildAiGuidelines({ ...(cfg ?? {}), response_format: "detalhado" }),
-        input: `${data.focus ? `Foco pedido pelo gestor: ${data.focus}\n\n` : ""}Dados:\n${ctx}`,
+        entrada: `${data.focus ? `Foco pedido pelo gestor: ${data.focus}\n\n` : ""}Dados:\n${ctx}`,
       });
-      for (const item of resp.output ?? []) {
-        if (item.type !== "message") continue;
-        for (const c of item.content) if (c.type === "output_text") content += c.text;
-      }
       content = content.trim();
     } catch (err) {
       console.error("[gamif-ai] gateway error", err instanceof Error ? err.message : err);
