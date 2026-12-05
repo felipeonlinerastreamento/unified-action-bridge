@@ -61,6 +61,8 @@ import { ChatControleTab } from "@/components/central/chat-controle-tab";
 import { FullConversationHistoryDialog } from "@/components/central/full-conversation-history-dialog";
 import { CompanySharedNote } from "@/components/central/company-shared-note";
 import { DetectedPlatesCard } from "@/components/central/detected-plates-card";
+import { CampoPlacas } from "@/components/central/campo-placas";
+import { normalizarPlaca, notasComPlacas, protocolosTexto } from "@/lib/placas-chamado";
 import {
   createCrmContactWithCompany,
   createSubClientWithParentCompany,
@@ -425,6 +427,18 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   
   const [searchTerm, setSearchTerm] = useState("");
   const [ticketPlate, setTicketPlate] = useState("");
+  // Várias placas na finalização: ticketPlate é a principal; as demais ficam aqui.
+  const [placasExtras, setPlacasExtras] = useState<string[]>([]);
+  const [variosChamados, setVariosChamados] = useState(false);
+  const placasFinalizar = useMemo(
+    () => [...new Set([ticketPlate, ...placasExtras].map(normalizarPlaca).filter(Boolean))],
+    [ticketPlate, placasExtras],
+  );
+  const setPlacasFinalizar = (lista: string[]) => {
+    setTicketPlate(lista[0] || "");
+    setPlacasExtras(lista.slice(1));
+    if (lista.length < 2) setVariosChamados(false);
+  };
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sectorFilter, setSectorFilter] = useState<string[]>([]);
   const [agentFilter, setAgentFilter] = useState<string[]>([]);
@@ -1024,6 +1038,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   // Reset plate when changing chat
   useEffect(() => {
     setTicketPlate("");
+    setPlacasExtras([]);
+    setVariosChamados(false);
     setReplyingTo(null);
     plateAutoAppliedRef.current = null;
   }, [selectedChatId]);
@@ -2253,7 +2269,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
   // Finalize chat
   const finalizeMutation = useMutation({
-    mutationFn: async ({ notes, status: statusIn, tipoPendencia, skipClosingMessage: skipMsg, escalateGestao, linkedTicketId: linkedId }: { notes?: string; status?: string; tipoPendencia?: string; skipClosingMessage?: boolean; escalateGestao?: boolean; linkedTicketId?: string } = {}) => {
+    mutationFn: async ({ notes, status: statusIn, tipoPendencia, skipClosingMessage: skipMsg, escalateGestao, linkedTicketId: linkedId, placasExtras: extrasIn }: { notes?: string; status?: string; tipoPendencia?: string; skipClosingMessage?: boolean; escalateGestao?: boolean; linkedTicketId?: string; placasExtras?: string[] } = {}) => {
       // "A resolver" = mantém protocolo aberto. O chat sai da Central, mas o
       // ticket NÃO é finalizado e o cliente continua no mesmo protocolo na
       // próxima mensagem (sem disparo do bot/saudação).
@@ -2355,6 +2371,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         ticketForProtocol = null as any;
       }
       let createdProtocolTicket = false;
+      // Protocolos abertos para as outras placas ("Abrir vários chamados").
+      const protocolosExtras: string[] = [];
 
       // VÍNCULO A PROTOCOLO EXISTENTE: não cria/atualiza ticket — apenas anexa
       // a interação ao protocolo escolhido (comentário + entity_link) e segue
@@ -2740,7 +2758,111 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       // (que já anuncia o encerramento e pede a avaliação). Se CSAT estiver
       // desativado, enviamos a mensagem de finalização tradicional.
       // Admins podem optar por não enviar nada via skipClosingMessage.
-      const protocolNumber = formatTicketProtocol(ticketForProtocol, chatDetail?.protocol || selectedChatId);
+      // "Abrir vários chamados": um chamado (e uma pendência no GSystem) por placa extra, com os mesmos
+      // dados do principal. A mensagem de encerramento sai uma vez só, com todos os protocolos.
+      if (!linkedId && extrasIn && extrasIn.length > 0 && ticketForProtocol?.id) {
+        try {
+          const { data: principal } = await supabase
+            .from("service_tickets")
+            .select("*")
+            .eq("id", ticketForProtocol.id)
+            .maybeSingle();
+          const base: any = principal || ticketForProtocol;
+          const protoPrincipal = formatTicketProtocol(base, chatDetail?.protocol || selectedChatId);
+          const baseInicio = new Date(base.created_at || Date.now()).getTime();
+          const ehTE = isTesteEquipamentoCategory(resolvedCategoryLabel || base.category, teSettings);
+          const criados: { id: string; proto: string; placa: string }[] = [];
+          for (let i = 0; i < extrasIn.length; i++) {
+            const placa = normalizarPlaca(extrasIn[i]);
+            if (!placa) continue;
+            const { data: extra, error: extraErr } = await supabase
+              .from("service_tickets")
+              .insert({
+                attendance_id: base.attendance_id || selectedChatId,
+                channel_id: base.channel_id ?? (selectedChannelId || null),
+                company_id: base.company_id ?? null,
+                contact_phone: base.contact_phone ?? (contactPhone || null),
+                contact_name: base.contact_name ?? null,
+                plate: placa,
+                status: base.status,
+                sector: base.sector ?? null,
+                category: base.category ?? resolvedCategoryLabel,
+                ...subFields,
+                notes: [notes || base.notes || "", `Aberto junto com o protocolo #${protoPrincipal} (várias placas).`].filter(Boolean).join("\n\n"),
+                opened_by: base.opened_by ?? (user?.id || null),
+                assigned_to: base.assigned_to ?? null,
+                // 1 s antes do principal: a conversa continua achando o principal como o chamado mais recente.
+                created_at: new Date(baseInicio - (i + 1) * 1000).toISOString(),
+                closed_at: base.closed_at ?? null,
+                closed_by: base.closed_by ?? null,
+                ...(finalizeFinancial && finalizeFinancialNotes.trim()
+                  ? {
+                      financial_pending: true,
+                      financial_notes: finalizeFinancialNotes.trim(),
+                      financial_requested_by: user?.id || null,
+                      financial_requested_at: new Date().toISOString(),
+                    }
+                  : {}),
+              } as any)
+              .select("*")
+              .single();
+            if (extraErr || !extra) {
+              console.error("[Finalize] Falha ao abrir chamado da placa", placa, extraErr?.message);
+              toast.error(`Não foi possível abrir o chamado da placa ${placa}: ${extraErr?.message || "erro"}`);
+              continue;
+            }
+            const proto = formatTicketProtocol(extra as any, chatDetail?.protocol || selectedChatId);
+            criados.push({ id: (extra as any).id, proto, placa });
+            protocolosExtras.push(proto);
+            // Pendência no GSystem para o chamado da placa.
+            try {
+              const authHeaders = await getAuthHeaders();
+              const pend = await createPendenciaFromAtendimento({
+                data: {
+                  attendanceId: selectedChatId,
+                  contactPhone: contactPhone || undefined,
+                  contactName: chatDetail?.contact?.name || chatDetail?.description || undefined,
+                  companyId: base.company_id || undefined,
+                  plate: placa,
+                  notes: notes || undefined,
+                  tipoPendencia: tipoPendencia || undefined,
+                  status: status || undefined,
+                },
+                ...authHeaders,
+              });
+              if (pend?.success && pend.pendenciaKey) {
+                await supabase.from("service_tickets").update({ pendencia_key: pend.pendenciaKey } as any).eq("id", (extra as any).id);
+                if (status === "Resolvido" && !ehTE) {
+                  await concluirPendencia({ data: { pendenciaKey: pend.pendenciaKey, notes: notes || undefined }, ...authHeaders });
+                }
+              } else {
+                console.warn("[Finalize] Pendência da placa não criada:", placa, pend?.message);
+              }
+            } catch (pendErr: any) {
+              console.warn("[Finalize] Erro na pendência da placa", placa, pendErr?.message);
+            }
+          }
+          if (criados.length) {
+            try {
+              await supabase.from("ticket_comments").insert({
+                ticket_id: base.id,
+                user_id: user?.id || null,
+                content: `Várias placas: também foram abertos os protocolos ${criados.map((c) => `#${c.proto} (${c.placa})`).join(", ")}.`,
+                comment_type: "system",
+              } as any);
+            } catch {
+              /* comentário é opcional */
+            }
+          }
+        } catch (e: any) {
+          console.error("[Finalize] Erro ao abrir chamados por placa:", e?.message);
+        }
+      }
+
+      const protocolNumber = protocolosTexto([
+        String(formatTicketProtocol(ticketForProtocol, chatDetail?.protocol || selectedChatId)),
+        ...protocolosExtras,
+      ]);
 
       // Carrega configuração de CSAT primeiro para decidir o que enviar.
       let csatEnabled = false;
@@ -2882,7 +3004,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           console.warn("[Finalize] oportunidade IA falhou:", e?.message),
         );
       }
-      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve };
+      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras };
     },
     onSuccess: async (result) => {
       const wantFinancial = finalizeFinancial;
@@ -3055,7 +3177,11 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         const proto = ticketRef ? formatTicketProtocol(ticketRef as any, chatDetail?.protocol || selectedChatId) : null;
         toast.success(proto ? `Marcado como "A resolver" — protocolo #${proto} continua aberto` : 'Marcado como "A resolver" — protocolo continua aberto');
       } else {
-        toast.success("Atendimento finalizado");
+        toast.success(
+          result?.protocolosExtras?.length
+            ? `Atendimento finalizado — também foram abertos os protocolos ${result.protocolosExtras.map((p: string) => `#${p}`).join(", ")}`
+            : "Atendimento finalizado",
+        );
       }
       setSelectedChatId("");
       setShowFinalizeConfirm(false);
@@ -3066,6 +3192,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setFinalizeEquipmentModelId("");
       setLinkedTicketId("");
       setLinkedTicketSearch("");
+      setPlacasExtras([]);
+      setVariosChamados(false);
 
       setTeData(EMPTY_TESTE_EQUIPAMENTO);
       setLiberacaoItems([]);
@@ -5844,12 +5972,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-medium">Placa do veículo (Modelo AAA1111 - Não digitar hífen)</Label>
-              <Input
-                placeholder="Ex: ABC1D23"
-                value={ticketPlate}
-                onChange={(e) => setTicketPlate(e.target.value.toUpperCase().replace(/\s|-/g, ""))}
-                maxLength={8}
+              <Label className="text-xs font-medium">Placa(s) do veículo (Modelo AAA1111 - Não digitar hífen)</Label>
+              <CampoPlacas
+                placas={placasFinalizar}
+                onChange={setPlacasFinalizar}
+                variosChamados={variosChamados}
+                onVariosChamados={setVariosChamados}
+                detectadas={detectedPlates}
+                semVariosChamados={!!linkedTicketId}
               />
             </div>
 
@@ -6050,15 +6180,18 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   </Select>
                 </div>
               </div>
-              <div className="flex gap-2 items-center">
-                <span className="font-medium text-muted-foreground min-w-[88px]">Placa:</span>
-                <Input
-                  className="h-8 text-sm flex-1"
-                  placeholder="Opcional — ex: ABC1D23"
-                  value={ticketPlate}
-                  onChange={(e) => setTicketPlate(e.target.value.toUpperCase().replace(/\s|-/g, ""))}
-                  maxLength={8}
-                />
+              <div className="flex gap-2 items-start">
+                <span className="font-medium text-muted-foreground min-w-[88px] pt-2">Placa(s):</span>
+                <div className="flex-1">
+                  <CampoPlacas
+                    placas={placasFinalizar}
+                    onChange={setPlacasFinalizar}
+                    variosChamados={variosChamados}
+                    onVariosChamados={setVariosChamados}
+                    detectadas={detectedPlates}
+                    semVariosChamados={!!linkedTicketId}
+                  />
+                </div>
               </div>
               <div className="flex gap-2">
                 <span className="font-medium text-muted-foreground min-w-[88px]">Descrição:</span>
@@ -6098,6 +6231,11 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
                   notesToSend = buildTesteEquipamentoNotes(teData, notesToSend);
                 }
+                // Várias placas num chamado só: todas vão na observação.
+                const abrirVarios = !linkedTicketId && variosChamados && placasFinalizar.length > 1;
+                if (!linkedTicketId && !abrirVarios && placasFinalizar.length > 1) {
+                  notesToSend = notasComPlacas(notesToSend, placasFinalizar);
+                }
                 // Persist plate if changed (somente quando não está vinculando a outro protocolo)
                 if (!linkedTicketId && currentTicket && ticketPlate !== (currentTicket.plate || "")) {
                   updatePlateMutation.mutate(ticketPlate);
@@ -6109,6 +6247,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   skipClosingMessage: canSkipClosing && skipClosingMessage,
                   escalateGestao: isAdmin && escalateToGestao,
                   linkedTicketId: linkedTicketId || undefined,
+                  placasExtras: abrirVarios ? placasFinalizar.slice(1) : undefined,
                 });
                 setShowFinalizeReview(false);
               }}
