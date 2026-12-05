@@ -6,6 +6,7 @@ import {
   historicoComOrientacao,
   instrucoesComEnsinos,
   lerOrientacao,
+  mensagensDoAtendimentoAtual,
   lerDecisao,
   precisaEscalar,
   mesmoTelefone,
@@ -167,5 +168,21 @@ describe("orientação do operador", () => {
   test("orientação vazia vira nada; longa é cortada", () => {
     expect(lerOrientacao("  ")).toBeNull();
     expect(lerOrientacao("x".repeat(1200))?.length).toBe(1000);
+  });
+});
+
+describe("atendimento atual", () => {
+  const msgs = [
+    m(false, "Preciso agendar retirada do rastreador", "2026-12-04T16:56:24Z"),
+    m(true, "Seu atendimento foi finalizado, obrigado!\n\nProtocolo 123", "2026-12-04T16:58:50Z", { sent_by_user_id: "u1" }),
+    m(false, "Teste", "2026-12-04T19:44:52Z"),
+  ];
+  test("descarta o atendimento já finalizado", () => {
+    expect(mensagensDoAtendimentoAtual(msgs).map((x) => x.text)).toEqual(["Teste"]);
+  });
+  test("fechamento da conversa também corta", () => {
+    const sem = [msgs[0], msgs[2]];
+    expect(mensagensDoAtendimentoAtual(sem, "2026-12-04T17:00:00.000Z").map((x) => x.text)).toEqual(["Teste"]);
+    expect(mensagensDoAtendimentoAtual(sem, null)).toHaveLength(2);
   });
 });
