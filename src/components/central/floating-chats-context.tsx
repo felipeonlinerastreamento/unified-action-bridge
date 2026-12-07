@@ -23,6 +23,8 @@ export interface FloatingChatState {
   size: { w: number; h: number };
   minimized: boolean;
   maximized: boolean;
+  /** Janela ampliada (maior que o balão, sem ocupar a tela toda). */
+  expanded?: boolean;
   zIndex: number;
   unread: number;
 }
@@ -39,6 +41,7 @@ interface FloatingChatsContextValue {
   minimize: (chatId: string) => void;
   restore: (chatId: string) => void;
   toggleMaximize: (chatId: string) => void;
+  toggleExpand: (chatId: string) => void;
   bringToFront: (chatId: string) => void;
   updatePosition: (chatId: string, position: { x: number; y: number }) => void;
   updateMeta: (chatId: string, meta: FloatingChatMeta) => void;
@@ -155,6 +158,32 @@ export function FloatingChatsProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  // Ampliar: janela grande e centralizada (sem ocupar a tela toda); de novo volta ao balão.
+  const toggleExpand = useCallback((chatId: string) => {
+    zCounter.current += 1;
+    const z = zCounter.current;
+    setChats((prev) =>
+      prev.map((c) => {
+        if (c.chatId !== chatId) return c;
+        const expanded = !c.expanded;
+        if (!expanded || typeof window === "undefined") {
+          return { ...c, expanded: false, maximized: false, minimized: false, size: { w: DEFAULT_WIDTH, h: DEFAULT_HEIGHT }, zIndex: z };
+        }
+        const w = Math.min(900, Math.round(window.innerWidth * 0.9));
+        const h = Math.min(820, Math.round(window.innerHeight * 0.9));
+        return {
+          ...c,
+          expanded: true,
+          maximized: false,
+          minimized: false,
+          size: { w, h },
+          position: { x: Math.max(0, Math.round((window.innerWidth - w) / 2)), y: Math.max(0, Math.round((window.innerHeight - h) / 2)) },
+          zIndex: z,
+        };
+      }),
+    );
+  }, []);
+
   const bringToFront = useCallback((chatId: string) => {
     setChats((prev) => {
       const target = prev.find((c) => c.chatId === chatId);
@@ -188,6 +217,7 @@ export function FloatingChatsProvider({ children }: { children: ReactNode }) {
         minimize,
         restore,
         toggleMaximize,
+        toggleExpand,
         bringToFront,
         updatePosition,
         updateMeta,
@@ -210,6 +240,7 @@ export function useFloatingChats() {
       minimize: () => {},
       restore: () => {},
       toggleMaximize: () => {},
+      toggleExpand: () => {},
       bringToFront: () => {},
       updatePosition: () => {},
       updateMeta: () => {},

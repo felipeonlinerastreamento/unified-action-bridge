@@ -314,3 +314,23 @@ export function historicoComOrientacao(
   const nota = `[Nota interna, não é do cliente: você assumiu a conversa agora${orientacao ? `. Objetivo: ${orientacao}` : ""}. Escreva a próxima mensagem ao cliente para seguir a partir daqui.]`;
   return [...h, { role: "user", content: nota }];
 }
+
+/** Mensagem de encerramento do atendimento (mensagem automática de finalização/protocolo). */
+const ENCERRAMENTO = /atendimento (foi )?(finalizado|encerrado)|protocolo de atendimento/i;
+
+/**
+ * Só o atendimento atual: descarta o que veio até o último encerramento (mensagem de "atendimento finalizado"
+ * da equipe, ou o fechamento da conversa em `fechadoEm`). Assim o robô não retoma assunto de atendimento anterior.
+ */
+export function mensagensDoAtendimentoAtual(mensagens: MensagemConversa[], fechadoEm?: string | null): MensagemConversa[] {
+  const ordenadas = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let corte = "";
+  for (const m of ordenadas) {
+    if (m.from_me && !m.is_whisper && ENCERRAMENTO.test(String(m.text ?? ""))) corte = m.created_at;
+  }
+  if (fechadoEm && fechadoEm > corte) corte = fechadoEm;
+  if (!corte) return ordenadas;
+  const depois = ordenadas.filter((m) => m.created_at > corte);
+  // Conversa fechada sem nada depois (não deveria chegar aqui): mantém a última mensagem do cliente.
+  return depois.length ? depois : ordenadas.slice(-1);
+}

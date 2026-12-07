@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatBRL, formatDataBR, hojeSP } from "@/lib/finance";
 import { atualizarCarteira, recalcularRisco } from "@/lib/posvenda.functions";
+import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -499,6 +500,7 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Registrar contato · {cli.nome}</DialogTitle></DialogHeader>
+        <ObservacaoEmpresa documento={cli.documento} />
         <div className="grid gap-3 sm:grid-cols-3">
           <div><Label>Data</Label><Input type="date" value={f.data} onChange={(e) => set("data", e.target.value)} /></div>
           <div><Label>Canal</Label>
@@ -551,6 +553,7 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
           <div><Label>Próximo contato</Label><Input type="date" value={f.proximo_contato_em} onChange={(e) => set("proximo_contato_em", e.target.value)} />
             <p className="text-[11px] text-muted-foreground mt-1">Em branco: {f.resultado === "realizado" ? `pela cadência (${CADENCIA_LABEL[classeDe(cli)].toLowerCase()})` : "em 2 dias"}.</p></div>
         </div>
+        <div className="rounded-md border p-3"><LembretesPosVenda carteiraId={cli.id} nomeCliente={cli.nome} /></div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
           <Button onClick={salvar} disabled={salvando}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>
@@ -575,6 +578,7 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><ClasseBadge c={classeDe(cli)} />{cli.nome}</DialogTitle></DialogHeader>
+        <ObservacaoEmpresa documento={cli.documento} />
         <div className="grid gap-2 sm:grid-cols-3 text-sm">
           <div><div className="text-xs text-muted-foreground">Receita mensal</div>{formatBRL(cli.receita_mensal)}</div>
           <div><div className="text-xs text-muted-foreground">Faturas vencidas</div>{cli.vencidas_qtd ? `${cli.vencidas_qtd} · ${formatBRL(cli.vencidas_valor)}` : "nenhuma"}</div>
@@ -599,6 +603,8 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
           </div>
           <div className="sm:col-span-2"><Label>Observações</Label><Input value={obs} onChange={(e) => setObs(e.target.value)} /></div>
         </div>
+        <LembretesPosVenda carteiraId={cli.id} nomeCliente={cli.nome} />
+        <AnexosPosVenda carteiraId={cli.id} />
         <div className="space-y-1">
           <div className="text-sm font-medium flex items-center gap-1"><History className="h-4 w-4" />Histórico de contatos</div>
           {contatos.length === 0 && <p className="text-sm text-muted-foreground">Nenhum contato registrado.</p>}
