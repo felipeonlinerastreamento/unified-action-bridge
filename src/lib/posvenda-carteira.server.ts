@@ -1,6 +1,7 @@
 /**
  * Monta a carteira do Pós-venda (crm_posvenda_carteira):
- * - todos os clientes PJ do GSystem (para o primeiro contato/diagnóstico) e os PF que têm faturamento;
+ * - todos os clientes PJ do GSystem (para o primeiro contato/diagnóstico) e os PF que têm faturamento
+ *   (inclusive cliente novo, cuja primeira fatura é do mês atual ou futura);
  * - receita mensal = média das faturas do GSystem (Financeiro) dos últimos 3 meses fechados;
  * - faturas vencidas, primeira fatura e curva ABC pela receita.
  * Campos do trabalho do pós-venda (contatos, classe manual, diagnóstico, responsável) não são tocados,
@@ -40,11 +41,11 @@ export async function atualizarCarteiraPosVenda(): Promise<{ ok: boolean; client
       if (!data || data.length < 1000) break;
     }
 
-    type Acc = { nome: string; key: string | null; receita3m: number; vencVal: number; vencQtd: number; vencAntigo: string | null; primeira: string | null };
+    type Acc = { nome: string; key: string | null; recente: boolean; receita3m: number; vencVal: number; vencQtd: number; vencAntigo: string | null; primeira: string | null };
     const porDoc = new Map<string, Acc>();
     const acc = (doc: string, nome: string, key: string | null) => {
       let a = porDoc.get(doc);
-      if (!a) { a = { nome, key, receita3m: 0, vencVal: 0, vencQtd: 0, vencAntigo: null, primeira: null }; porDoc.set(doc, a); }
+      if (!a) { a = { nome, key, recente: false, receita3m: 0, vencVal: 0, vencQtd: 0, vencAntigo: null, primeira: null }; porDoc.set(doc, a); }
       return a;
     };
     for (const f of fats) {
@@ -54,6 +55,7 @@ export async function atualizarCarteiraPosVenda(): Promise<{ ok: boolean; client
       if (f.status === "cancelado") continue;
       const ref = f.vencimento || f.data_emissao;
       if (ref && ref >= de && ref < ate) a.receita3m += Number(f.valor || 0);
+      if (ref && ref >= de) a.recente = true; // fatura dos últimos 3 meses, do mês atual ou futura
       if (f.status === "aberto" && f.vencimento && f.vencimento < hoje) {
         a.vencVal += Number(f.valor || 0); a.vencQtd++;
         if (!a.vencAntigo || f.vencimento < a.vencAntigo) a.vencAntigo = f.vencimento;
@@ -72,7 +74,7 @@ export async function atualizarCarteiraPosVenda(): Promise<{ ok: boolean; client
     }
 
     const linhas = [...porDoc.entries()]
-      .filter(([doc, a]) => doc.length === 14 || a.receita3m > 0 || a.vencQtd > 0)
+      .filter(([doc, a]) => doc.length === 14 || a.receita3m > 0 || a.vencQtd > 0 || a.recente)
       .map(([doc, a]) => ({ documento: doc, nome: a.nome, key: a.key, receita: Math.round((a.receita3m / 3) * 100) / 100, a }));
     const abc = classificarABC(linhas.map((l) => ({ documento: l.documento, receita_mensal: l.receita })));
     // Situação e contatos dos clientes no Financeiro (aba Inadimplência); falha aqui não derruba a carteira.
