@@ -22,6 +22,7 @@ import {
   historicoParaIa,
   instrucoesComEnsinos,
   mensagensDoAtendimentoAtual,
+  lerCoordenadas,
   lerDecisao,
   precisaEscalar,
   mesmoTelefone,
@@ -142,7 +143,7 @@ async function escalarChamadasSemResposta(): Promise<void> {
 
 async function mensagensDaConversa(chatId: string): Promise<MensagemConversa[]> {
   const { data } = await db.from("zapi_messages")
-    .select("from_me, is_bot_message, is_whisper, sent_by_user_id, text, transcricao, media_type, created_at")
+    .select("from_me, is_bot_message, is_whisper, sent_by_user_id, text, transcricao, media_type, media_url, created_at")
     .eq("chat_id", chatId).order("created_at", { ascending: false }).limit(40);
   return ((data ?? []) as MensagemConversa[]).reverse();
 }
@@ -214,6 +215,27 @@ async function geocodificar(endereco: string): Promise<{ lat: number; lng: numbe
   }
 }
 
+/** Coordenadas → endereço (Nominatim reverso), para a ficha quando o cliente manda a localização. */
+async function enderecoDoPonto(p: { lat: number; lng: number }): Promise<string | null> {
+  try {
+    const url = new URL("https://nominatim.openstreetmap.org/reverse");
+    url.searchParams.set("lat", String(p.lat));
+    url.searchParams.set("lon", String(p.lng));
+    url.searchParams.set("format", "json");
+    url.searchParams.set("zoom", "18");
+    url.searchParams.set("addressdetails", "1");
+    const res = await fetch(url, { headers: { "User-Agent": "GestaoOnline/1.0 (robo-agendamento)", "Accept-Language": "pt-BR" } });
+    const j: any = res.ok ? await res.json() : null;
+    const a = j?.address ?? {};
+    const rua = [a.road, a.house_number].filter(Boolean).join(", ");
+    const cidade = a.city || a.town || a.village || a.municipality || "";
+    const partes = [rua, a.suburb || a.neighbourhood, cidade && a.state_code ? `${cidade} - ${a.state_code}` : cidade || a.state].filter(Boolean);
+    return partes.length ? partes.join(", ") : (j?.display_name ? String(j.display_name) : null);
+  } catch {
+    return null;
+  }
+}
+
 /** Distância pela estrada (OSRM); sem rota, estimativa pela linha reta × 1,3. */
 async function distanciaKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): Promise<{ km: number; estimada: boolean }> {
   try {
@@ -247,11 +269,16 @@ async function baseDosTecnicos(cfg: ConfigAgente): Promise<{ lat: number; lng: n
 async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promise<EstadoAgente["deslocamento"] | { erro: string }> {
   const base = await baseDosTecnicos(cfg);
   if (!base) return { erro: "Base dos técnicos sem localização. Chame o operador." };
-  const ponto = await geocodificar(endereco);
-  if (!ponto) return { erro: "Não achei esse endereço no mapa. Confirme com o cliente rua, número, bairro e cidade." };
+  // Localização do WhatsApp (lat,lng): usa direto e busca o endereço para a ficha.
+  const coords = lerCoordenadas(endereco);
+  const ponto = coords ?? await geocodificar(endereco);
+  if (!ponto) return { erro: "Não achei esse endereço no mapa. Confirme com o cliente rua, número, bairro e cidade (ou peça a localização pelo WhatsApp)." };
+  const enderecoFinal = coords
+    ? `${(await enderecoDoPonto(coords)) ?? "Localização enviada"} (localização ${coords.lat},${coords.lng})`
+    : endereco;
   const d = await distanciaKm(base, ponto);
   const taxa = calcularTaxa(d.km, configAgendamento(cfg));
-  return { endereco, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
+  return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
 }
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
@@ -343,7 +370,9 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     const registro = agendar ? usos.find((u) => u.name === "registrar_agendamento") : null;
     if (registro) {
       const e = registro.input ?? {};
-      if (cliente && (!deslocamento || chaveEndereco(deslocamento.endereco) !== chaveEndereco(String(e.endereco ?? "")))) {
+      // Com a localização do WhatsApp o cálculo já vale (o texto do endereço pode vir completado pelo cliente).
+      const veioDaLocalizacao = !!deslocamento && !!lerCoordenadas(deslocamento.endereco) && !lerCoordenadas(String(e.endereco ?? ""));
+      if (cliente && !veioDaLocalizacao && (!deslocamento || chaveEndereco(deslocamento.endereco) !== chaveEndereco(String(e.endereco ?? "")))) {
         const calc = await calcularDeslocamento(cfg, String(e.endereco ?? ""));
         if (calc && !("erro" in calc)) deslocamento = calc;
       }
@@ -378,6 +407,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
             deslocamento = calc;
             await gravarEstado(chat.id, { ...(await lerEstado(chat.id)).agente, deslocamento: calc });
             saida = {
+              endereco_encontrado: calc.endereco,
               distancia_ida_km: calc.distanciaIdaKm,
               estimada: calc.estimada,
               taxa: calc.cobra ? (calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) } : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." }) : "sem taxa de deslocamento",

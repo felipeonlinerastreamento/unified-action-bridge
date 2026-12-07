@@ -19,8 +19,20 @@ export type MensagemConversa = {
   text?: string | null;
   transcricao?: string | null;
   media_type?: string | null;
+  media_url?: string | null;
   created_at: string;
 };
+
+/** Coordenadas de um texto ou link de mapa ("-19.9,-43.9", "maps?q=-19.9,-43.9", "@-19.9,-43.9,15z"). */
+export function lerCoordenadas(texto: string | null | undefined): { lat: number; lng: number } | null {
+  const t = String(texto ?? "");
+  const m = t.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
 
 /** Estado do agente guardado em zapi_chats.bot_state.agente. */
 export type EstadoAgente = {
@@ -60,8 +72,14 @@ export function textoDaMensagem(m: MensagemConversa): string {
   const t = String(m.text ?? "").trim();
   const tr = String(m.transcricao ?? "").trim();
   if (tr) return `[áudio] ${tr}`;
-  if (t) return t;
   const tipo = String(m.media_type ?? "").trim();
+  if (tipo === "location") {
+    // Localização do WhatsApp: as coordenadas vão para a IA (servem para calcular o deslocamento).
+    const c = lerCoordenadas(m.media_url) ?? lerCoordenadas(t);
+    const extra = t.replace(/^📍\s*Localização\s*—?\s*/u, "").trim();
+    return c ? `[localização enviada pelo cliente: ${c.lat},${c.lng}${extra ? ` — ${extra}` : ""}]` : t || "[localização]";
+  }
+  if (t) return t;
   return tipo ? `[${tipo}]` : "";
 }
 
