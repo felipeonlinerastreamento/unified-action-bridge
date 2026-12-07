@@ -18,6 +18,8 @@ export type ResultadoCopia = {
   erros: string[];
   bucket: string | null;
   pasta: string | null;
+  /** Arquivos mais antigos que `desde`, que já tinham sido copiados. */
+  ignorados: number;
 };
 
 export function novoSupabase() {
@@ -101,12 +103,15 @@ export async function rodadaCopiaStorage(
   limite = 20,
   tempoMs = 20000,
   pular = false,
+  desde: string | null = null,
 ): Promise<ResultadoCopia> {
+  // Cópia incremental (noite da virada): só arquivos criados ou alterados a partir de `desde`.
+  const desdeMs = desde ? Date.parse(desde) : NaN;
   const destino = novoSupabase();
   if (!destino.chave) throw new Error("NOVO_SUPABASE_SERVICE_ROLE_KEY não configurada");
   const inicio = Date.now();
   let cursor = cursorEntrada ?? cursorInicial(await listarBuckets());
-  const r: ResultadoCopia = { ok: true, cursor, copiados: 0, bytes: 0, pastas: 0, erros: [], bucket: null, pasta: null };
+  const r: ResultadoCopia = { ok: true, cursor, copiados: 0, bytes: 0, pastas: 0, erros: [], bucket: null, pasta: null, ignorados: 0 };
 
   // Pedido do script depois de várias quedas seguidas no mesmo ponto: pula o item atual e registra qual foi.
   if (pular && cursor) {
@@ -152,6 +157,15 @@ export async function rodadaCopiaStorage(
           mimetype?: string;
         };
         const tamanho = Number(meta.size ?? 0);
+        if (Number.isFinite(desdeMs)) {
+          const it = item as { updated_at?: string; created_at?: string };
+          const quando = Date.parse(it.updated_at || it.created_at || "");
+          if (Number.isFinite(quando) && quando < desdeMs) {
+            r.ignorados++;
+            tratados++;
+            continue;
+          }
+        }
         // Arquivo grande vai sozinho numa chamada: se o servidor cair nele, só ele fica para trás.
         if (tamanho > LIMITE_MEMORIA && r.copiados > 0) {
           parar = true;
