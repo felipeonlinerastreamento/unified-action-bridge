@@ -1,0 +1,303 @@
+// Estoque › Chips: cadastro dos chips (planilha exportada do GSystem), com vínculo a equipamento gravado no GSystem.
+import { useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Cpu, FileSpreadsheet, Loader2, Pencil, Search, Upload } from "lucide-react";
+import { toast } from "sonner";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { equipamentoDoChip, lerPlanilhaChips, type ChipPlanilha } from "@/lib/estoque-chips";
+import { fetchAll, LinkChipDialog, type Row as EquipRow } from "@/components/estoque/equip-chips-tab";
+
+const db = supabase as any;
+const PAGE = 100;
+
+export type ChipEstoque = ChipPlanilha & { equipamento_codigo: number | null; updated_at: string; equip?: EquipRow | null };
+
+export function useChipsEstoque() {
+  return useQuery({
+    queryKey: ["estoque-chips"],
+    staleTime: 30_000,
+    queryFn: async () => {
+      const out: any[] = [];
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await db.from("estoque_chips").select("*").order("iccid").range(de, de + 999);
+        if (error) throw error;
+        out.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return out as ChipEstoque[];
+    },
+  });
+}
+
+const dataBR = (d: string | null) => (d ? d.split("-").reverse().join("/") : "");
+
+const COLUNAS: TableColumn<ChipEstoque>[] = [
+  { id: "iccid", label: "ICCID", value: (c) => c.iccid },
+  { id: "numero", label: "Número", value: (c) => c.numero },
+  { id: "status", label: "Status", value: (c) => (c.equip ? "Vinculado" : c.status) },
+  { id: "equipamento", label: "Equipamento", value: (c) => (c.equip ? String(c.equip.equipamento ?? c.equip.serie ?? c.equip.codigo) : "") },
+  { id: "fornecedor", label: "Fornecedor", value: (c) => c.fornecedor },
+  { id: "operadora", label: "Operadora", value: (c) => c.operadora },
+  { id: "apn", label: "APN", value: (c) => c.apn },
+  { id: "plano", label: "Plano", value: (c) => c.plano },
+  { id: "observacao", label: "Observação", value: (c) => c.observacao },
+  { id: "data_ativacao", label: "Data de Ativação", value: (c) => dataBR(c.data_ativacao) },
+  { id: "acoes", label: "Ações", value: () => "", data: false },
+];
+
+export function ChipsEstoqueTab() {
+  const qc = useQueryClient();
+  const { data: chips = [], isLoading } = useChipsEstoque();
+  const { data: equipamentos = [] } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
+  const [q, setQ] = useState("");
+  const [fSit, setFSit] = useState("all");
+  const [page, setPage] = useState(0);
+  const [importar, setImportar] = useState(false);
+  const [editar, setEditar] = useState<ChipEstoque | null>(null);
+  const [vincular, setVincular] = useState<ChipEstoque | null>(null);
+
+  const comEquip = useMemo(() => chips.map((c) => ({ ...c, equip: equipamentoDoChip(c, equipamentos) })), [chips, equipamentos]);
+  const filtrados = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    const d = t.replace(/\D/g, "");
+    return comEquip.filter((c) => {
+      if (fSit === "livre" && c.equip) return false;
+      if (fSit === "vinculado" && !c.equip) return false;
+      if (!t) return true;
+      const txt = `${c.iccid} ${c.numero ?? ""} ${c.fornecedor ?? ""} ${c.operadora ?? ""} ${c.plano ?? ""} ${c.observacao ?? ""} ${c.equip?.equipamento ?? ""}`.toLowerCase();
+      return txt.includes(t) || (d.length >= 4 && `${c.iccid}${String(c.numero ?? "").replace(/\D/g, "")}`.includes(d));
+    });
+  }, [comEquip, q, fSit]);
+  const table = useTableColumns("estoque-chips-v1", COLUNAS, filtrados);
+  const linhas = table.filteredRows;
+  const pagina = linhas.slice(page * PAGE, (page + 1) * PAGE);
+  const paginas = Math.max(1, Math.ceil(linhas.length / PAGE));
+  const livres = comEquip.filter((c) => !c.equip).length;
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-3 gap-2 max-w-xl">
+        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Chips</div><div className="text-xl font-semibold">{chips.length}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Sem equipamento</div><div className="text-xl font-semibold">{livres}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Vinculados</div><div className="text-xl font-semibold">{chips.length - livres}</div></CardContent></Card>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-muted-foreground" />
+          <Input className="pl-8" placeholder="Pesquisar ICCID, número, fornecedor, operadora, plano..." value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} />
+        </div>
+        <Select value={fSit} onValueChange={(v) => { setFSit(v); setPage(0); }}>
+          <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todos</SelectItem>
+            <SelectItem value="livre">Sem equipamento</SelectItem>
+            <SelectItem value="vinculado">Vinculados</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button onClick={() => setImportar(true)}><Upload className="h-4 w-4 mr-1" />Importar planilha</Button>
+      </div>
+      <TableToolbar state={table} fileName="estoque-chips" count={linhas.length} />
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                {table.visibleColumns.map((c) => (
+                  <TableHead key={c.id} className={c.id === "acoes" ? "text-right" : undefined}><ColumnFilterHeader column={c} state={table} /></TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
+              ) : pagina.length === 0 ? (
+                <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8 text-muted-foreground">
+                  {chips.length ? "Nenhum chip encontrado." : "Nenhum chip cadastrado. Use Importar planilha (exportação de chips do GSystem)."}
+                </TableCell></TableRow>
+              ) : pagina.map((c) => {
+                const cel: Record<string, React.ReactNode> = {
+                  iccid: <TableCell key="iccid" className="font-mono text-xs">{c.iccid}</TableCell>,
+                  numero: <TableCell key="numero" className="text-xs whitespace-nowrap">{c.numero ?? "—"}</TableCell>,
+                  status: <TableCell key="status"><Badge variant={c.equip ? "secondary" : "outline"}>{c.equip ? "Vinculado" : c.status ?? "—"}</Badge></TableCell>,
+                  equipamento: <TableCell key="equipamento" className="font-mono text-xs">{c.equip ? `${c.equip.equipamento ?? c.equip.serie ?? c.equip.codigo}` : "—"}</TableCell>,
+                  fornecedor: <TableCell key="fornecedor" className="text-xs">{c.fornecedor ?? "—"}</TableCell>,
+                  operadora: <TableCell key="operadora" className="text-xs">{c.operadora ?? "—"}</TableCell>,
+                  apn: <TableCell key="apn" className="text-xs">{c.apn ?? "—"}</TableCell>,
+                  plano: <TableCell key="plano" className="text-xs">{c.plano ?? "—"}</TableCell>,
+                  observacao: <TableCell key="observacao" className="text-xs max-w-[180px] truncate" title={c.observacao ?? ""}>{c.observacao ?? "—"}</TableCell>,
+                  data_ativacao: <TableCell key="data_ativacao" className="text-xs">{dataBR(c.data_ativacao) || "—"}</TableCell>,
+                  acoes: (
+                    <TableCell key="acoes" className="text-right whitespace-nowrap">
+                      {!c.equip && <Button size="sm" variant="outline" className="h-7 mr-1" onClick={() => setVincular(c)}><Cpu className="h-3.5 w-3.5 mr-1" />Vincular equipamento</Button>}
+                      <Button size="icon" variant="ghost" className="h-7 w-7" title="Editar" onClick={() => setEditar(c)}><Pencil className="h-3.5 w-3.5" /></Button>
+                    </TableCell>
+                  ),
+                };
+                return <TableRow key={c.iccid}>{table.visibleColumns.map((col) => cel[col.id])}</TableRow>;
+              })}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+      {paginas > 1 && (
+        <div className="flex items-center justify-end gap-2 text-sm">
+          <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Anterior</Button>
+          <span>{page + 1} / {paginas}</span>
+          <Button size="sm" variant="outline" disabled={page >= paginas - 1} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
+        </div>
+      )}
+      {importar && <ImportarChipsDialog onClose={() => setImportar(false)} existentes={chips} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
+      {editar && <EditarChipDialog chip={editar} onClose={() => setEditar(null)} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
+      {vincular && (
+        <LinkChipDialog
+          row={null}
+          chip={vincular.iccid}
+          onClose={() => setVincular(null)}
+          onDone={() => {
+            setVincular(null);
+            ["estoque-chips", "estoque-equip-chips", "estoque-historico"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ImportarChipsDialog({ onClose, existentes, onDone }: { onClose: () => void; existentes: ChipEstoque[]; onDone: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [lido, setLido] = useState<{ nome: string; chips: ChipPlanilha[]; ignoradas: number } | null>(null);
+  const [lendo, setLendo] = useState(false);
+  const [gravando, setGravando] = useState(false);
+  const jaExistem = useMemo(() => new Set(existentes.map((c) => c.iccid)), [existentes]);
+  const novos = lido ? lido.chips.filter((c) => !jaExistem.has(c.iccid)).length : 0;
+
+  const ler = async (f: File | undefined) => {
+    if (!f) return;
+    setLendo(true);
+    try {
+      const XLSX = await import("@/vendor/xlsx/xlsx.mjs");
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const matriz = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "", dateNF: "yyyy-mm-dd" }) as unknown[][];
+      const r = lerPlanilhaChips(matriz);
+      if (r.faltando.includes("iccid")) throw new Error("A planilha precisa da coluna ICCID.");
+      setLido({ nome: f.name, chips: r.chips, ignoradas: r.ignoradas });
+    } catch (e: any) {
+      toast.error(e?.message ?? "Não foi possível ler a planilha.");
+    } finally {
+      setLendo(false);
+    }
+  };
+
+  const gravar = async () => {
+    if (!lido) return;
+    setGravando(true);
+    try {
+      const agora = new Date().toISOString();
+      for (let i = 0; i < lido.chips.length; i += 500) {
+        const lote = lido.chips.slice(i, i + 500).map((c) => ({ ...c, importado_em: agora, updated_at: agora }));
+        const { error } = await db.from("estoque_chips").upsert(lote, { onConflict: "iccid" });
+        if (error) throw new Error(error.message);
+      }
+      toast.success(`${lido.chips.length} chip(s) gravados (${novos} novos).`);
+      onDone();
+      onClose();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Falha ao gravar.");
+    } finally {
+      setGravando(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !gravando && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Importar planilha de chips</DialogTitle>
+          <DialogDescription>
+            Use a exportação de chips do GSystem (.xlsx ou .csv). Colunas lidas: ICCID, Número, Status, Fornecedor, Operadora, APN, Plano, Observação e Data de Ativação. Chip que já existe é atualizado pelo ICCID.
+          </DialogDescription>
+        </DialogHeader>
+        <input ref={input} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { void ler(e.target.files?.[0]); e.target.value = ""; }} />
+        {!lido ? (
+          <Button variant="outline" className="w-full h-20" onClick={() => input.current?.click()} disabled={lendo}>
+            {lendo ? <Loader2 className="h-5 w-5 animate-spin" /> : <><FileSpreadsheet className="h-5 w-5 mr-2" />Escolher planilha</>}
+          </Button>
+        ) : (
+          <div className="rounded-md border p-3 text-sm space-y-1">
+            <div className="font-medium">{lido.nome}</div>
+            <div>{lido.chips.length} chip(s) na planilha: <b>{novos} novos</b> e {lido.chips.length - novos} para atualizar.</div>
+            {lido.ignoradas > 0 && <div className="text-amber-700">{lido.ignoradas} linha(s) sem ICCID válido serão ignoradas.</div>}
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={gravando}>Cancelar</Button>
+          <Button onClick={gravar} disabled={!lido || gravando || lido.chips.length === 0}>
+            {gravando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Gravar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditarChipDialog({ chip, onClose, onDone }: { chip: ChipEstoque; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({
+    numero: chip.numero ?? "", status: chip.status ?? "", fornecedor: chip.fornecedor ?? "", operadora: chip.operadora ?? "",
+    apn: chip.apn ?? "", plano: chip.plano ?? "", observacao: chip.observacao ?? "", data_ativacao: chip.data_ativacao ?? "",
+  });
+  const [salvando, setSalvando] = useState(false);
+  const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const salvar = async () => {
+    setSalvando(true);
+    const vazio = (v: string) => (v.trim() ? v.trim().slice(0, 200) : null);
+    const { error } = await db.from("estoque_chips").update({
+      numero: vazio(f.numero), status: vazio(f.status), fornecedor: vazio(f.fornecedor), operadora: vazio(f.operadora),
+      apn: vazio(f.apn), plano: vazio(f.plano), observacao: vazio(f.observacao), data_ativacao: f.data_ativacao || null,
+      updated_at: new Date().toISOString(),
+    }).eq("iccid", chip.iccid);
+    setSalvando(false);
+    if (error) return toast.error(error.message);
+    toast.success("Chip salvo.");
+    onDone();
+    onClose();
+  };
+  const campo = (k: keyof typeof f, label: string, tipo = "text") => (
+    <div><Label>{label}</Label><Input type={tipo} value={f[k]} onChange={(e) => set(k, e.target.value)} /></div>
+  );
+  return (
+    <Dialog open onOpenChange={(o) => !o && !salvando && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader><DialogTitle>Chip {chip.iccid}</DialogTitle></DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {campo("numero", "Número")}
+          {campo("status", "Status")}
+          {campo("fornecedor", "Fornecedor")}
+          {campo("operadora", "Operadora")}
+          {campo("apn", "APN")}
+          {campo("plano", "Plano")}
+          {campo("data_ativacao", "Data de Ativação", "date")}
+          <div className="sm:col-span-2"><Label>Observação</Label><Textarea rows={2} value={f.observacao} onChange={(e) => set("observacao", e.target.value)} /></div>
+        </div>
+        <p className="text-xs text-muted-foreground">Estes dados ficam no Gestão. O vínculo com equipamento é feito em Vincular equipamento e vai para o GSystem.</p>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={salvando}>Cancelar</Button>
+          <Button onClick={salvar} disabled={salvando}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

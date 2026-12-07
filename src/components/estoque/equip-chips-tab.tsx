@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChipFornecedoresDialog, useFornecedoresChip } from "@/components/estoque/chip-fornecedores-dialog";
-import { fornecedorDoChip } from "@/lib/chip-fornecedor";
+import { fornecedorDoChip, iccidDe } from "@/lib/chip-fornecedor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -113,11 +113,25 @@ export function EquipChipsTab() {
   const { data: mirror = [], isLoading } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
   const { data: mapaFornecedor = {} } = useFornecedoresChip();
+  // Fornecedor gravado no cadastro de chips (planilha) vale mais que a regra por faixa de ICCID.
+  const { data: fornecedorPorIccid = {} } = useQuery({
+    queryKey: ["estoque-chips-fornecedor"],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const out: Record<string, string> = {};
+      for (let de = 0; ; de += 1000) {
+        const { data } = await (supabase as any).from("estoque_chips").select("iccid, fornecedor").not("fornecedor", "is", null).range(de, de + 999);
+        for (const c of (data || []) as any[]) out[c.iccid] = c.fornecedor;
+        if (!data || data.length < 1000) break;
+      }
+      return out;
+    },
+  });
   const [editarFornecedores, setEditarFornecedores] = useState(false);
   const rows = useMemo<Row[]>(() => mirror.map((r) => {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
-    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorDoChip(r.raw?.Chip, mapaFornecedor) };
-  }), [mirror, placaMap, mapaFornecedor]);
+    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor) };
+  }), [mirror, placaMap, mapaFornecedor, fornecedorPorIccid]);
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
   const [fModelo, setFModelo] = useState("all");
@@ -413,7 +427,7 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
   const [open, setOpen] = useState<null | "vincular-placa" | "desvincular-placa" | "desvincular-chip" | "vincular-chip" | "acessorio">(null);
   const done = () => {
     setOpen(null);
-    ["estoque-equip-chips", "estoque-historico", "estoque-placas", "gsystem-equipamentos", "gsystem-chips"].forEach((k) =>
+    ["estoque-equip-chips", "estoque-historico", "estoque-placas", "gsystem-equipamentos", "gsystem-chips", "estoque-chips", "estoque-chips-livres"].forEach((k) =>
       qc.invalidateQueries({ queryKey: [k] }));
   };
   const temChip = !!row && hasChip(row.raw ?? {});
@@ -458,10 +472,28 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
 }
 
 export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null; chip: string | null; onClose: () => void; onDone: () => void }) {
+  const qc = useQueryClient();
   const fn = useServerFn(vincularChip);
   const { data: mirror = [] } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000, enabled: !row });
   const [chipNum, setChipNum] = useState(chip ?? "");
   const [busca, setBusca] = useState("");
+  // Chips cadastrados em Estoque › Chips, sem equipamento, para escolher em vez de digitar.
+  const { data: chipsLivres = [] } = useQuery({
+    queryKey: ["estoque-chips-livres"],
+    enabled: !chip,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("estoque_chips").select("iccid, numero, fornecedor, operadora, plano").is("equipamento_codigo", null).order("iccid").limit(5000);
+      return (data || []) as { iccid: string; numero: string | null; fornecedor: string | null; operadora: string | null; plano: string | null }[];
+    },
+  });
+  const sugestoesChip = useMemo(() => {
+    if (chip) return [];
+    const t = chipNum.trim().toLowerCase();
+    const d = t.replace(/\D/g, "");
+    if (t.length < 3) return chipsLivres.slice(0, 8);
+    return chipsLivres.filter((c) => c.iccid.includes(d || "§") || String(c.numero ?? "").replace(/\D/g, "").includes(d || "§") || `${c.fornecedor ?? ""} ${c.operadora ?? ""}`.toLowerCase().includes(t)).slice(0, 8);
+  }, [chipsLivres, chipNum, chip]);
   const [equip, setEquip] = useState<Row | null>(row);
   const [busy, setBusy] = useState(false);
   const candidatos = useMemo(() => {
@@ -475,6 +507,7 @@ export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null
     try {
       await fn({ data: { codigo: String(equip.codigo), chip: chipNum } });
       toast.success("Chip vinculado ao equipamento no GSystem.");
+      ["estoque-chips", "estoque-chips-livres"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onDone();
     } catch (e: any) {
       toast.error(e?.message ?? "Falha ao vincular o chip.");
@@ -513,7 +546,17 @@ export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null
           )}
           <div>
             <Label>Chip (ICCID ou número da linha)</Label>
-            <Input value={chipNum} disabled={!!chip} onChange={(e) => setChipNum(e.target.value)} placeholder="8955..." />
+            <Input value={chipNum} disabled={!!chip} onChange={(e) => setChipNum(e.target.value)} placeholder="8955... ou escolha abaixo" />
+            {!chip && sugestoesChip.length > 0 && !sugestoesChip.some((c) => c.iccid === chipNum.replace(/\D/g, "")) && (
+              <div className="mt-1 max-h-44 overflow-y-auto rounded border divide-y">
+                <p className="px-2 py-1 text-[11px] text-muted-foreground">Chips sem equipamento (Estoque › Chips)</p>
+                {sugestoesChip.map((c) => (
+                  <button key={c.iccid} type="button" className="w-full text-left px-2 py-1.5 hover:bg-accent text-xs" onClick={() => setChipNum(c.iccid)}>
+                    <span className="font-mono">{c.iccid}</span> · {c.numero ?? "—"} · {[c.fornecedor, c.operadora, c.plano].filter(Boolean).join(" · ")}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <p className="text-xs text-muted-foreground">A alteração é gravada no GSystem e registrada no histórico com seu usuário e data/hora.</p>
         </div>

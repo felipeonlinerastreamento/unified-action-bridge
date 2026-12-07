@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { GsystemEquipamentosSyncTab } from "@/components/estoque/gsystem-equipamentos-sync-tab";
+import { ChipsEstoqueTab } from "@/components/estoque/chips-estoque-tab";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
 import { EquipChipsTab, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
@@ -155,7 +156,8 @@ function EstoquePage() {
         availableTipos: fb.availableTipos ?? [],
       };
     },
-    enabled: isAuthenticated && tab === "chips",
+    // A API do GSystem não devolve a lista de chips; a aba Chips usa o cadastro do Gestão (estoque_chips).
+    enabled: false,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -562,24 +564,7 @@ function EstoquePage() {
 
           {/* Chips tab */}
           <TabsContent value="chips">
-            {chipItems.length > 0 && (
-              <p className="text-xs text-muted-foreground mb-2">
-                {chipItems.length} chip(s) no GSystem · {chipItems.filter((it) => classificarChip(it) === "disponivel").length} solto(s) (sem equipamento) · status recebidos: {chipStatusResumo.slice(0, 8).map(([k, n]) => `${k} (${n})`).join(" · ")}
-              </p>
-            )}
-            <CadastrosTable
-              icon={<Wifi className="h-8 w-8 mx-auto mb-2 opacity-50" />}
-              loading={chipsQuery.isLoading}
-              error={chipsQuery.error}
-              items={chipFiltered}
-              identifierLabel="ICCID / Número"
-              matchedTipo={chipsQuery.data?.matched ?? null}
-              availableTipos={chipsQuery.data?.availableTipos ?? []}
-              endpointsTried={chipsQuery.data?.tried ?? []}
-              candidatesTried={CHIP_CANDIDATES}
-              source={chipsQuery.data?.source ?? null}
-              kind="chip"
-            />
+            <ChipsEstoqueTab />
           </TabsContent>
 
           {/* Veículos tab */}

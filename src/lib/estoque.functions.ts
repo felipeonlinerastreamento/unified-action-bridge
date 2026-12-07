@@ -127,6 +127,10 @@ export const desvincularChip = createServerFn({ method: "POST" })
       const atual = await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "GET");
       const base = atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : raw;
       await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "PUT", { ...base, Chip: null });
+      // Estoque › Chips: o chip volta a ficar sem equipamento.
+      const iccidAntigo = String(raw.Chip).match(/\d{15,22}/)?.[0];
+      await (supabaseAdmin as any).from("estoque_chips").update({ equipamento_codigo: null, status: "Sem Equipamento", updated_at: new Date().toISOString() })
+        .or(`equipamento_codigo.eq.${Number(data.codigo)}${iccidAntigo ? `,iccid.eq.${iccidAntigo}` : ""}`);
 
       const newRaw = { ...raw, Chip: null, Status: "Sem_Chip" };
       await supabaseAdmin.from("gsystem_equipamentos").update({ raw: newRaw }).eq("codigo", Number(data.codigo));
@@ -189,6 +193,10 @@ export const vincularChip = createServerFn({ method: "POST" })
       const atual = await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "GET");
       const base = atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : raw;
       await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "PUT", { ...base, Chip: chip });
+      // Estoque › Chips: marca o chip (pelo ICCID) como vinculado a este equipamento.
+      if (chip.length >= 15) {
+        await (supabaseAdmin as any).from("estoque_chips").update({ equipamento_codigo: Number(data.codigo), status: "Vinculado", updated_at: new Date().toISOString() }).eq("iccid", chip);
+      }
 
       const status = String(raw.Status ?? "").toLowerCase().includes("vincul") ? raw.Status : "Disponível";
       await supabaseAdmin.from("gsystem_equipamentos").update({ raw: { ...raw, Chip: chip, Status: status } }).eq("codigo", Number(data.codigo));
