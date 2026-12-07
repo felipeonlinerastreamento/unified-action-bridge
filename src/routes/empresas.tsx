@@ -771,6 +771,15 @@ function EmpresasPage() {
                   </div>
                 ))}
               </div>
+              <div className="space-y-2">
+                <Label>Observação</Label>
+                <Textarea
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
+                  placeholder="Informações importantes sobre a empresa (aparecem no Pós-venda)..."
+                  rows={4}
+                />
+              </div>
             </TabsContent>
 
             <TabsContent value="contatos" className="space-y-2 mt-4">
