@@ -12,12 +12,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { getVeiculos, getVeiculoTipos, getCadastrosByTipo, discoverEquipamentos, discoverChips, listEquipamentosFromVeiculos, probeEquipamentosDeep } from "@/lib/gsystem-api.functions";
-import { Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, DatabaseZap } from "lucide-react";
+import { Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, DatabaseZap, PackageCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { GsystemEquipamentosSyncTab } from "@/components/estoque/gsystem-equipamentos-sync-tab";
 import { ChipsEstoqueTab } from "@/components/estoque/chips-estoque-tab";
+import { DisponibilidadeTab } from "@/components/estoque/disponibilidade-tab";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
 import { EquipChipsTab, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
@@ -481,6 +482,9 @@ function EstoquePage() {
 
         <Tabs value={tab} onValueChange={(v) => { setTab(v); setModelFilter("all"); }}>
           <TabsList className="flex-wrap h-auto">
+            <TabsTrigger value="disponibilidade">
+              <PackageCheck className="h-4 w-4 mr-1" /> Disponibilidade Física
+            </TabsTrigger>
             <TabsTrigger value="equipchips">
               <Cpu className="h-4 w-4 mr-1" /> Equipamentos e Chips
             </TabsTrigger>
@@ -563,6 +567,10 @@ function EstoquePage() {
           </TabsContent>
 
           {/* Chips tab */}
+          <TabsContent value="disponibilidade">
+            <DisponibilidadeTab />
+          </TabsContent>
+
           <TabsContent value="chips">
             <ChipsEstoqueTab />
           </TabsContent>
