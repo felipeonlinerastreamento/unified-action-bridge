@@ -139,6 +139,7 @@ import { FinalizarOutraEmpresa } from "@/components/central/finalizar-outra-empr
 import { ContatosDoCanal } from "@/components/central/contatos-do-canal";
 import { PainelSeuInstalador } from "@/components/central/painel-seu-instalador";
 import { AgendamentoKanban } from "@/components/central/agendamento-kanban";
+import { unificarGruposEntreEmpresas } from "@/lib/central-agendamento";
 import { NovoAgendamentoDialog } from "@/components/agenda/novo-agendamento-dialog";
 import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
@@ -681,8 +682,22 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             }
           }),
         );
-        const chats = partes
-          .flatMap((p) => p.chats)
+        // Grupo com os dois números (Online e Seu Instalador) aparece uma vez só, pelo Seu Instalador.
+        const chats = unificarGruposEntreEmpresas(
+          partes.flatMap((p) => p.chats),
+          (canalId) => empresaDosCanais[canalId] || "",
+        )
+          .map((c: any) =>
+            c._tambemEm?.length
+              ? {
+                  ...c,
+                  currentSector: {
+                    ...(c.currentSector || {}),
+                    description: `${c.currentSector?.description || ""} · também ${c._tambemEm.join(", ")}`,
+                  },
+                }
+              : c,
+          )
           .sort((a: any, b: any) =>
             new Date(b.lastMessage?.utcDhMessage || 0).getTime() - new Date(a.lastMessage?.utcDhMessage || 0).getTime(),
           );
