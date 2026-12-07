@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu, PackageCheck } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { computeKpis, summaryByModel, isReady, hasTecnico, hasChip, normStatus } from "@/lib/estoque-kpis";
@@ -436,6 +437,7 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
   const liberarDisponibilidade = async () => {
     if (!row) return;
     const serie = String(row.equipamento ?? row.serie ?? row.codigo);
+    if (!confirm(`Liberar ${serie} (${row.raw?.Modelo ?? "equipamento"}) na Disponibilidade Física?`)) return;
     const { data: atual } = await (supabase as any).from("estoque_disponibilidade").select("situacao").eq("serie", serie).maybeSingle();
     if (atual?.situacao === "disponivel") return toast.info("Este equipamento já está disponível.");
     if (atual && atual.situacao !== "instalado") {
@@ -449,6 +451,7 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
     }, { onConflict: "serie" });
     if (error) return toast.error(error.message);
     toast.success(`${serie} liberado na Disponibilidade Física.`);
+    void sincronizarComSeuInstalador([serie], "disponivel");
     qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
   };
   const done = () => {
@@ -638,6 +641,8 @@ export function DesvincularAcessorioDialog({ row, onClose }: { row: Row; onClose
   const itens = kit[codigo] ?? [];
   const [busy, setBusy] = useState<string | null>(null);
   const tirar = async (ids: string[]) => {
+    const nomes = itens.filter((i) => ids.includes(i.accessory_id)).map((i) => i.nome).join(", ");
+    if (!confirm(`Desvincular ${nomes} do equipamento ${row.equipamento ?? row.serie}?`)) return;
     setBusy(ids.length > 1 ? "todos" : ids[0]);
     for (const id of ids) {
       const { error } = await supabase.rpc("set_equipment_kit_item", { _codigo: codigo, _accessory: id, _qtd: 0 });

@@ -718,7 +718,8 @@ export const sincronizarDevolucoesSeuInstalador = createServerFn({ method: "POST
     const sb = (context as any).supabase;
     const desde = new Date(Date.now() - 45 * 86_400_000).toISOString();
     const lista = await callApi<any[]>({ path: "/stock/returns", query: { since: desde }, userName });
-    const devolucoes = (Array.isArray(lista) ? lista : []).filter((d) => d?.equipment);
+    // Só entra o que a base já aceitou (devolução recebida no Seu Instalador).
+    const devolucoes = (Array.isArray(lista) ? lista : []).filter((d) => d?.equipment && d?.status === "received");
     if (!devolucoes.length) return { recebidas: 0, novas: 0 };
     const series = [...new Set(devolucoes.map((d) => String(d.equipment).trim()))];
     const { data: atuais } = await sb.from("estoque_disponibilidade").select("serie, situacao, situacao_desde, si_transacao_id, modelo").in("serie", series);
@@ -749,4 +750,34 @@ export const sincronizarDevolucoesSeuInstalador = createServerFn({ method: "POST
       novas++;
     }
     return { recebidas: devolucoes.length, novas };
+  });
+
+
+/**
+ * Disponibilidade Física → Seu Instalador: grava a situação do equipamento no estoque de lá
+ * ("Status de estoque" com o mesmo nome: Em manutenção, Disponível, Reservado, Descarte).
+ * Só altera equipamento que está na base; com técnico ou em transferência fica como está.
+ */
+export const atualizarStatusNoSeuInstalador = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ series: z.array(z.string().trim().min(3).max(80)).min(1).max(50), status: z.string().trim().min(2).max(60), observacao: z.string().max(500).optional() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const userName = await resolveUserName(context);
+    const resultados: { serie: string; ok: boolean; motivo?: string }[] = [];
+    for (const serie of data.series) {
+      try {
+        const r = await callApi<any>({
+          path: "/stock/status",
+          method: "POST",
+          body: { equipment: serie, status: data.status, ...(data.observacao ? { note: data.observacao } : {}) },
+          userName,
+        });
+        resultados.push({ serie, ok: !!r?.updated, motivo: r?.updated ? undefined : r?.reason });
+      } catch (e: any) {
+        resultados.push({ serie, ok: false, motivo: e?.message ?? "erro" });
+      }
+    }
+    return { resultados };
   });

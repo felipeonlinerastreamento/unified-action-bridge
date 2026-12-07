@@ -21,6 +21,8 @@ import { toast } from "sonner";
 import { fetchAll, type Row as EquipRow } from "@/components/estoque/equip-chips-tab";
 import { SITUACOES, TRANSICOES, bloqueioLiberacao, chaveSerie, diasDesde, resumoPorModelo, rotuloSituacao, type Situacao } from "@/lib/disponibilidade";
 import { hasChip } from "@/lib/estoque-kpis";
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
+import { textoKit, useKitPorEquipamento } from "@/components/estoque/equip-chips-tab";
 
 const db = supabase as any;
 
@@ -64,6 +66,11 @@ export function DisponibilidadeTab() {
   const { data: itens = [], isLoading } = useDisponibilidade();
   const { data: equips = [] } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const porSerie = useMemo(() => mapaEquipamentos(equips), [equips]);
+  const { data: kitPorEquip = {} } = useKitPorEquipamento();
+  const acessoriosDe = (i: ItemDisponibilidade) => {
+    const cod = i.equipamento_codigo ?? porSerie.get(chaveSerie(i.serie))?.codigo;
+    return cod != null ? textoKit(kitPorEquip[String(cod)]) : "";
+  };
   const [fSit, setFSit] = useState<string>("ativos");
   const [fModelo, setFModelo] = useState("all");
   const [fOperador, setFOperador] = useState("all");
@@ -191,6 +198,7 @@ export function DisponibilidadeTab() {
                 <TableHead>Série/IMEI</TableHead>
                 <TableHead>Modelo</TableHead>
                 <TableHead>Chip</TableHead>
+                <TableHead>Acessórios</TableHead>
                 <TableHead>Situação</TableHead>
                 <TableHead>Há</TableHead>
                 <TableHead>Liberado por</TableHead>
@@ -201,9 +209,9 @@ export function DisponibilidadeTab() {
             </TableHeader>
             <TableBody>
               {isLoading ? (
-                <TableRow><TableCell colSpan={9} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
+                <TableRow><TableCell colSpan={10} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
               ) : filtrados.length === 0 ? (
-                <TableRow><TableCell colSpan={9} className="text-center py-8 text-muted-foreground">Nenhum equipamento.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={10} className="text-center py-8 text-muted-foreground">Nenhum equipamento.</TableCell></TableRow>
               ) : filtrados.slice(0, 500).map((i) => {
                 const chip = chipDe(i);
                 return (
@@ -211,6 +219,7 @@ export function DisponibilidadeTab() {
                     <TableCell className="font-mono text-xs">{i.serie}</TableCell>
                     <TableCell className="text-xs">{i.modelo ?? "—"}</TableCell>
                     <TableCell className="text-xs max-w-[160px] truncate" title={chip}>{chip || <span className="text-rose-600">Sem chip</span>}</TableCell>
+                    <TableCell className="text-xs max-w-[180px] truncate" title={acessoriosDe(i)}>{acessoriosDe(i) || "—"}</TableCell>
                     <TableCell><BadgeSituacao s={i.situacao} /></TableCell>
                     <TableCell className="text-xs whitespace-nowrap">{diasDesde(i.situacao_desde)} d</TableCell>
                     <TableCell className="text-xs">{i.liberado_por_nome ?? "—"}{i.liberado_em ? <div className="text-[10px] text-muted-foreground">{new Date(i.liberado_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</div> : null}</TableCell>
@@ -261,6 +270,7 @@ function MudarSituacaoDialog({ item, para, chip, onClose, onDone }: { item: Item
     setSalvando(false);
     if (error) return toast.error(error.message);
     toast.success(`${item.serie}: ${rotuloSituacao(para)}.`);
+    void sincronizarComSeuInstalador([item.serie], para, obs.trim() || null);
     onDone();
     onClose();
   };
@@ -330,6 +340,7 @@ function LiberarNovoDialog({ equips, itens, onClose, onDone }: { equips: EquipRo
   }, [equips, busca, jaNaLista]);
   const alternar = (e: EquipRow) => setEscolhidos((l) => (l.some((x) => x.codigo === e.codigo) ? l.filter((x) => x.codigo !== e.codigo) : [...l, e]));
   const salvar = async () => {
+    if (!confirm(`Liberar ${escolhidos.length} equipamento(s) na Disponibilidade Física?`)) return;
     const semChip = escolhidos.filter((e) => !hasChip(e.raw ?? {}));
     if (semChip.length) return toast.error(`Sem chip: ${semChip.map((e) => e.equipamento ?? e.serie).join(", ")}. Vincule o chip antes de liberar.`);
     setSalvando(true);
@@ -343,6 +354,7 @@ function LiberarNovoDialog({ equips, itens, onClose, onDone }: { equips: EquipRo
     setSalvando(false);
     if (error) return toast.error(error.message);
     toast.success(`${linhas.length} equipamento(s) liberado(s).`);
+    void sincronizarComSeuInstalador(linhas.map((l) => l.serie), "disponivel", obs.trim() || null);
     onDone();
     onClose();
   };

@@ -57,9 +57,9 @@ export function ReservarEquipamentosDialog({
         </div>
         <p className="text-sm">{sel.length} de {quantidade} escolhido(s).</p>
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button variant="ghost" onClick={() => confirmar([])} disabled={salvando} title="Para acessório ou item que não é equipamento">Liberar sem equipamento</Button>
+          <Button variant="ghost" onClick={() => { if (confirm(`Liberar ${quantidade}x ${itemNome} sem vincular equipamento?`)) void confirmar([]); }} disabled={salvando} title="Para acessório ou item que não é equipamento">Liberar sem equipamento</Button>
           <Button variant="outline" onClick={onClose} disabled={salvando}>Cancelar</Button>
-          <Button onClick={() => confirmar(sel)} disabled={salvando || sel.length === 0}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Liberar e reservar</Button>
+          <Button onClick={() => { if (confirm(`Liberar e reservar ${sel.join(", ")} para este chamado?`)) void confirmar(sel); }} disabled={salvando || sel.length === 0}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Liberar e reservar</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

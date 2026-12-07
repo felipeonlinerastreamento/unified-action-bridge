@@ -1,3 +1,4 @@
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { ReservarEquipamentosDialog } from "@/components/atendimentos/reservar-equipamentos-dialog";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -54,6 +55,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
           .select("serie");
         if (re) throw re;
         if ((reservados ?? []).length !== series.length) throw new Error("Algum equipamento escolhido não está mais disponível. Atualize e tente de novo.");
+        void sincronizarComSeuInstalador(series, "reservado");
       }
       const { error } = await supabase
         .from("ticket_liberacao_items" as any)
@@ -85,9 +87,10 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
   const reverter = useMutation({
     mutationFn: async (item: any) => {
       // Desfaz a reserva: os equipamentos voltam a ficar disponíveis.
-      await (supabase as any).from("estoque_disponibilidade")
+      const { data: soltos } = await (supabase as any).from("estoque_disponibilidade")
         .update({ situacao: "disponivel", chamado_id: null, liberacao_item_id: null, updated_at: new Date().toISOString() })
-        .eq("liberacao_item_id", item.id).eq("situacao", "reservado");
+        .eq("liberacao_item_id", item.id).eq("situacao", "reservado").select("serie");
+      if ((soltos ?? []).length) void sincronizarComSeuInstalador((soltos as any[]).map((x) => x.serie), "disponivel");
       const { error } = await supabase
         .from("ticket_liberacao_items" as any)
         .update({
@@ -245,7 +248,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
                         size="sm"
                         variant="ghost"
                         className="h-6 text-[10px]"
-                        onClick={() => reverter.mutate(it)}
+                        onClick={() => { if (confirm(`Reverter a liberação de ${it.quantity}x ${it.item_name}? Os equipamentos reservados voltam para Disponível.`)) reverter.mutate(it); }}
                         disabled={reverter.isPending}
                       >
                         Reverter

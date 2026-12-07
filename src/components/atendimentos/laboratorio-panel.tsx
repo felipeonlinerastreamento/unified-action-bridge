@@ -1,3 +1,4 @@
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { ReservarEquipamentosDialog } from "@/components/atendimentos/reservar-equipamentos-dialog";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -133,6 +134,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
           .select("serie");
         if (re) throw re;
         if ((reservados ?? []).length !== series.length) throw new Error("Algum equipamento escolhido não está mais disponível. Atualize e tente de novo.");
+        void sincronizarComSeuInstalador(series, "reservado");
       }
       const { error } = await supabase
         .from("ticket_liberacao_items" as any)
