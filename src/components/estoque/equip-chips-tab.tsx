@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { ChipFornecedoresDialog, useFornecedoresChip } from "@/components/estoque/chip-fornecedores-dialog";
+import { fornecedorDoChip } from "@/lib/chip-fornecedor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -21,7 +23,7 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 
-export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null };
+export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string };
 
 export type PlacaInfo = { placa: string; cliente: string | null; secundario: boolean };
 
@@ -68,6 +70,7 @@ const COLUMNS: TableColumn<Row>[] = [
   { id: "status", label: "Status", value: (r) => r.raw?.Status },
   { id: "serie", label: "Série/IMEI", value: (r) => r.equipamento ?? r.serie },
   { id: "chip", label: "Chip", value: (r) => r.raw?.Chip },
+  { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
   { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
   { id: "plataforma", label: "Plataforma", value: (r) => r.raw?.Plataforma },
   { id: "tecnico", label: "Técnico", value: (r) => tecName(r.raw?.Tecnico) },
@@ -109,10 +112,12 @@ export function EquipChipsTab() {
   const qc = useQueryClient();
   const { data: mirror = [], isLoading } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
+  const { data: mapaFornecedor = {} } = useFornecedoresChip();
+  const [editarFornecedores, setEditarFornecedores] = useState(false);
   const rows = useMemo<Row[]>(() => mirror.map((r) => {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
-    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null };
-  }), [mirror, placaMap]);
+    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorDoChip(r.raw?.Chip, mapaFornecedor) };
+  }), [mirror, placaMap, mapaFornecedor]);
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
   const [fModelo, setFModelo] = useState("all");
@@ -140,7 +145,7 @@ export function EquipChipsTab() {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips-v2", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v3", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
@@ -206,6 +211,10 @@ export function EquipChipsTab() {
         </CardContent>
       </Card>
 
+      <div className="flex justify-end">
+        <Button size="sm" variant="outline" onClick={() => setEditarFornecedores(true)}>Fornecedores dos chips</Button>
+      </div>
+      <ChipFornecedoresDialog aberto={editarFornecedores} onFechar={() => setEditarFornecedores(false)} chips={raws.map((x: any) => x.Chip)} mapa={mapaFornecedor} />
       <TableToolbar state={table} fileName="estoque-equipamentos-chips" count={finalRows.length} />
       <Card>
         <CardContent className="p-0 overflow-x-auto">
@@ -231,6 +240,7 @@ export function EquipChipsTab() {
                   serie: <TableCell key="serie" className="font-mono text-xs">{r.equipamento ?? r.serie}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-xs">{x.Modelo ?? "—"}</TableCell>,
                   chip: <TableCell key="chip" className="text-xs max-w-[180px] truncate" title={x.Chip ?? ""}>{x.Chip ?? "—"}</TableCell>,
+                  fornecedor_chip: <TableCell key="fornecedor_chip" className="text-xs">{r.fornecedorChip || "—"}</TableCell>,
                   status: <TableCell key="status"><Badge variant={linked ? "secondary" : "outline"}>{x.Status ?? "—"}</Badge></TableCell>,
                   placa: <TableCell key="placa" className="text-xs font-mono font-semibold">{r.placa ?? (placasLoading ? "…" : "—")}</TableCell>,
                   cliente: <TableCell key="cliente" className="text-xs max-w-[180px] truncate" title={x.Cliente ?? r.clienteVeiculo ?? ""}>{x.Cliente ?? r.clienteVeiculo ?? x.Empresa ?? "—"}</TableCell>,
