@@ -8,7 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Send, Minus, Maximize2, Minimize2, X, GripHorizontal, Loader2, ExternalLink, MessageSquare, ArrowDown } from "lucide-react";
+import { Send, Minus, Maximize2, Minimize2, X, GripHorizontal, Loader2, ExternalLink, MessageSquare, ArrowDown, Expand, Shrink } from "lucide-react";
 import { useChatScroll } from "./use-chat-scroll";
 import { getChatDetail, getChatMessages, sendText, joinChatAsCoAgent } from "@/lib/gsystem.functions";
 import { useAuth } from "@/hooks/use-auth";
@@ -56,7 +56,7 @@ function formatTime(dateStr?: string): string {
 }
 
 export function FloatingChatWindow({ state, onOpenInPanel }: Props) {
-  const { closeChat, minimize, toggleMaximize, bringToFront, updatePosition, updateMeta, setUnread } = useFloatingChats();
+  const { closeChat, minimize, toggleMaximize, toggleExpand, bringToFront, updatePosition, updateMeta, setUnread } = useFloatingChats();
   const { user } = useAuth();
   const [input, setInput] = useState("");
   const [whisperMode, setWhisperMode] = useState(false);
@@ -365,7 +365,12 @@ export function FloatingChatWindow({ state, onOpenInPanel }: Props) {
           <button onClick={(e) => { e.stopPropagation(); minimize(chatId); }} className="rounded p-1 hover:bg-muted" title="Minimizar">
             <Minus className="h-3 w-3 text-muted-foreground" />
           </button>
-          <button onClick={(e) => { e.stopPropagation(); toggleMaximize(chatId); }} className="rounded p-1 hover:bg-muted" title={maximized ? "Restaurar" : "Maximizar"}>
+          {!maximized && (
+            <button onClick={(e) => { e.stopPropagation(); toggleExpand(chatId); }} className="rounded p-1 hover:bg-muted" title={state.expanded ? "Voltar ao balão" : "Ampliar"}>
+              {state.expanded ? <Shrink className="h-3 w-3 text-muted-foreground" /> : <Expand className="h-3 w-3 text-muted-foreground" />}
+            </button>
+          )}
+          <button onClick={(e) => { e.stopPropagation(); toggleMaximize(chatId); }} className="rounded p-1 hover:bg-muted" title={maximized ? "Sair da tela toda" : "Tela toda"}>
             {maximized ? <Minimize2 className="h-3 w-3 text-muted-foreground" /> : <Maximize2 className="h-3 w-3 text-muted-foreground" />}
           </button>
           <button onClick={(e) => { e.stopPropagation(); closeChat(chatId); }} className="rounded p-1 hover:bg-destructive/20" title="Fechar">

@@ -143,6 +143,7 @@ import { unificarGruposEntreEmpresas } from "@/lib/central-agendamento";
 import { NovoAgendamentoDialog } from "@/components/agenda/novo-agendamento-dialog";
 import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
+import { useFloatingChats } from "@/components/central/floating-chats-context";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { WhisperToggle } from "@/components/central/whisper-toggle";
 import { QuickRepliesPopover } from "@/components/central/quick-replies-popover";
@@ -462,6 +463,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   useEffect(() => {
     try { if (localStorage.getItem("agendamento.visao") === "kanban") setVisaoAgendamento("kanban"); } catch { /* sem armazenamento */ }
   }, []);
+  const { openChat: abrirFlutuante } = useFloatingChats();
   const trocarVisao = (v: "lista" | "kanban") => {
     setVisaoAgendamento(v);
     try { localStorage.setItem("agendamento.visao", v); } catch { /* sem armazenamento */ }
@@ -3591,7 +3593,22 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           <div className="flex h-[calc(100vh-10rem)]">
             <AgendamentoKanban
               chats={allChats}
-              onAbrir={(id) => { selecionarConversa(id); trocarVisao("lista"); }}
+              onAbrir={(id) => {
+                // Kanban: a conversa abre em balão flutuante (dá para abrir várias, ampliar ou tela toda)
+                // e a visão Kanban continua salva.
+                const c: any = chatsListaRef.current.find((x: any) => x.attendanceId === id);
+                abrirFlutuante({
+                  chatId: id,
+                  channelId: c?._channelId || c?.channel?.id || selectedChannelId,
+                  meta: {
+                    name: c?.contact?.name || c?.description || undefined,
+                    phone: c?.contact?.number || undefined,
+                    avatar: c?.linkImage || c?.contact?.linkImage || undefined,
+                    agentName: c?._agentName || c?.currentUser?.name || undefined,
+                    sectorName: c?.currentSector?.description || undefined,
+                  },
+                });
+              }}
               onMovido={() => void refetchChats()}
             />
           </div>
@@ -6879,7 +6896,17 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       />
 
       {/* Floating chat windows layer */}
-      <FloatingChatsLayer onOpenInPanel={(id) => setSelectedChatId(id)} />
+      <FloatingChatsLayer
+        onOpenInPanel={(id) => {
+          // Na Central de Agendamento em Kanban, "abrir no painel" mostra a Lista só agora (o Kanban continua salvo).
+          if (modoAgendamento) {
+            selecionarConversa(id);
+            setVisaoAgendamento("lista");
+          } else {
+            setSelectedChatId(id);
+          }
+        }}
+      />
 
       {/* Histórico completo de mensagens com o contato */}
       <FullConversationHistoryDialog
