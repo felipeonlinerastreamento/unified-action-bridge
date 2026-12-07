@@ -97,7 +97,8 @@ export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar }: { c
                       draggable
                       onDragStart={(e) => e.dataTransfer.setData("chatId", c.attendanceId)}
                       onClick={() => onAbrir(c.attendanceId)}
-                      className="w-full text-left rounded-md border bg-background p-2 hover:border-primary/50 cursor-grab active:cursor-grabbing"
+                      className={`w-full text-left rounded-md border bg-background p-2 hover:border-primary/50 cursor-grab active:cursor-grabbing ${aguardando ? "border-amber-500 ring-2 ring-amber-400/70 motion-safe:animate-pulse" : ""}`}
+                      title={aguardando ? "Última mensagem é do cliente: aguardando resposta" : undefined}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-medium truncate">{c.contact?.name || c.description}</span>
@@ -107,7 +108,7 @@ export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar }: { c
                       {c.lastMessage?.text && <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{c.lastMessage.text}</p>}
                       <div className="flex items-center justify-between mt-1 text-[10px] text-muted-foreground">
                         <span className="flex items-center gap-1 truncate"><User className="h-3 w-3" />{c._agentName || "Sem responsável"}</span>
-                        <span className={`flex items-center gap-1 ${aguardando ? "text-amber-600 font-medium" : ""}`}><Clock className="h-3 w-3" />{tempoDesde(c.lastMessage?.utcDhMessage)}</span>
+                        <span className={`flex items-center gap-1 ${aguardando ? "rounded bg-amber-500 px-1 text-white font-semibold" : ""}`}><Clock className="h-3 w-3" />{aguardando ? `Cliente aguardando · ${tempoDesde(c.lastMessage?.utcDhMessage)}` : tempoDesde(c.lastMessage?.utcDhMessage)}</span>
                       </div>
                       {onFinalizar && (
                         <div className="mt-1.5 flex justify-end">
