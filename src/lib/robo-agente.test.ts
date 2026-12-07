@@ -6,6 +6,7 @@ import {
   historicoComOrientacao,
   instrucoesComEnsinos,
   lerOrientacao,
+  lerCoordenadas,
   mensagensDoAtendimentoAtual,
   lerDecisao,
   precisaEscalar,
@@ -184,5 +185,18 @@ describe("atendimento atual", () => {
     const sem = [msgs[0], msgs[2]];
     expect(mensagensDoAtendimentoAtual(sem, "2026-12-04T17:00:00.000Z").map((x) => x.text)).toEqual(["Teste"]);
     expect(mensagensDoAtendimentoAtual(sem, null)).toHaveLength(2);
+  });
+});
+
+describe("localização do WhatsApp", () => {
+  test("lê coordenadas de link do mapa e de texto", () => {
+    expect(lerCoordenadas("https://www.google.com/maps?q=-19.9191,-43.9386")).toEqual({ lat: -19.9191, lng: -43.9386 });
+    expect(lerCoordenadas("@-20.4927,-43.8569,15z")).toEqual({ lat: -20.4927, lng: -43.8569 });
+    expect(lerCoordenadas("Rua A, 100")).toBeNull();
+    expect(lerCoordenadas("99.1234,10.1234")).toBeNull();
+  });
+  test("vira texto com as coordenadas para a IA", () => {
+    const h = historicoParaIa([m(false, "📍 Localização — Posto Shell, Congonhas", "2026-12-07T12:00:00Z", { media_type: "location", media_url: "https://www.google.com/maps?q=-20.4927,-43.8569" })]);
+    expect(h[0].content).toBe("[localização enviada pelo cliente: -20.4927,-43.8569 — Posto Shell, Congonhas]");
   });
 });
