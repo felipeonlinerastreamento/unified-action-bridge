@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Bell, CalendarClock, Check, Loader2, Plus, StickyNote, Trash2 } from "lucide-react";
+import { Bell, CalendarClock, Check, Loader2, Paperclip, Plus, StickyNote, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { hojeSP } from "@/lib/finance";
 import { TIPOS_LEMBRETE, dataSugerida, formatosDocumento, lembrarEmISO, type TipoLembrete } from "@/lib/posvenda-lembretes";
@@ -180,6 +180,81 @@ export function LembretesPosVenda({ carteiraId, nomeCliente }: { carteiraId: str
                 <Button size="icon" variant="ghost" className="h-7 w-7" title="Excluir" onClick={() => excluir(l)}><Trash2 className="h-4 w-4" /></Button>
               </div>
             )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** Anexos do cliente da carteira (contratos, propostas, fotos...). Bucket privado crm-projetos, pasta carteira/<id>/. */
+export function AnexosPosVenda({ carteiraId }: { carteiraId: string }) {
+  const qc = useQueryClient();
+  const [enviando, setEnviando] = useState(false);
+  const anexos = useQuery({
+    queryKey: ["posvenda-anexos", carteiraId],
+    queryFn: async () => {
+      const { data, error } = await db.from("crm_posvenda_anexos").select("id, nome, path, tamanho, created_at").eq("carteira_id", carteiraId).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data || []) as { id: string; nome: string; path: string; tamanho: number | null; created_at: string }[];
+    },
+  });
+  const enviar = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setEnviando(true);
+    try {
+      for (const f of Array.from(files)) {
+        if (f.size > 25 * 1024 * 1024) { toast.error(`${f.name}: limite de 25 MB.`); continue; }
+        const limpo = f.name.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "_");
+        const path = `carteira/${carteiraId}/${Date.now()}_${limpo}`;
+        const up = await supabase.storage.from("crm-projetos").upload(path, f, { contentType: f.type || undefined });
+        if (up.error) throw new Error(up.error.message);
+        const { error } = await db.from("crm_posvenda_anexos").insert({ carteira_id: carteiraId, nome: f.name, path, tamanho: f.size, tipo: f.type || null });
+        if (error) { await supabase.storage.from("crm-projetos").remove([path]); throw new Error(error.message); }
+      }
+      toast.success("Anexo(s) enviado(s).");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Falha ao enviar o anexo.");
+    } finally {
+      setEnviando(false);
+      qc.invalidateQueries({ queryKey: ["posvenda-anexos", carteiraId] });
+    }
+  };
+  const abrir = async (path: string) => {
+    const { data, error } = await supabase.storage.from("crm-projetos").createSignedUrl(path, 600);
+    if (error || !data) return toast.error(error?.message ?? "Não foi possível abrir.");
+    window.open(data.signedUrl, "_blank", "noopener");
+  };
+  const remover = async (a: { id: string; path: string }) => {
+    if (!confirm("Excluir este anexo?")) return;
+    const { error } = await db.from("crm_posvenda_anexos").delete().eq("id", a.id);
+    if (error) return toast.error(error.message);
+    await supabase.storage.from("crm-projetos").remove([a.path]);
+    qc.invalidateQueries({ queryKey: ["posvenda-anexos", carteiraId] });
+  };
+  const tamanho = (b: number | null) => (b == null ? "" : b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="text-sm font-medium flex items-center gap-1"><Paperclip className="h-4 w-4" />Anexos</div>
+        <label className={`inline-flex items-center gap-1 rounded-md border px-3 h-8 text-sm cursor-pointer hover:bg-accent ${enviando ? "opacity-60 pointer-events-none" : ""}`}>
+          {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Anexar
+          <input type="file" multiple className="hidden" onChange={(e) => { void enviar(e.target.files); e.target.value = ""; }} />
+        </label>
+      </div>
+      {anexos.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : anexos.error ? (
+        <p className="text-sm text-destructive">Não foi possível carregar os anexos.</p>
+      ) : (anexos.data ?? []).length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhum anexo.</p>
+      ) : (
+        (anexos.data ?? []).map((a) => (
+          <div key={a.id} className="flex items-center justify-between gap-2 text-sm border rounded-md px-2 py-1">
+            <button type="button" className="truncate text-left hover:underline" onClick={() => abrir(a.path)}>{a.nome}</button>
+            <div className="flex items-center gap-2 shrink-0 text-xs text-muted-foreground">
+              {tamanho(a.tamanho)} · {new Date(a.created_at).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}
+              <Button size="icon" variant="ghost" className="h-7 w-7" title="Excluir" onClick={() => remover(a)}><Trash2 className="h-4 w-4" /></Button>
+            </div>
           </div>
         ))
       )}

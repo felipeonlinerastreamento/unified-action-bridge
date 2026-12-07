@@ -18,7 +18,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatBRL, formatDataBR, hojeSP } from "@/lib/finance";
 import { atualizarCarteira, recalcularRisco } from "@/lib/posvenda.functions";
-import { LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
+import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -604,6 +604,7 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
           <div className="sm:col-span-2"><Label>Observações</Label><Input value={obs} onChange={(e) => setObs(e.target.value)} /></div>
         </div>
         <LembretesPosVenda carteiraId={cli.id} nomeCliente={cli.nome} />
+        <AnexosPosVenda carteiraId={cli.id} />
         <div className="space-y-1">
           <div className="text-sm font-medium flex items-center gap-1"><History className="h-4 w-4" />Histórico de contatos</div>
           {contatos.length === 0 && <p className="text-sm text-muted-foreground">Nenhum contato registrado.</p>}
