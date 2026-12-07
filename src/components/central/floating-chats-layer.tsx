@@ -6,9 +6,10 @@ import { FloatingChatWindow } from "./floating-chat-window";
 
 interface Props {
   onOpenInPanel?: (chatId: string) => void;
+  onFinalizar?: (chatId: string, channelId: string) => void;
 }
 
-export function FloatingChatsLayer({ onOpenInPanel }: Props) {
+export function FloatingChatsLayer({ onOpenInPanel, onFinalizar }: Props) {
   const { chats, restore, closeChat } = useFloatingChats();
 
   const minimized = chats.filter((c) => c.minimized);
@@ -18,7 +19,7 @@ export function FloatingChatsLayer({ onOpenInPanel }: Props) {
     <>
       {/* Floating windows */}
       {visible.map((c) => (
-        <FloatingChatWindow key={c.chatId} state={c} onOpenInPanel={onOpenInPanel} />
+        <FloatingChatWindow key={c.chatId} state={c} onOpenInPanel={onOpenInPanel} onFinalizar={onFinalizar} />
       ))}
 
       {/* Dock of minimized chats */}

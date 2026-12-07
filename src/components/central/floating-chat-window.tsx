@@ -8,7 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Send, Minus, Maximize2, Minimize2, X, GripHorizontal, Loader2, ExternalLink, MessageSquare, ArrowDown, Expand, Shrink } from "lucide-react";
+import { Send, Minus, Maximize2, Minimize2, X, GripHorizontal, Loader2, ExternalLink, MessageSquare, ArrowDown, Expand, Shrink, CheckCircle2 } from "lucide-react";
 import { useChatScroll } from "./use-chat-scroll";
 import { getChatDetail, getChatMessages, sendText, joinChatAsCoAgent } from "@/lib/gsystem.functions";
 import { useAuth } from "@/hooks/use-auth";
@@ -20,10 +20,12 @@ import { MessageStatusTicks } from "./message-status-ticks";
 import { TypingIndicator } from "./typing-indicator";
 import { MessageMediaContent } from "./message-media";
 import { EmojiPickerButton } from "./emoji-picker-button";
+import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 
 interface Props {
   state: FloatingChatState;
   onOpenInPanel?: (chatId: string) => void;
+  onFinalizar?: (chatId: string, channelId: string) => void;
 }
 
 interface GMessage {
@@ -55,7 +57,7 @@ function formatTime(dateStr?: string): string {
   }
 }
 
-export function FloatingChatWindow({ state, onOpenInPanel }: Props) {
+export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props) {
   const { closeChat, minimize, toggleMaximize, toggleExpand, bringToFront, updatePosition, updateMeta, setUnread } = useFloatingChats();
   const { user } = useAuth();
   const [input, setInput] = useState("");
@@ -68,6 +70,16 @@ export function FloatingChatWindow({ state, onOpenInPanel }: Props) {
   const queryClient = useQueryClient();
 
   const { chatId, channelId, meta, position, size, maximized, zIndex } = state;
+  // Empresa do número (mesma consulta da Central): o robô é da Online; conversa do Seu Instalador não tem robô.
+  const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
+    queryKey: ["channels-empresa"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data } = await (supabase as any).rpc("list_channel_empresas");
+      return Object.fromEntries(((data || []) as any[]).map((c) => [c.id, String(c.empresa || "").trim()]));
+    },
+  });
+  const outraEmpresa = !!empresaDosCanais[channelId];
 
   const getAuthHeaders = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -362,6 +374,11 @@ export function FloatingChatWindow({ state, onOpenInPanel }: Props) {
               <ExternalLink className="h-3 w-3 text-muted-foreground" />
             </button>
           )}
+          {onFinalizar && (
+            <button onClick={(e) => { e.stopPropagation(); onFinalizar(chatId, channelId); }} className="rounded p-1 hover:bg-muted" title="Finalizar atendimento">
+              <CheckCircle2 className="h-3 w-3 text-muted-foreground" />
+            </button>
+          )}
           <button onClick={(e) => { e.stopPropagation(); minimize(chatId); }} className="rounded p-1 hover:bg-muted" title="Minimizar">
             <Minus className="h-3 w-3 text-muted-foreground" />
           </button>
@@ -392,6 +409,12 @@ export function FloatingChatWindow({ state, onOpenInPanel }: Props) {
               · Co-atendentes: {coAgents.map((a) => a.firstName || "—").join(", ")}
             </span>
           )}
+        </div>
+      )}
+      {/* Robô da conversa (Habilitar robô / robô de agendamento / devolver ao robô), como na Central */}
+      {!outraEmpresa && (
+        <div className="flex items-center justify-end gap-1 border-b bg-muted/20 px-2 py-1 empty:hidden">
+          <BotaoRoboConversa chatId={chatId} />
         </div>
       )}
       {/* Messages */}

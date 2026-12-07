@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, ArrowRight, Clock, Loader2, Plus, Settings2, Trash2, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Plus, Settings2, Trash2, User } from "lucide-react";
 import { toast } from "sonner";
 import { CORES_KANBAN, NOMES_CORES, agruparPorColuna, moverColuna, type ColunaKanban } from "@/lib/agendamento-kanban";
 
@@ -34,7 +34,7 @@ export function useColunasKanban() {
   });
 }
 
-export function AgendamentoKanban({ chats, onAbrir, onMovido }: { chats: any[]; onAbrir: (id: string) => void; onMovido: () => void }) {
+export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar }: { chats: any[]; onAbrir: (id: string) => void; onMovido: () => void; onFinalizar?: (id: string) => void }) {
   const qc = useQueryClient();
   const { data: colunas = [], isLoading } = useColunasKanban();
   const [editar, setEditar] = useState(false);
@@ -109,6 +109,20 @@ export function AgendamentoKanban({ chats, onAbrir, onMovido }: { chats: any[]; 
                         <span className="flex items-center gap-1 truncate"><User className="h-3 w-3" />{c._agentName || "Sem responsável"}</span>
                         <span className={`flex items-center gap-1 ${aguardando ? "text-amber-600 font-medium" : ""}`}><Clock className="h-3 w-3" />{tempoDesde(c.lastMessage?.utcDhMessage)}</span>
                       </div>
+                      {onFinalizar && (
+                        <div className="mt-1.5 flex justify-end">
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title="Finalizar atendimento"
+                            onClick={(e) => { e.stopPropagation(); onFinalizar(c.attendanceId); }}
+                            onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); onFinalizar(c.attendanceId); } }}
+                            className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Finalizar
+                          </span>
+                        </div>
+                      )}
                     </button>
                   );
                 })}
