@@ -52,6 +52,7 @@ export function PedidosDoRobo() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{NOME_SERVICO[p.servico as ServicoAgendamento] ?? p.servico}</Badge>
                     <span className="font-medium">{p.cliente_nome ?? "Cliente"}</span>
+                    {p.empresa && <Badge variant="secondary">{p.empresa}</Badge>}
                     <span className="text-xs text-muted-foreground">{new Date(p.criado_em).toLocaleString("pt-BR")}</span>
                   </div>
                   <p>

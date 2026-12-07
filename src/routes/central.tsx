@@ -3955,7 +3955,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             <span className="hidden 2xl:inline">Atribuir a mim</span>
                           </Button>
                         )}
-                        {selectedChatId && !ehOutraEmpresa && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
                         {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
                           <Button
                             variant="outline"
