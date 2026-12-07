@@ -138,6 +138,7 @@ import { FloatingChatsProvider } from "@/components/central/floating-chats-conte
 import { FinalizarOutraEmpresa } from "@/components/central/finalizar-outra-empresa";
 import { ContatosDoCanal } from "@/components/central/contatos-do-canal";
 import { PainelSeuInstalador } from "@/components/central/painel-seu-instalador";
+import { AgendamentoKanban } from "@/components/central/agendamento-kanban";
 import { NovoAgendamentoDialog } from "@/components/agenda/novo-agendamento-dialog";
 import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
@@ -455,6 +456,15 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
   const [finalizarOutraEmpresa, setFinalizarOutraEmpresa] = useState(false);
   const [painelAgendar, setPainelAgendar] = useState(false);
+  // Central de Agendamento: Lista (chat) ou Kanban; lembrado no navegador.
+  const [visaoAgendamento, setVisaoAgendamento] = useState<"lista" | "kanban">("lista");
+  useEffect(() => {
+    try { if (localStorage.getItem("agendamento.visao") === "kanban") setVisaoAgendamento("kanban"); } catch { /* sem armazenamento */ }
+  }, []);
+  const trocarVisao = (v: "lista" | "kanban") => {
+    setVisaoAgendamento(v);
+    try { localStorage.setItem("agendamento.visao", v); } catch { /* sem armazenamento */ }
+  };
   const [showFinalizeReview, setShowFinalizeReview] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
   const [finalizeFinancial, setFinalizeFinancial] = useState(false);
@@ -3508,6 +3518,22 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 <WifiOff className="h-3 w-3" /> Desconectado
               </Badge>
             ) : null}
+            {modoAgendamento && (
+              <div className="inline-flex rounded-md border bg-muted/40 p-0.5" role="tablist" aria-label="Visão">
+                {(["lista", "kanban"] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="tab"
+                    aria-selected={visaoAgendamento === v}
+                    onClick={() => trocarVisao(v)}
+                    className={`px-2.5 py-1 text-xs rounded ${visaoAgendamento === v ? "bg-background shadow-sm font-medium" : "text-muted-foreground"}`}
+                  >
+                    {v === "lista" ? "Lista" : "Kanban"}
+                  </button>
+                ))}
+              </div>
+            )}
             {channels.length > 1 && !modoAgendamento && (
               <Select value={selectedChannelId} onValueChange={setSelectedChannelId}>
                 <SelectTrigger className="w-48">
@@ -3546,6 +3572,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               </Button>
             </CardContent>
           </Card>
+        ) : modoAgendamento && visaoAgendamento === "kanban" ? (
+          <div className="flex h-[calc(100vh-10rem)]">
+            <AgendamentoKanban
+              chats={allChats}
+              onAbrir={(id) => { selecionarConversa(id); trocarVisao("lista"); }}
+              onMovido={() => void refetchChats()}
+            />
+          </div>
         ) : (
           <div className="flex gap-2 sm:gap-3 h-[calc(100vh-10rem)] relative">
             {/* Toggle left panel button (when collapsed) */}
