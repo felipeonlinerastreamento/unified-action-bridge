@@ -463,7 +463,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   useEffect(() => {
     try { if (localStorage.getItem("agendamento.visao") === "kanban") setVisaoAgendamento("kanban"); } catch { /* sem armazenamento */ }
   }, []);
-  const { openChat: abrirFlutuante } = useFloatingChats();
+  const { openChat: abrirFlutuante, closeChat: fecharFlutuante } = useFloatingChats();
+  // Finalizar pelo Kanban ou pelo balão: seleciona a conversa (sem trocar de visão) e, quando os dados
+  // dela carregam, abre a mesma finalização da Central.
+  const [finalizarPendente, setFinalizarPendente] = useState<string | null>(null);
   const trocarVisao = (v: "lista" | "kanban") => {
     setVisaoAgendamento(v);
     try { localStorage.setItem("agendamento.visao", v); } catch { /* sem armazenamento */ }
@@ -3210,6 +3213,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             : "Atendimento finalizado",
         );
       }
+      if (selectedChatId) fecharFlutuante(selectedChatId);
       setSelectedChatId("");
       setShowFinalizeConfirm(false);
       setFinalizeNotes("");
@@ -3500,6 +3504,26 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     ? Math.round((Date.now() - new Date(chatDetail.utcDhStartChat).getTime()) / 60000)
     : null;
 
+  useEffect(() => {
+    if (!finalizarPendente || selectedChatId !== finalizarPendente || !chatDetail || !lookupsReady) return;
+    setFinalizarPendente(null);
+    if (empresaDosCanais[selectedChannelId]) {
+      setFinalizarOutraEmpresa(true);
+      return;
+    }
+    if (isUnidentified) {
+      setIdentModalOpen(true);
+      toast.info("Cadastre o contato para concluir a finalização.");
+      return;
+    }
+    setShowFinalizeConfirm(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finalizarPendente, selectedChatId, chatDetail, lookupsReady, isUnidentified]);
+  const pedirFinalizar = (id: string) => {
+    selecionarConversa(id);
+    setFinalizarPendente(id);
+  };
+
   if (authLoading || !isAuthenticated) return null;
 
   const noChannels = channels.length === 0;
@@ -3610,6 +3634,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 });
               }}
               onMovido={() => void refetchChats()}
+              onFinalizar={pedirFinalizar}
             />
           </div>
         ) : (
@@ -3930,7 +3955,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             <span className="hidden 2xl:inline">Atribuir a mim</span>
                           </Button>
                         )}
-                        {selectedChatId && !ehOutraEmpresa && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
                         {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
                           <Button
                             variant="outline"
@@ -6890,6 +6915,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               toast.warning(`Finalizada aqui, mas não no sistema do Seu Instalador: ${e?.message || "falha na integração"}`);
             }
           }
+          fecharFlutuante(chatFinalizado);
           setSelectedChatId("");
           await queryClient.invalidateQueries({ queryKey: ["all-open-chats"] });
         }}
@@ -6897,6 +6923,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
       {/* Floating chat windows layer */}
       <FloatingChatsLayer
+        onFinalizar={(id) => pedirFinalizar(id)}
         onOpenInPanel={(id) => {
           // Na Central de Agendamento em Kanban, "abrir no painel" mostra a Lista só agora (o Kanban continua salvo).
           if (modoAgendamento) {

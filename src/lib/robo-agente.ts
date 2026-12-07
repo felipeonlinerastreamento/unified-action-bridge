@@ -19,8 +19,20 @@ export type MensagemConversa = {
   text?: string | null;
   transcricao?: string | null;
   media_type?: string | null;
+  media_url?: string | null;
   created_at: string;
 };
+
+/** Coordenadas de um texto ou link de mapa ("-19.9,-43.9", "maps?q=-19.9,-43.9", "@-19.9,-43.9,15z"). */
+export function lerCoordenadas(texto: string | null | undefined): { lat: number; lng: number } | null {
+  const t = String(texto ?? "");
+  const m = t.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
 
 /** Estado do agente guardado em zapi_chats.bot_state.agente. */
 export type EstadoAgente = {
@@ -60,8 +72,14 @@ export function textoDaMensagem(m: MensagemConversa): string {
   const t = String(m.text ?? "").trim();
   const tr = String(m.transcricao ?? "").trim();
   if (tr) return `[áudio] ${tr}`;
-  if (t) return t;
   const tipo = String(m.media_type ?? "").trim();
+  if (tipo === "location") {
+    // Localização do WhatsApp: as coordenadas vão para a IA (servem para calcular o deslocamento).
+    const c = lerCoordenadas(m.media_url) ?? lerCoordenadas(t);
+    const extra = t.replace(/^📍\s*Localização\s*—?\s*/u, "").trim();
+    return c ? `[localização enviada pelo cliente: ${c.lat},${c.lng}${extra ? ` — ${extra}` : ""}]` : t || "[localização]";
+  }
+  if (t) return t;
   return tipo ? `[${tipo}]` : "";
 }
 
@@ -134,18 +152,24 @@ export function promptAgente(p: {
   nomeContato?: string | null;
   exemplos?: { assunto: string; resposta: string }[];
   orientacao?: string | null;
+  /** Conversa de outra empresa do grupo (ex.: Seu Instalador, canal com `empresa`). */
+  outraEmpresa?: string | null;
   agora: Date;
 }): string {
   const data = new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(p.agora);
-  const cliente = p.cliente
+  const outra = String(p.outraEmpresa ?? "").trim();
+  const cliente = outra
+    ? `Esta conversa é do WhatsApp da ${outra}. Não há consulta de faturas, placas ou chamados aqui. Para agendar, pergunte o nome do cliente (e da empresa, se for o caso); CNPJ não é obrigatório.${p.nomeContato ? ` Nome no WhatsApp: ${p.nomeContato}.` : ""}`
+    : p.cliente
     ? `Cliente identificado pelo telefone: ${p.cliente.nome}${p.cliente.cnpj ? ` (CNPJ ${p.cliente.cnpj})` : ""}${p.cliente.contato ? `, contato ${p.cliente.contato}` : ""}.`
     : `O telefone NÃO está cadastrado em nenhuma empresa${p.nomeContato ? ` (nome no WhatsApp: ${p.nomeContato})` : ""}. Pergunte o nome da empresa ou o CNPJ antes de tratar de dados. Sem cliente identificado, não informe faturas, placas, chamados nem posições.`;
   const exemplos = (p.exemplos ?? []).slice(0, 25)
     .map((e) => `- ${e.assunto}: ${e.resposta.replace(/\n+/g, " / ")}`).join("\n");
   const instrucoes = (p.instrucoes ?? "").trim();
-  return `Você é da equipe de atendimento da Online Rastreamento (rastreamento veicular e gestão de frotas) no WhatsApp.
+  const quem = outra ? `${outra} (serviços técnicos: instalação, manutenção e retirada de rastreadores e acessórios veiculares)` : "Online Rastreamento (rastreamento veicular e gestão de frotas)";
+  return `Você é da equipe de atendimento da ${quem} no WhatsApp.
 O cliente não sabe que fala com um robô: escreva como a pessoa da equipe responsável pela conversa. Nunca diga que é robô, IA ou assistente virtual.
 Agora: ${data} (horário de Brasília).
 ${cliente}

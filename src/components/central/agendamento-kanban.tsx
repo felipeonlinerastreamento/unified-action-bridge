@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ArrowLeft, ArrowRight, Clock, Loader2, Plus, Settings2, Trash2, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Clock, Loader2, Plus, Settings2, Trash2, User } from "lucide-react";
 import { toast } from "sonner";
 import { CORES_KANBAN, NOMES_CORES, agruparPorColuna, moverColuna, type ColunaKanban } from "@/lib/agendamento-kanban";
 
@@ -34,7 +34,7 @@ export function useColunasKanban() {
   });
 }
 
-export function AgendamentoKanban({ chats, onAbrir, onMovido }: { chats: any[]; onAbrir: (id: string) => void; onMovido: () => void }) {
+export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar }: { chats: any[]; onAbrir: (id: string) => void; onMovido: () => void; onFinalizar?: (id: string) => void }) {
   const qc = useQueryClient();
   const { data: colunas = [], isLoading } = useColunasKanban();
   const [editar, setEditar] = useState(false);
@@ -97,7 +97,8 @@ export function AgendamentoKanban({ chats, onAbrir, onMovido }: { chats: any[]; 
                       draggable
                       onDragStart={(e) => e.dataTransfer.setData("chatId", c.attendanceId)}
                       onClick={() => onAbrir(c.attendanceId)}
-                      className="w-full text-left rounded-md border bg-background p-2 hover:border-primary/50 cursor-grab active:cursor-grabbing"
+                      className={`w-full text-left rounded-md border bg-background p-2 hover:border-primary/50 cursor-grab active:cursor-grabbing ${aguardando ? "border-amber-500 ring-2 ring-amber-400/70 motion-safe:animate-pulse" : ""}`}
+                      title={aguardando ? "Última mensagem é do cliente: aguardando resposta" : undefined}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-medium truncate">{c.contact?.name || c.description}</span>
@@ -107,8 +108,22 @@ export function AgendamentoKanban({ chats, onAbrir, onMovido }: { chats: any[]; 
                       {c.lastMessage?.text && <p className="text-xs text-muted-foreground line-clamp-2 mt-1">{c.lastMessage.text}</p>}
                       <div className="flex items-center justify-between mt-1 text-[10px] text-muted-foreground">
                         <span className="flex items-center gap-1 truncate"><User className="h-3 w-3" />{c._agentName || "Sem responsável"}</span>
-                        <span className={`flex items-center gap-1 ${aguardando ? "text-amber-600 font-medium" : ""}`}><Clock className="h-3 w-3" />{tempoDesde(c.lastMessage?.utcDhMessage)}</span>
+                        <span className={`flex items-center gap-1 ${aguardando ? "rounded bg-amber-500 px-1 text-white font-semibold" : ""}`}><Clock className="h-3 w-3" />{aguardando ? `Cliente aguardando · ${tempoDesde(c.lastMessage?.utcDhMessage)}` : tempoDesde(c.lastMessage?.utcDhMessage)}</span>
                       </div>
+                      {onFinalizar && (
+                        <div className="mt-1.5 flex justify-end">
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title="Finalizar atendimento"
+                            onClick={(e) => { e.stopPropagation(); onFinalizar(c.attendanceId); }}
+                            onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); onFinalizar(c.attendanceId); } }}
+                            className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] text-muted-foreground hover:border-primary hover:text-foreground"
+                          >
+                            <CheckCircle2 className="h-3 w-3" /> Finalizar
+                          </span>
+                        </div>
+                      )}
                     </button>
                   );
                 })}

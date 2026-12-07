@@ -705,3 +705,79 @@ export const finalizarConversaNoSeuInstalador = createServerFn({ method: "POST" 
       userName,
     });
   });
+
+/**
+ * Estoque › Disponibilidade Física: busca no Seu Instalador as devoluções de equipamento para a base
+ * (técnico entregou na base, com a observação do campo) e coloca o equipamento em "Entregue na base".
+ * Depois o laboratório passa para "Em manutenção" (revisão obrigatória) antes de liberar.
+ */
+export const sincronizarDevolucoesSeuInstalador = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const userName = await resolveUserName(context);
+    const sb = (context as any).supabase;
+    const desde = new Date(Date.now() - 45 * 86_400_000).toISOString();
+    const lista = await callApi<any[]>({ path: "/stock/returns", query: { since: desde }, userName });
+    // Só entra o que a base já aceitou (devolução recebida no Seu Instalador).
+    const devolucoes = (Array.isArray(lista) ? lista : []).filter((d) => d?.equipment && d?.status === "received");
+    if (!devolucoes.length) return { recebidas: 0, novas: 0 };
+    const series = [...new Set(devolucoes.map((d) => String(d.equipment).trim()))];
+    const { data: atuais } = await sb.from("estoque_disponibilidade").select("serie, situacao, situacao_desde, si_transacao_id, modelo").in("serie", series);
+    const porSerie = new Map<string, any>(((atuais || []) as any[]).map((r) => [r.serie, r]));
+    let novas = 0;
+    for (const d of devolucoes) {
+      const serie = String(d.equipment).trim();
+      const atual = porSerie.get(serie);
+      if (atual?.si_transacao_id === d.id) continue; // já registrada
+      if (atual && new Date(atual.situacao_desde).getTime() > new Date(d.createdAt).getTime()) continue; // mudou depois da devolução
+      if (atual && ["entregue_base", "em_manutencao"].includes(atual.situacao) && atual.si_transacao_id) continue;
+      const linha = {
+        serie,
+        modelo: atual?.modelo ?? d.model ?? null,
+        situacao: "entregue_base",
+        origem: "seu_instalador",
+        si_transacao_id: d.id,
+        tecnico_nome: d.technician ?? null,
+        cliente_nome: d.client ?? null,
+        observacao: d.observation ?? null,
+        chamado_id: null,
+        liberacao_item_id: null,
+        updated_at: new Date().toISOString(),
+      };
+      const { error } = await sb.from("estoque_disponibilidade").upsert(linha, { onConflict: "serie" });
+      if (error) throw new Error(error.message);
+      porSerie.set(serie, { ...linha, situacao_desde: new Date().toISOString() });
+      novas++;
+    }
+    return { recebidas: devolucoes.length, novas };
+  });
+
+
+/**
+ * Disponibilidade Física → Seu Instalador: grava a situação do equipamento no estoque de lá
+ * ("Status de estoque" com o mesmo nome: Em manutenção, Disponível, Reservado, Descarte).
+ * Só altera equipamento que está na base; com técnico ou em transferência fica como está.
+ */
+export const atualizarStatusNoSeuInstalador = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ series: z.array(z.string().trim().min(3).max(80)).min(1).max(50), status: z.string().trim().min(2).max(60), observacao: z.string().max(500).optional() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const userName = await resolveUserName(context);
+    const resultados: { serie: string; ok: boolean; motivo?: string }[] = [];
+    for (const serie of data.series) {
+      try {
+        const r = await callApi<any>({
+          path: "/stock/status",
+          method: "POST",
+          body: { equipment: serie, status: data.status, ...(data.observacao ? { note: data.observacao } : {}) },
+          userName,
+        });
+        resultados.push({ serie, ok: !!r?.updated, motivo: r?.updated ? undefined : r?.reason });
+      } catch (e: any) {
+        resultados.push({ serie, ok: false, motivo: e?.message ?? "erro" });
+      }
+    }
+    return { resultados };
+  });

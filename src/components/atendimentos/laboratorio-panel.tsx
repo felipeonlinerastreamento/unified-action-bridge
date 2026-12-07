@@ -1,3 +1,5 @@
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
+import { ReservarEquipamentosDialog } from "@/components/atendimentos/reservar-equipamentos-dialog";
 import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -119,8 +121,21 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
     },
   });
 
+  const [escolher, setEscolher] = useState<LabRow | null>(null);
   const liberar = useMutation({
-    mutationFn: async (row: LabRow) => {
+    mutationFn: async ({ row, series }: { row: LabRow; series: string[] }) => {
+      // Reserva os equipamentos escolhidos para o chamado (Estoque › Disponibilidade Física).
+      if (series.length) {
+        const { data: reservados, error: re } = await (supabase as any)
+          .from("estoque_disponibilidade")
+          .update({ situacao: "reservado", chamado_id: row.ticket_id, liberacao_item_id: row.id, updated_at: new Date().toISOString() })
+          .in("serie", series)
+          .eq("situacao", "disponivel")
+          .select("serie");
+        if (re) throw re;
+        if ((reservados ?? []).length !== series.length) throw new Error("Algum equipamento escolhido não está mais disponível. Atualize e tente de novo.");
+        void sincronizarComSeuInstalador(series, "reservado");
+      }
       const { error } = await supabase
         .from("ticket_liberacao_items" as any)
         .update({
@@ -134,7 +149,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
       await supabase.from("ticket_comments").insert({
         ticket_id: row.ticket_id,
         user_id: currentUser?.id || null,
-        content: `Item liberado pelo Laboratório: ${row.quantity}x ${row.item_name}`,
+        content: `Item liberado pelo Laboratório: ${row.quantity}x ${row.item_name}${series.length ? ` · equipamento(s): ${series.join(", ")}` : ""}`,
         comment_type: "sistema",
       });
     },
@@ -142,6 +157,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
       toast.success("Item liberado");
       qc.invalidateQueries({ queryKey: ["lab-liberacao"] });
       qc.invalidateQueries({ queryKey: ["service-tickets"] });
+      qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
     },
     onError: (e: any) => toast.error(e?.message || "Erro"),
   });
@@ -229,6 +245,14 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
 
   return (
     <Card className="border-primary/30 bg-primary/5">
+      {escolher && (
+        <ReservarEquipamentosDialog
+          itemNome={escolher.item_name}
+          quantidade={escolher.quantity}
+          onClose={() => setEscolher(null)}
+          onConfirmar={(series) => liberar.mutateAsync({ row: escolher, series })}
+        />
+      )}
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           <Package className="h-5 w-5 text-primary" />
@@ -324,7 +348,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
                           <Button
                             size="sm"
                             className="h-7 text-[10px] gap-1"
-                            onClick={() => liberar.mutate(r)}
+                            onClick={() => setEscolher(r)}
                             disabled={liberar.isPending}
                           >
                             <CheckCircle2 className="h-3 w-3" /> Liberar
@@ -374,7 +398,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
                         <ItemMiniCard
                           key={r.id}
                           row={r}
-                          onLiberar={() => liberar.mutate(r)}
+                          onLiberar={() => setEscolher(r)}
                           onOpen={() => handleOpen(r)}
                           pending={liberar.isPending}
                         />
@@ -410,7 +434,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
                     <ItemMiniCard
                       key={r.id}
                       row={r}
-                      onLiberar={() => liberar.mutate(r)}
+                      onLiberar={() => setEscolher(r)}
                       onOpen={() => handleOpen(r)}
                       pending={liberar.isPending}
                     />

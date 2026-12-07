@@ -22,6 +22,7 @@ import {
   historicoParaIa,
   instrucoesComEnsinos,
   mensagensDoAtendimentoAtual,
+  lerCoordenadas,
   lerDecisao,
   precisaEscalar,
   mesmoTelefone,
@@ -85,6 +86,16 @@ async function lerConfig(): Promise<ConfigAgente | null> {
   return data ?? null;
 }
 
+type ContextoEmpresa = { outra: string | null; setor: string | null };
+
+/** Empresa do canal da conversa: canal com `empresa` (ex.: Seu Instalador) é de outra empresa do grupo. */
+async function contextoDaEmpresa(channelId: string | null | undefined): Promise<ContextoEmpresa> {
+  if (!channelId) return { outra: null, setor: null };
+  const { data } = await db.from("channels").select("empresa, setor_padrao").eq("id", channelId).maybeSingle();
+  const outra = String(data?.empresa ?? "").trim() || null;
+  return { outra, setor: outra ? String(data?.setor_padrao ?? "").trim() || null : null };
+}
+
 async function lerEstado(chatId: string): Promise<{ bot: Record<string, any>; agente: EstadoAgente; chat: any }> {
   const { data: chat } = await db.from("zapi_chats")
     .select("id, channel_id, phone, contact_name, assigned_to, sector_name, bot_state, robo_ativo, robo_ativo_em, closed_at")
@@ -142,7 +153,7 @@ async function escalarChamadasSemResposta(): Promise<void> {
 
 async function mensagensDaConversa(chatId: string): Promise<MensagemConversa[]> {
   const { data } = await db.from("zapi_messages")
-    .select("from_me, is_bot_message, is_whisper, sent_by_user_id, text, transcricao, media_type, created_at")
+    .select("from_me, is_bot_message, is_whisper, sent_by_user_id, text, transcricao, media_type, media_url, created_at")
     .eq("chat_id", chatId).order("created_at", { ascending: false }).limit(40);
   return ((data ?? []) as MensagemConversa[]).reverse();
 }
@@ -214,6 +225,27 @@ async function geocodificar(endereco: string): Promise<{ lat: number; lng: numbe
   }
 }
 
+/** Coordenadas → endereço (Nominatim reverso), para a ficha quando o cliente manda a localização. */
+async function enderecoDoPonto(p: { lat: number; lng: number }): Promise<string | null> {
+  try {
+    const url = new URL("https://nominatim.openstreetmap.org/reverse");
+    url.searchParams.set("lat", String(p.lat));
+    url.searchParams.set("lon", String(p.lng));
+    url.searchParams.set("format", "json");
+    url.searchParams.set("zoom", "18");
+    url.searchParams.set("addressdetails", "1");
+    const res = await fetch(url, { headers: { "User-Agent": "GestaoOnline/1.0 (robo-agendamento)", "Accept-Language": "pt-BR" } });
+    const j: any = res.ok ? await res.json() : null;
+    const a = j?.address ?? {};
+    const rua = [a.road, a.house_number].filter(Boolean).join(", ");
+    const cidade = a.city || a.town || a.village || a.municipality || "";
+    const partes = [rua, a.suburb || a.neighbourhood, cidade && a.state_code ? `${cidade} - ${a.state_code}` : cidade || a.state].filter(Boolean);
+    return partes.length ? partes.join(", ") : (j?.display_name ? String(j.display_name) : null);
+  } catch {
+    return null;
+  }
+}
+
 /** Distância pela estrada (OSRM); sem rota, estimativa pela linha reta × 1,3. */
 async function distanciaKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): Promise<{ km: number; estimada: boolean }> {
   try {
@@ -247,11 +279,16 @@ async function baseDosTecnicos(cfg: ConfigAgente): Promise<{ lat: number; lng: n
 async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promise<EstadoAgente["deslocamento"] | { erro: string }> {
   const base = await baseDosTecnicos(cfg);
   if (!base) return { erro: "Base dos técnicos sem localização. Chame o operador." };
-  const ponto = await geocodificar(endereco);
-  if (!ponto) return { erro: "Não achei esse endereço no mapa. Confirme com o cliente rua, número, bairro e cidade." };
+  // Localização do WhatsApp (lat,lng): usa direto e busca o endereço para a ficha.
+  const coords = lerCoordenadas(endereco);
+  const ponto = coords ?? await geocodificar(endereco);
+  if (!ponto) return { erro: "Não achei esse endereço no mapa. Confirme com o cliente rua, número, bairro e cidade (ou peça a localização pelo WhatsApp)." };
+  const enderecoFinal = coords
+    ? `${(await enderecoDoPonto(coords)) ?? "Localização enviada"} (localização ${coords.lat},${coords.lng})`
+    : endereco;
   const d = await distanciaKm(base, ponto);
   const taxa = calcularTaxa(d.km, configAgendamento(cfg));
-  return { endereco, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
+  return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
 }
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
@@ -300,11 +337,14 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
 /** Conversa com a IA até ela escolher a ação final (responder ou chamar o operador). */
 const FERRAMENTAS_AGENDA_BASE = () => [...FERRAMENTAS_AGENTE] as any[];
 
-type DecisaoFinal = DecisaoAgente | { acao: "agendar"; ficha: FichaAgendamento; taxa: Taxa; deslocamento: NonNullable<EstadoAgente["deslocamento"]>; mensagemAoCliente: string };
+type DecisaoFinal = DecisaoAgente | { acao: "agendar"; ficha: FichaAgendamento; taxa: Taxa; deslocamento: NonNullable<EstadoAgente["deslocamento"]>; mensagemAoCliente: string; clienteNome: string | null };
 
-async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], cliente: ClienteIdentificado, estado: EstadoAgente): Promise<DecisaoFinal> {
+async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], cliente: ClienteIdentificado, estado: EstadoAgente, emp: ContextoEmpresa): Promise<DecisaoFinal> {
   const agendar = !!cfg.agendamento_ativo;
-  const ferramentas: any[] = [...FERRAMENTAS_AGENDAMENTO.filter(() => agendar), ...FERRAMENTAS_AGENDA_BASE()];
+  // Outra empresa: só as ferramentas de agendamento e as finais (as consultas são de clientes da Online).
+  const base = FERRAMENTAS_AGENDA_BASE().filter((f) => !emp.outra || FERRAMENTAS_FINAIS.has(f.name));
+  const ferramentas: any[] = [...FERRAMENTAS_AGENDAMENTO.filter(() => agendar), ...base];
+  const podeAgendar = !!cliente || !!emp.outra;
   let deslocamento = estado.deslocamento ?? null;
   const systemBase = promptAgente({
     padraoEscrita: cfg.padrao_escrita,
@@ -313,6 +353,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     nomeContato: chat.contact_name,
     exemplos: await exemplosAprovados(),
     orientacao: estado.orientacao ?? null,
+    outraEmpresa: emp.outra,
     agora: new Date(),
   });
   const system = agendar
@@ -343,17 +384,22 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     const registro = agendar ? usos.find((u) => u.name === "registrar_agendamento") : null;
     if (registro) {
       const e = registro.input ?? {};
-      if (cliente && (!deslocamento || chaveEndereco(deslocamento.endereco) !== chaveEndereco(String(e.endereco ?? "")))) {
+      // Com a localização do WhatsApp o cálculo já vale (o texto do endereço pode vir completado pelo cliente).
+      const veioDaLocalizacao = !!deslocamento && !!lerCoordenadas(deslocamento.endereco) && !lerCoordenadas(String(e.endereco ?? ""));
+      if (podeAgendar && !veioDaLocalizacao && (!deslocamento || chaveEndereco(deslocamento.endereco) !== chaveEndereco(String(e.endereco ?? "")))) {
         const calc = await calcularDeslocamento(cfg, String(e.endereco ?? ""));
         if (calc && !("erro" in calc)) deslocamento = calc;
       }
       const taxa: Taxa | null = deslocamento ? { distanciaIdaKm: deslocamento.distanciaIdaKm, cobra: deslocamento.cobra, kmCobrados: deslocamento.kmCobrados, valor: deslocamento.valor } : null;
-      const falta = cliente ? pendenciasDaFicha(e, taxa) : ["cliente identificado (empresa ou CNPJ)"];
+      const falta = cliente ? pendenciasDaFicha(e, taxa)
+        : emp.outra ? [...(String(e.cliente_nome ?? "").trim() ? [] : ["nome do cliente"]), ...pendenciasDaFicha(e, taxa)]
+        : ["cliente identificado (empresa ou CNPJ)"];
       if (!falta.length && taxa && deslocamento) {
         if (taxa.cobra && taxa.valor == null) {
           return { acao: "chamar_operador", motivo: "Agendamento com taxa de deslocamento sem valor por km configurado", resumo: resumoFicha(lerFicha(e), taxa, cliente?.nome ?? null), setor: "Agendamento", mensagemAoCliente: "" };
         }
-        return { acao: "agendar", ficha: lerFicha(e), taxa, deslocamento, mensagemAoCliente: String(e.mensagem_ao_cliente ?? "").trim() };
+        return { acao: "agendar", ficha: lerFicha(e), taxa, deslocamento, mensagemAoCliente: String(e.mensagem_ao_cliente ?? "").trim(),
+          clienteNome: cliente?.nome ?? (String(e.cliente_nome ?? "").trim() || null) };
       }
       conversa.push({ role: "assistant", content: blocos });
       conversa.push({ role: "user", content: usos.map((u) => ({
@@ -373,11 +419,12 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
       let saida: unknown;
       try {
         if (u.name === "calcular_deslocamento") {
-          const calc = cliente ? await calcularDeslocamento(cfg, String(u.input?.endereco ?? "")) : { erro: "Identifique o cliente (empresa ou CNPJ) antes de agendar." };
+          const calc = podeAgendar ? await calcularDeslocamento(cfg, String(u.input?.endereco ?? "")) : { erro: "Identifique o cliente (empresa ou CNPJ) antes de agendar." };
           if (calc && !("erro" in calc)) {
             deslocamento = calc;
             await gravarEstado(chat.id, { ...(await lerEstado(chat.id)).agente, deslocamento: calc });
             saida = {
+              endereco_encontrado: calc.endereco,
               distancia_ida_km: calc.distanciaIdaKm,
               estimada: calc.estimada,
               taxa: calc.cobra ? (calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) } : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." }) : "sem taxa de deslocamento",
@@ -492,9 +539,11 @@ export async function processarAgente(chatId: string): Promise<void> {
     await gravarEstado(chatId, limpo);
     if (!cfg || !agenteDisponivel(cfg)) return;
 
-    const geral = !!cfg.is_enabled && !cfg.observe_only;
+    const emp = await contextoDaEmpresa(chat.channel_id);
+    // Outra empresa (Seu Instalador): o robô só atua onde foi habilitado na conversa (sem escuta e sem robô geral).
+    const geral = !emp.outra && !!cfg.is_enabled && !cfg.observe_only;
     const manual = !!cfg.permite_teste_manual && chat.robo_ativo === true;
-    const escuta = !geral && !manual && !!cfg.observe_only;
+    const escuta = !emp.outra && !geral && !manual && !!cfg.observe_only;
     if (!geral && !manual && !escuta) return;
 
     const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(chatId), chat.closed_at ? new Date(chat.closed_at).toISOString() : null);
@@ -510,8 +559,8 @@ export async function processarAgente(chatId: string): Promise<void> {
     const textoCliente = String(ultimaDoCliente?.transcricao || ultimaDoCliente?.text || "");
 
     const max = Number(cfg.agente_max_respostas ?? 20) || 20;
-    const cliente = await identificarCliente(chat.phone);
-    let decisao = await decidir(cfg, chat, mensagens, cliente, limpo);
+    const cliente = emp.outra ? null : await identificarCliente(chat.phone);
+    let decisao = await decidir(cfg, chat, mensagens, cliente, limpo, emp);
     if ((limpo.respostas ?? 0) >= max && decisao.acao === "responder") {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };
     }
@@ -528,7 +577,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     }
 
     if (decisao.acao === "agendar") {
-      await entregarAgendamento(chat, cliente, decisao, limpo, textoCliente);
+      await entregarAgendamento(chat, cliente, decisao, limpo, textoCliente, emp);
       return;
     }
 
@@ -544,7 +593,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     }
     const pausadoEm = new Date().toISOString();
     await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: true, motivo: decisao.motivo, resumo: decisao.resumo || null, pausado_em: pausadoEm, escalado_em: null });
-    const notificados = await chamarOperador(chat, decisao, cliente);
+    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente);
     const { agente: depois } = await lerEstado(chatId);
     await gravarEstado(chatId, { ...depois, notificados });
     await registrar(chat, textoCliente, "handoff", {
@@ -564,23 +613,26 @@ async function entregarAgendamento(
   d: Extract<DecisaoFinal, { acao: "agendar" }>,
   estado: EstadoAgente,
   textoCliente: string,
+  emp: ContextoEmpresa,
 ): Promise<void> {
-  const resumo = resumoFicha(d.ficha, d.taxa, cliente?.nome ?? null);
+  const nomeCliente = d.clienteNome ?? cliente?.nome ?? chat.contact_name ?? null;
+  const resumo = resumoFicha(d.ficha, d.taxa, emp.outra ? `${nomeCliente ?? "Cliente"} (${emp.outra})` : nomeCliente);
+  const setor = emp.setor || "Agendamento";
   const { data: ag } = await db.from("bot_agendamentos").insert({
-    chat_id: chat.id, channel_id: chat.channel_id, company_id: cliente?.empresaId ?? null, cliente_nome: cliente?.nome ?? chat.contact_name ?? null,
+    chat_id: chat.id, channel_id: chat.channel_id, company_id: cliente?.empresaId ?? null, cliente_nome: nomeCliente, empresa: emp.outra,
     servico: d.ficha.servico, endereco: d.ficha.endereco, lat: d.deslocamento.lat, lng: d.deslocamento.lng,
     distancia_km: d.taxa.distanciaIdaKm, distancia_estimada: d.deslocamento.estimada, km_cobrados: d.taxa.kmCobrados, taxa_valor: d.taxa.valor,
     aceite_taxa: d.ficha.aceiteTaxa, opcoes: d.ficha.opcoes, placas: d.ficha.placas,
     contato_nome: d.ficha.contatoNome, contato_telefone: d.ficha.contatoTelefone, observacoes: d.ficha.observacoes, resumo,
   }).select("id").maybeSingle();
   if (d.mensagemAoCliente && respostaPermitida(d.mensagemAoCliente)) await enviarAoCliente(chat, d.mensagemAoCliente);
-  await assignIfNeeded(chat.id, "Agendamento");
+  await assignIfNeeded(chat.id, setor);
   const pausadoEm = new Date().toISOString();
   await gravarEstado(chat.id, {
     ...estado, pausado: true, chamou_operador: true, pausado_em: pausadoEm, escalado_em: null,
     motivo: `Agendamento pronto: ${NOME_SERVICO[d.ficha.servico]}`, resumo, deslocamento: null,
   });
-  let destinos = await pessoasDoSetor("Agendamento");
+  let destinos = await pessoasDoSetor(setor);
   if (!destinos.length) {
     const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
     destinos = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
@@ -588,7 +640,7 @@ async function entregarAgendamento(
   if (destinos.length) {
     await db.from("notifications").insert(destinos.map((user_id) => ({
       user_id, type: "robo_chama_operador",
-      title: `Agendamento pronto: ${cliente?.nome || chat.contact_name || chat.phone}`,
+      title: `Agendamento pronto${emp.outra ? ` (${emp.outra})` : ""}: ${nomeCliente || chat.phone}`,
       message: `${resumo}\n\nFicha em Agenda › Solicitações › Pedidos do robô. O cliente já foi avisado de que o agendamento vai confirmar o dia.`,
       show_as_popup: true,
       metadata: { chat_id: chat.id, channel_id: chat.channel_id, agendamento_id: ag?.id ?? null },

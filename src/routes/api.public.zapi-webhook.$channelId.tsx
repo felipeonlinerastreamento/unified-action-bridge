@@ -1391,6 +1391,21 @@ async function processWebhookPayload({
               }
             }
 
+            // Outra empresa (Seu Instalador): nenhuma automação da Online, só o robô em modo conversa
+            // quando habilitado na própria conversa (agendamento de serviço).
+            if (!p.fromMe && text && !isGroupMessage && !justReopenedSilently && SEM_AUTOMACOES) {
+              try {
+                const { data: rc } = await supabaseAdmin.from("zapi_chats").select("robo_ativo").eq("id", chatId).maybeSingle();
+                if ((rc as any)?.robo_ativo === true) {
+                  const { data: cfgRobo } = await supabaseAdmin.from("bot_auto_reply_settings").select("*").order("created_at", { ascending: true }).limit(1).maybeSingle();
+                  const { agenteDisponivel, agendarAgente } = await import("@/lib/robo-agente.server");
+                  if (cfgRobo && (cfgRobo as any).permite_teste_manual && agenteDisponivel(cfgRobo as any)) await agendarAgente(chatId, cfgRobo as any);
+                }
+              } catch (roboErr) {
+                console.warn("[zapi-webhook] robô (outra empresa) error:", roboErr);
+              }
+            }
+
             // Mensagem de fora de horário é INDEPENDENTE do Robô de Atendimento:
             // ela obedece apenas à configuração de Horário de Atendimento.
             // As automações do robô (assunto/IA/fluxo) continuam respeitando o

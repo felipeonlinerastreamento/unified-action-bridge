@@ -142,7 +142,8 @@ export function promptAgendamento(p: { modoAgendamento: boolean; cfg: ConfigAgen
   return `
 Agendamento de serviço técnico (instalação, manutenção ou retirada)${p.modoAgendamento ? " — esta conversa é para agendar: conduza o agendamento desde o início" : ""}:
 - Colete, um pouco por vez: o serviço; o endereço completo (rua, número, bairro, cidade); 3 opções de dia e horário em que o veículo estará disponível (a partir de ${p.hoje.split("-").reverse().join("/")}; dias úteis em horário comercial, salvo se o cliente pedir outro); a(s) placa(s); nome e telefone de quem vai receber o técnico.
-- Com o endereço, use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa. Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor, ou o cliente não aceitar, chame o operador.
+- Se o cliente mandar a localização pelo WhatsApp (aparece como "[localização enviada pelo cliente: lat,lng]"), use essas coordenadas em calcular_deslocamento, sem pedir o endereço por escrito; confirme só o que faltar (número, ponto de referência) e use o endereço que a ferramenta devolver na ficha.
+- Com o endereço (ou a localização), use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa. Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor, ou o cliente não aceitar, chame o operador.
 - Não confirme dia nem horário: diga que o agendamento vai confirmar a melhor opção com o técnico.
 - Com tudo coletado (e o aceite da taxa, quando houver), use registrar_agendamento. A mensagem_ao_cliente dele confirma o pedido, por exemplo: "Perfeito,\\nJá passei para o agendamento. Assim que confirmarmos o técnico, te aviso por aqui."`;
 }
@@ -153,7 +154,7 @@ export const FERRAMENTAS_AGENDAMENTO = [
     description: "Calcula a distância (só ida, pela estrada) do marco zero de Belo Horizonte (Praça Sete) até o endereço e a taxa de deslocamento, se houver.",
     input_schema: {
       type: "object",
-      properties: { endereco: { type: "string", description: "Endereço completo: rua, número, bairro, cidade e UF." } },
+      properties: { endereco: { type: "string", description: "Endereço completo (rua, número, bairro, cidade e UF) ou as coordenadas da localização enviada, no formato lat,lng." } },
       required: ["endereco"],
     },
   },
@@ -164,6 +165,7 @@ export const FERRAMENTAS_AGENDAMENTO = [
       type: "object",
       properties: {
         servico: { type: "string", enum: [...SERVICOS_AGENDAMENTO] },
+        cliente_nome: { type: "string", description: "Nome do cliente ou da empresa (obrigatório quando o cliente não foi identificado pelo cadastro)." },
         endereco: { type: "string" },
         opcoes: {
           type: "array",

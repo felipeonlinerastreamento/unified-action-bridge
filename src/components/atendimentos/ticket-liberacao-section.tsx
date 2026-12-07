@@ -1,3 +1,5 @@
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
+import { ReservarEquipamentosDialog } from "@/components/atendimentos/reservar-equipamentos-dialog";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -40,8 +42,21 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
   const [newItemId, setNewItemId] = useState<string>("");
   const [newQty, setNewQty] = useState(1);
 
+  const [escolher, setEscolher] = useState<any | null>(null);
   const liberar = useMutation({
-    mutationFn: async (item: any) => {
+    mutationFn: async ({ item, series }: { item: any; series: string[] }) => {
+      // Reserva os equipamentos escolhidos para o chamado (Estoque › Disponibilidade Física).
+      if (series.length) {
+        const { data: reservados, error: re } = await (supabase as any)
+          .from("estoque_disponibilidade")
+          .update({ situacao: "reservado", chamado_id: ticket.id, liberacao_item_id: item.id, updated_at: new Date().toISOString() })
+          .in("serie", series)
+          .eq("situacao", "disponivel")
+          .select("serie");
+        if (re) throw re;
+        if ((reservados ?? []).length !== series.length) throw new Error("Algum equipamento escolhido não está mais disponível. Atualize e tente de novo.");
+        void sincronizarComSeuInstalador(series, "reservado");
+      }
       const { error } = await supabase
         .from("ticket_liberacao_items" as any)
         .update({
@@ -55,7 +70,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
       await supabase.from("ticket_comments").insert({
         ticket_id: ticket.id,
         user_id: userId,
-        content: `Item liberado: ${item.quantity}x ${item.item_name}`,
+        content: `Item liberado: ${item.quantity}x ${item.item_name}${series.length ? ` · equipamento(s): ${series.join(", ")}` : ""}`,
         comment_type: "sistema",
       });
     },
@@ -63,6 +78,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
       toast.success("Item liberado");
       refetch();
       qc.invalidateQueries({ queryKey: ["lab-liberacao"] });
+      qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
       onRefetch();
     },
     onError: (e: any) => toast.error(e?.message || "Erro ao liberar"),
@@ -70,6 +86,11 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
 
   const reverter = useMutation({
     mutationFn: async (item: any) => {
+      // Desfaz a reserva: os equipamentos voltam a ficar disponíveis.
+      const { data: soltos } = await (supabase as any).from("estoque_disponibilidade")
+        .update({ situacao: "disponivel", chamado_id: null, liberacao_item_id: null, updated_at: new Date().toISOString() })
+        .eq("liberacao_item_id", item.id).eq("situacao", "reservado").select("serie");
+      if ((soltos ?? []).length) void sincronizarComSeuInstalador((soltos as any[]).map((x) => x.serie), "disponivel");
       const { error } = await supabase
         .from("ticket_liberacao_items" as any)
         .update({
@@ -85,6 +106,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
       toast.success("Liberação revertida");
       refetch();
       qc.invalidateQueries({ queryKey: ["lab-liberacao"] });
+      qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
       onRefetch();
     },
     onError: (e: any) => toast.error(e?.message || "Erro"),
@@ -155,6 +177,14 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
 
   return (
     <Card className="p-3 space-y-3 border-primary/30 bg-primary/5">
+      {escolher && (
+        <ReservarEquipamentosDialog
+          itemNome={escolher.item_name}
+          quantidade={escolher.quantity}
+          onClose={() => setEscolher(null)}
+          onConfirmar={(series) => liberar.mutateAsync({ item: escolher, series })}
+        />
+      )}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Package className="h-4 w-4 text-primary" />
@@ -218,7 +248,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
                         size="sm"
                         variant="ghost"
                         className="h-6 text-[10px]"
-                        onClick={() => reverter.mutate(it)}
+                        onClick={() => { if (confirm(`Reverter a liberação de ${it.quantity}x ${it.item_name}? Os equipamentos reservados voltam para Disponível.`)) reverter.mutate(it); }}
                         disabled={reverter.isPending}
                       >
                         Reverter
@@ -229,7 +259,7 @@ export function TicketLiberacaoSection({ ticket, userId, onRefetch }: TicketLibe
                       <Button
                         size="sm"
                         className="h-6 text-[10px] gap-1"
-                        onClick={() => liberar.mutate(it)}
+                        onClick={() => setEscolher(it)}
                         disabled={liberar.isPending}
                       >
                         <CheckCircle2 className="h-3 w-3" /> Liberar

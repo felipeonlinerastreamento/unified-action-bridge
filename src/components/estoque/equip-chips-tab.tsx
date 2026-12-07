@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { ChipFornecedoresDialog, useFornecedoresChip } from "@/components/estoque/chip-fornecedores-dialog";
+import { fornecedorDoChip, iccidDe } from "@/lib/chip-fornecedor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -11,7 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu } from "lucide-react";
+import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu, PackageCheck } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { computeKpis, summaryByModel, isReady, hasTecnico, hasChip, normStatus } from "@/lib/estoque-kpis";
@@ -21,7 +25,7 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 
-export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null };
+export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string; acessorios?: string };
 
 export type PlacaInfo = { placa: string; cliente: string | null; secundario: boolean };
 
@@ -68,7 +72,9 @@ const COLUMNS: TableColumn<Row>[] = [
   { id: "status", label: "Status", value: (r) => r.raw?.Status },
   { id: "serie", label: "Série/IMEI", value: (r) => r.equipamento ?? r.serie },
   { id: "chip", label: "Chip", value: (r) => r.raw?.Chip },
+  { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
   { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
+  { id: "acessorios", label: "Acessórios", value: (r) => r.acessorios || "" },
   { id: "plataforma", label: "Plataforma", value: (r) => r.raw?.Plataforma },
   { id: "tecnico", label: "Técnico", value: (r) => tecName(r.raw?.Tecnico) },
   { id: "acoes", label: "Ações", value: () => "", data: false },
@@ -109,10 +115,27 @@ export function EquipChipsTab() {
   const qc = useQueryClient();
   const { data: mirror = [], isLoading } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
+  const { data: mapaFornecedor = {} } = useFornecedoresChip();
+  // Fornecedor gravado no cadastro de chips (planilha) vale mais que a regra por faixa de ICCID.
+  const { data: fornecedorPorIccid = {} } = useQuery({
+    queryKey: ["estoque-chips-fornecedor"],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const out: Record<string, string> = {};
+      for (let de = 0; ; de += 1000) {
+        const { data } = await (supabase as any).from("estoque_chips").select("iccid, fornecedor").not("fornecedor", "is", null).range(de, de + 999);
+        for (const c of (data || []) as any[]) out[c.iccid] = c.fornecedor;
+        if (!data || data.length < 1000) break;
+      }
+      return out;
+    },
+  });
+  const [editarFornecedores, setEditarFornecedores] = useState(false);
+  const { data: kitPorEquip = {} } = useKitPorEquipamento();
   const rows = useMemo<Row[]>(() => mirror.map((r) => {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
-    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null };
-  }), [mirror, placaMap]);
+    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
+  }), [mirror, placaMap, mapaFornecedor, fornecedorPorIccid, kitPorEquip]);
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
   const [fModelo, setFModelo] = useState("all");
@@ -140,7 +163,7 @@ export function EquipChipsTab() {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips-v2", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v4", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
@@ -206,6 +229,10 @@ export function EquipChipsTab() {
         </CardContent>
       </Card>
 
+      <div className="flex justify-end">
+        <Button size="sm" variant="outline" onClick={() => setEditarFornecedores(true)}>Fornecedores dos chips</Button>
+      </div>
+      <ChipFornecedoresDialog aberto={editarFornecedores} onFechar={() => setEditarFornecedores(false)} chips={raws.map((x: any) => x.Chip)} mapa={mapaFornecedor} />
       <TableToolbar state={table} fileName="estoque-equipamentos-chips" count={finalRows.length} />
       <Card>
         <CardContent className="p-0 overflow-x-auto">
@@ -230,7 +257,9 @@ export function EquipChipsTab() {
                 const cells: Record<string, React.ReactNode> = {
                   serie: <TableCell key="serie" className="font-mono text-xs">{r.equipamento ?? r.serie}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-xs">{x.Modelo ?? "—"}</TableCell>,
+                  acessorios: <TableCell key="acessorios" className="text-xs max-w-[200px] truncate" title={r.acessorios ?? ""}>{r.acessorios || "—"}</TableCell>,
                   chip: <TableCell key="chip" className="text-xs max-w-[180px] truncate" title={x.Chip ?? ""}>{x.Chip ?? "—"}</TableCell>,
+                  fornecedor_chip: <TableCell key="fornecedor_chip" className="text-xs">{r.fornecedorChip || "—"}</TableCell>,
                   status: <TableCell key="status"><Badge variant={linked ? "secondary" : "outline"}>{x.Status ?? "—"}</Badge></TableCell>,
                   placa: <TableCell key="placa" className="text-xs font-mono font-semibold">{r.placa ?? (placasLoading ? "…" : "—")}</TableCell>,
                   cliente: <TableCell key="cliente" className="text-xs max-w-[180px] truncate" title={x.Cliente ?? r.clienteVeiculo ?? ""}>{x.Cliente ?? r.clienteVeiculo ?? x.Empresa ?? "—"}</TableCell>,
@@ -329,6 +358,7 @@ export function KitDialog({ row, onClose }: { row: Row; onClose: () => void }) {
     setBusy(null);
     if (error) return toast.error(error.message);
     qc.invalidateQueries({ queryKey: ["kit", codigo] });
+    qc.invalidateQueries({ queryKey: ["kit-por-equipamento"] });
     qc.invalidateQueries({ queryKey: ["accessory-catalog"] });
     qc.invalidateQueries({ queryKey: ["estoque-historico"] });
   };
@@ -400,10 +430,33 @@ export function UnlinkChipDialog({ row, onClose, onDone }: { row: Row; onClose: 
  */
 export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null }) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState<null | "vincular-placa" | "desvincular-placa" | "desvincular-chip" | "vincular-chip" | "acessorio">(null);
+  const [open, setOpen] = useState<null | "vincular-placa" | "desvincular-placa" | "desvincular-chip" | "vincular-chip" | "acessorio" | "desvincular-acessorio">(null);
+  const { data: kitPorEquip = {} } = useKitPorEquipamento();
+  const { user, profile } = useAuth();
+  // Estoque › Disponibilidade Física: libera este equipamento (com chip) para qualquer atividade.
+  const liberarDisponibilidade = async () => {
+    if (!row) return;
+    const serie = String(row.equipamento ?? row.serie ?? row.codigo);
+    if (!confirm(`Liberar ${serie} (${row.raw?.Modelo ?? "equipamento"}) na Disponibilidade Física?`)) return;
+    const { data: atual } = await (supabase as any).from("estoque_disponibilidade").select("situacao").eq("serie", serie).maybeSingle();
+    if (atual?.situacao === "disponivel") return toast.info("Este equipamento já está disponível.");
+    if (atual && atual.situacao !== "instalado") {
+      return toast.error(`Na Disponibilidade Física ele está como "${String(atual.situacao).replace("_", " ")}". Mude por lá (o que volta do campo passa pela manutenção).`);
+    }
+    const agora = new Date().toISOString();
+    const { error } = await (supabase as any).from("estoque_disponibilidade").upsert({
+      serie, equipamento_codigo: row.codigo, modelo: row.raw?.Modelo ?? null, chip: row.raw?.Chip ?? null,
+      situacao: "disponivel", origem: "laboratorio", chamado_id: null, liberacao_item_id: null,
+      liberado_por: user?.id ?? null, liberado_por_nome: profile?.name ?? null, liberado_em: agora, updated_at: agora,
+    }, { onConflict: "serie" });
+    if (error) return toast.error(error.message);
+    toast.success(`${serie} liberado na Disponibilidade Física.`);
+    void sincronizarComSeuInstalador([serie], "disponivel");
+    qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
+  };
   const done = () => {
     setOpen(null);
-    ["estoque-equip-chips", "estoque-historico", "estoque-placas", "gsystem-equipamentos", "gsystem-chips"].forEach((k) =>
+    ["estoque-equip-chips", "estoque-historico", "estoque-placas", "gsystem-equipamentos", "gsystem-chips", "estoque-chips", "estoque-chips-livres"].forEach((k) =>
       qc.invalidateQueries({ queryKey: [k] }));
   };
   const temChip = !!row && hasChip(row.raw ?? {});
@@ -432,6 +485,12 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setOpen("acessorio")}><Package className="h-4 w-4 mr-2" />Vincular acessório</DropdownMenuItem>
+              <DropdownMenuItem disabled={!(kitPorEquip[String(row.codigo)]?.length)} onSelect={() => setOpen("desvincular-acessorio")}><Unlink className="h-4 w-4 mr-2" />Desvincular acessório</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem disabled={!temChip || linked} onSelect={() => void liberarDisponibilidade()}>
+                <PackageCheck className="h-4 w-4 mr-2" />Liberar para disponibilidade
+                {!temChip && <span className="ml-auto text-[10px] text-muted-foreground">sem chip</span>}
+              </DropdownMenuItem>
             </>
           ) : (
             <DropdownMenuItem disabled={!chip} onSelect={() => setOpen("vincular-chip")}><Cpu className="h-4 w-4 mr-2" />Vincular equipamento</DropdownMenuItem>
@@ -442,16 +501,35 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
       {row && open === "desvincular-placa" && <LinkDialog row={row} op="desvincular" onClose={() => setOpen(null)} onDone={done} />}
       {row && open === "desvincular-chip" && <UnlinkChipDialog row={row} onClose={() => setOpen(null)} onDone={done} />}
       {row && open === "acessorio" && <KitDialog row={row} onClose={() => setOpen(null)} />}
+      {row && open === "desvincular-acessorio" && <DesvincularAcessorioDialog row={row} onClose={() => setOpen(null)} />}
       {open === "vincular-chip" && <LinkChipDialog row={row ?? null} chip={chip ?? null} onClose={() => setOpen(null)} onDone={done} />}
     </>
   );
 }
 
 export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null; chip: string | null; onClose: () => void; onDone: () => void }) {
+  const qc = useQueryClient();
   const fn = useServerFn(vincularChip);
   const { data: mirror = [] } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000, enabled: !row });
   const [chipNum, setChipNum] = useState(chip ?? "");
   const [busca, setBusca] = useState("");
+  // Chips cadastrados em Estoque › Chips, sem equipamento, para escolher em vez de digitar.
+  const { data: chipsLivres = [] } = useQuery({
+    queryKey: ["estoque-chips-livres"],
+    enabled: !chip,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data } = await (supabase as any).from("estoque_chips").select("iccid, numero, fornecedor, operadora, plano").is("equipamento_codigo", null).order("iccid").limit(5000);
+      return (data || []) as { iccid: string; numero: string | null; fornecedor: string | null; operadora: string | null; plano: string | null }[];
+    },
+  });
+  const sugestoesChip = useMemo(() => {
+    if (chip) return [];
+    const t = chipNum.trim().toLowerCase();
+    const d = t.replace(/\D/g, "");
+    if (t.length < 3) return chipsLivres.slice(0, 8);
+    return chipsLivres.filter((c) => c.iccid.includes(d || "§") || String(c.numero ?? "").replace(/\D/g, "").includes(d || "§") || `${c.fornecedor ?? ""} ${c.operadora ?? ""}`.toLowerCase().includes(t)).slice(0, 8);
+  }, [chipsLivres, chipNum, chip]);
   const [equip, setEquip] = useState<Row | null>(row);
   const [busy, setBusy] = useState(false);
   const candidatos = useMemo(() => {
@@ -465,6 +543,7 @@ export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null
     try {
       await fn({ data: { codigo: String(equip.codigo), chip: chipNum } });
       toast.success("Chip vinculado ao equipamento no GSystem.");
+      ["estoque-chips", "estoque-chips-livres"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onDone();
     } catch (e: any) {
       toast.error(e?.message ?? "Falha ao vincular o chip.");
@@ -503,7 +582,17 @@ export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null
           )}
           <div>
             <Label>Chip (ICCID ou número da linha)</Label>
-            <Input value={chipNum} disabled={!!chip} onChange={(e) => setChipNum(e.target.value)} placeholder="8955..." />
+            <Input value={chipNum} disabled={!!chip} onChange={(e) => setChipNum(e.target.value)} placeholder="8955... ou escolha abaixo" />
+            {!chip && sugestoesChip.length > 0 && !sugestoesChip.some((c) => c.iccid === chipNum.replace(/\D/g, "")) && (
+              <div className="mt-1 max-h-44 overflow-y-auto rounded border divide-y">
+                <p className="px-2 py-1 text-[11px] text-muted-foreground">Chips sem equipamento (Estoque › Chips)</p>
+                {sugestoesChip.map((c) => (
+                  <button key={c.iccid} type="button" className="w-full text-left px-2 py-1.5 hover:bg-accent text-xs" onClick={() => setChipNum(c.iccid)}>
+                    <span className="font-mono">{c.iccid}</span> · {c.numero ?? "—"} · {[c.fornecedor, c.operadora, c.plano].filter(Boolean).join(" · ")}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           <p className="text-xs text-muted-foreground">A alteração é gravada no GSystem e registrada no histórico com seu usuário e data/hora.</p>
         </div>
@@ -512,6 +601,77 @@ export function LinkChipDialog({ row, chip, onClose, onDone }: { row: Row | null
           <Button onClick={submit} disabled={busy || !equip || chipNum.replace(/\D/g, "").length < 8}>
             {busy && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Vincular
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+
+type KitItem = { accessory_id: string; nome: string; quantidade: number };
+
+/** Acessórios vinculados por equipamento (código do GSystem). */
+export function useKitPorEquipamento() {
+  return useQuery({
+    queryKey: ["kit-por-equipamento"],
+    staleTime: 30_000,
+    queryFn: async () => {
+      const [{ data: itens }, { data: catalogo }] = await Promise.all([
+        supabase.from("equipment_kit_items").select("equipamento_codigo, accessory_id, quantidade").gt("quantidade", 0),
+        supabase.from("accessory_catalog").select("id, name, modelo"),
+      ]);
+      const nomes = new Map(((catalogo ?? []) as any[]).map((c) => [c.id, c.modelo ? `${c.name} · ${c.modelo}` : c.name]));
+      const out: Record<string, KitItem[]> = {};
+      for (const i of (itens ?? []) as any[]) {
+        (out[String(i.equipamento_codigo)] ??= []).push({ accessory_id: i.accessory_id, nome: nomes.get(i.accessory_id) ?? "Acessório", quantidade: i.quantidade });
+      }
+      return out;
+    },
+  });
+}
+
+export function textoKit(itens?: KitItem[]): string {
+  return (itens ?? []).map((i) => (i.quantidade > 1 ? `${i.nome} (${i.quantidade})` : i.nome)).join(", ");
+}
+
+export function DesvincularAcessorioDialog({ row, onClose }: { row: Row; onClose: () => void }) {
+  const qc = useQueryClient();
+  const codigo = String(row.codigo);
+  const { data: kit = {} } = useKitPorEquipamento();
+  const itens = kit[codigo] ?? [];
+  const [busy, setBusy] = useState<string | null>(null);
+  const tirar = async (ids: string[]) => {
+    const nomes = itens.filter((i) => ids.includes(i.accessory_id)).map((i) => i.nome).join(", ");
+    if (!confirm(`Desvincular ${nomes} do equipamento ${row.equipamento ?? row.serie}?`)) return;
+    setBusy(ids.length > 1 ? "todos" : ids[0]);
+    for (const id of ids) {
+      const { error } = await supabase.rpc("set_equipment_kit_item", { _codigo: codigo, _accessory: id, _qtd: 0 });
+      if (error) { setBusy(null); return toast.error(error.message); }
+    }
+    setBusy(null);
+    toast.success(ids.length > 1 ? "Acessórios desvinculados." : "Acessório desvinculado.");
+    ["kit-por-equipamento", "accessory-catalog", "estoque-historico"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+    qc.invalidateQueries({ queryKey: ["kit", codigo] });
+    if (ids.length === itens.length) onClose();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>Desvincular acessório · {row.equipamento ?? row.serie}</DialogTitle></DialogHeader>
+        <div className="space-y-2">
+          {itens.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum acessório vinculado.</p> : itens.map((i) => (
+            <div key={i.accessory_id} className="flex items-center justify-between rounded border p-2 text-sm">
+              <span>{i.nome}{i.quantidade > 1 ? ` (${i.quantidade})` : ""}</span>
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => tirar([i.accessory_id])}>
+                {busy === i.accessory_id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Desvincular"}
+              </Button>
+            </div>
+          ))}
+          <p className="text-xs text-muted-foreground">O acessório volta para o saldo do Catálogo de Acessórios.</p>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={!!busy}>Fechar</Button>
+          {itens.length > 1 && <Button onClick={() => tirar(itens.map((i) => i.accessory_id))} disabled={!!busy}>{busy === "todos" && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Desvincular todos</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

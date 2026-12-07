@@ -52,9 +52,16 @@ export function PedidosDoRobo() {
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant="outline">{NOME_SERVICO[p.servico as ServicoAgendamento] ?? p.servico}</Badge>
                     <span className="font-medium">{p.cliente_nome ?? "Cliente"}</span>
+                    {p.empresa && <Badge variant="secondary">{p.empresa}</Badge>}
                     <span className="text-xs text-muted-foreground">{new Date(p.criado_em).toLocaleString("pt-BR")}</span>
                   </div>
-                  <p>{p.endereco} <span className="text-muted-foreground">· {Number(p.distancia_km ?? 0).toLocaleString("pt-BR")} km de BH{p.distancia_estimada ? " (estimado)" : ""}</span></p>
+                  <p>
+                    {p.endereco} <span className="text-muted-foreground">· {Number(p.distancia_km ?? 0).toLocaleString("pt-BR")} km de BH{p.distancia_estimada ? " (estimado)" : ""}</span>
+                    {p.lat != null && p.lng != null && (
+                      <a className="ml-2 text-xs text-primary underline" target="_blank" rel="noreferrer"
+                        href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}>ver no mapa</a>
+                    )}
+                  </p>
                   <p>
                     Deslocamento: {p.km_cobrados > 0
                       ? `${Number(p.km_cobrados).toLocaleString("pt-BR")} km${p.taxa_valor != null ? ` = ${formatarReais(Number(p.taxa_valor))}` : ""}${p.aceite_taxa ? " (aceito)" : ""}`

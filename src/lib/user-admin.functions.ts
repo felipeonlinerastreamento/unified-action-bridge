@@ -14,6 +14,22 @@ async function requireAdmin(supabase: any, userId: string) {
   if (!data) throw new Error("Acesso restrito a administradores");
 }
 
+// Login único com o Seu Instalador (migração 0122) ---------------------------------
+function ehEmailJaCadastrado(msg: string | undefined | null): boolean {
+  const m = (msg ?? "").toLowerCase();
+  return m.includes("already been registered") || m.includes("already registered") || m.includes("email_exists") || m.includes("already exists");
+}
+
+async function loginUsadoNoSeuInstalador(userId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.rpc("usuario_no_seuinstalador" as never, { p_uid: userId } as never);
+  if (error) {
+    // migração 0122 ainda não aplicada: comportamento antigo
+    if (/usuario_no_seuinstalador/.test(error.message)) return false;
+    throw new Error(`Erro ao conferir login compartilhado: ${error.message}`);
+  }
+  return (data as unknown) === true;
+}
+
 // Create a new user (admin invite)
 export const createUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -29,14 +45,26 @@ export const createUser = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<{ userId: string }> => {
     await requireAdmin(context.supabase, context.userId);
 
-    const { data: newUser, error } = await supabaseAdmin.auth.admin.createUser({
+    const { data: created, error } = await supabaseAdmin.auth.admin.createUser({
       email: data.email,
       password: data.password,
       email_confirm: true,
       user_metadata: { name: data.name },
     });
 
-    if (error) throw new Error(`Erro ao criar usuário: ${error.message}`);
+    let newUser: { user: { id: string } | null } = created;
+    if (error) {
+      // Login único com o Seu Instalador (migração 0122): o e-mail pode já ter login lá.
+      // Então só cria o perfil/papel do Gestão para ele; a senha continua a mesma.
+      if (!ehEmailJaCadastrado(error.message)) throw new Error(`Erro ao criar usuário: ${error.message}`);
+      const { data: uid, error: e2 } = await supabaseAdmin.rpc("gestao_vincular_usuario_existente" as never, {
+        p_email: data.email,
+        p_name: data.name,
+      } as never);
+      if (e2) throw new Error(`Erro ao criar usuário: ${e2.message}`);
+      if (!uid) throw new Error(`Erro ao criar usuário: ${error.message}`);
+      newUser = { user: { id: uid as unknown as string } };
+    }
     if (!newUser.user) throw new Error("Falha ao criar usuário");
 
     // The handle_new_user trigger creates profile + default 'atendente' role
@@ -218,6 +246,18 @@ export const deleteUser = createServerFn({ method: "POST" })
       throw new Error("Você não pode excluir sua própria conta");
     }
 
+    // Login também usado no Seu Instalador: não apaga o login (derrubaria o acesso lá);
+    // só tira o acesso ao Gestão (sem papel e inativo).
+    if (await loginUsadoNoSeuInstalador(data.targetUserId)) {
+      await supabaseAdmin.from("user_roles").delete().eq("user_id", data.targetUserId);
+      const { error: pErr } = await supabaseAdmin
+        .from("profiles")
+        .update({ is_active: false, is_chat_available: false } as any)
+        .eq("user_id", data.targetUserId);
+      if (pErr) throw new Error(`Erro ao excluir usuário: ${pErr.message}`);
+      return { success: true };
+    }
+
     // Delete from auth (cascades to profiles, user_roles, gsystem_links via FK)
     const { error } = await supabaseAdmin.auth.admin.deleteUser(data.targetUserId);
     if (error) throw new Error(`Erro ao excluir usuário: ${error.message}`);
@@ -257,11 +297,14 @@ export const setUserActive = createServerFn({ method: "POST" })
       .eq("user_id", data.targetUserId);
     if (profErr) throw new Error(`Erro ao atualizar perfil: ${profErr.message}`);
 
-    // Atualiza ban no Auth: 'none' libera, '876000h' (~100 anos) bloqueia
-    const { error: authErr } = await supabaseAdmin.auth.admin.updateUserById(data.targetUserId, {
-      ban_duration: data.active ? "none" : "876000h",
-    } as any);
-    if (authErr) throw new Error(`Erro ao atualizar acesso: ${authErr.message}`);
+    // Atualiza ban no Auth: 'none' libera, '876000h' (~100 anos) bloqueia.
+    // Login também usado no Seu Instalador: não bane (vale o is_active do perfil).
+    if (!(await loginUsadoNoSeuInstalador(data.targetUserId))) {
+      const { error: authErr } = await supabaseAdmin.auth.admin.updateUserById(data.targetUserId, {
+        ban_duration: data.active ? "none" : "876000h",
+      } as any);
+      if (authErr) throw new Error(`Erro ao atualizar acesso: ${authErr.message}`);
+    }
 
     // Ao inativar: remove o usuário de todos os vínculos operacionais
     if (!data.active) {
