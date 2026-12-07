@@ -165,6 +165,7 @@ export const FERRAMENTAS_AGENDAMENTO = [
       type: "object",
       properties: {
         servico: { type: "string", enum: [...SERVICOS_AGENDAMENTO] },
+        cliente_nome: { type: "string", description: "Nome do cliente ou da empresa (obrigatório quando o cliente não foi identificado pelo cadastro)." },
         endereco: { type: "string" },
         opcoes: {
           type: "array",

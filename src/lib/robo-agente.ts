@@ -152,18 +152,24 @@ export function promptAgente(p: {
   nomeContato?: string | null;
   exemplos?: { assunto: string; resposta: string }[];
   orientacao?: string | null;
+  /** Conversa de outra empresa do grupo (ex.: Seu Instalador, canal com `empresa`). */
+  outraEmpresa?: string | null;
   agora: Date;
 }): string {
   const data = new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(p.agora);
-  const cliente = p.cliente
+  const outra = String(p.outraEmpresa ?? "").trim();
+  const cliente = outra
+    ? `Esta conversa é do WhatsApp da ${outra}. Não há consulta de faturas, placas ou chamados aqui. Para agendar, pergunte o nome do cliente (e da empresa, se for o caso); CNPJ não é obrigatório.${p.nomeContato ? ` Nome no WhatsApp: ${p.nomeContato}.` : ""}`
+    : p.cliente
     ? `Cliente identificado pelo telefone: ${p.cliente.nome}${p.cliente.cnpj ? ` (CNPJ ${p.cliente.cnpj})` : ""}${p.cliente.contato ? `, contato ${p.cliente.contato}` : ""}.`
     : `O telefone NÃO está cadastrado em nenhuma empresa${p.nomeContato ? ` (nome no WhatsApp: ${p.nomeContato})` : ""}. Pergunte o nome da empresa ou o CNPJ antes de tratar de dados. Sem cliente identificado, não informe faturas, placas, chamados nem posições.`;
   const exemplos = (p.exemplos ?? []).slice(0, 25)
     .map((e) => `- ${e.assunto}: ${e.resposta.replace(/\n+/g, " / ")}`).join("\n");
   const instrucoes = (p.instrucoes ?? "").trim();
-  return `Você é da equipe de atendimento da Online Rastreamento (rastreamento veicular e gestão de frotas) no WhatsApp.
+  const quem = outra ? `${outra} (serviços técnicos: instalação, manutenção e retirada de rastreadores e acessórios veiculares)` : "Online Rastreamento (rastreamento veicular e gestão de frotas)";
+  return `Você é da equipe de atendimento da ${quem} no WhatsApp.
 O cliente não sabe que fala com um robô: escreva como a pessoa da equipe responsável pela conversa. Nunca diga que é robô, IA ou assistente virtual.
 Agora: ${data} (horário de Brasília).
 ${cliente}

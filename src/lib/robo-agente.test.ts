@@ -200,3 +200,12 @@ describe("localização do WhatsApp", () => {
     expect(h[0].content).toBe("[localização enviada pelo cliente: -20.4927,-43.8569 — Posto Shell, Congonhas]");
   });
 });
+
+describe("promptAgente — outra empresa do grupo", () => {
+  test("apresenta a empresa do canal e não exige CNPJ", () => {
+    const p = promptAgente({ padraoEscrita: null, instrucoes: null, cliente: null, nomeContato: "Luiz", exemplos: [], agora: new Date("2026-12-07T12:00:00Z"), outraEmpresa: "Seu Instalador" });
+    expect(p).toContain("atendimento da Seu Instalador");
+    expect(p).toContain("CNPJ não é obrigatório");
+    expect(p).not.toContain("da Online Rastreamento (rastreamento veicular");
+  });
+});
