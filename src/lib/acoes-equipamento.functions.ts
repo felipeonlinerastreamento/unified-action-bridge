@@ -125,6 +125,10 @@ export const executarAcaoEquipamento = createServerFn({ method: "POST" })
       codigoAntigo: z.number().int().positive().nullable().optional(),
       chip: z.string().max(30).default(""),
       veiculoNovo: veiculoNovoSchema.nullable().optional(),
+      // Placa nova: o operador informa só marca/modelo; o cadastro fica pendente para Atendimentos completar.
+      marcaModelo: z.string().max(120).default(""),
+      clienteDoc: z.string().max(20).default(""),
+      clienteNome: z.string().max(200).default(""),
       descricao: z.string().max(1000).default(""),
     }).parse,
   )
@@ -199,23 +203,30 @@ export const executarAcaoEquipamento = createServerFn({ method: "POST" })
       const novo = await equipamento(data.codigo, "equipamento");
       if (!novo.chip && !data.chip) throw new Error("Equipamento sem chip: escolha um chip para vincular.");
       if (!veiculo) {
-        if (!data.veiculoNovo) throw new Error(`Placa ${placa} não existe no GSystem: preencha o cadastro do veículo.`);
-        const v = validarVeiculoNovo({ ...(data.veiculoNovo as VeiculoNovoForm), placa });
-        if (!v.ok) throw new Error(`Cadastro do veículo: confira ${v.erros.join(", ")}.`);
-        let cli: any = null;
-        try {
-          const r = await gsystemApiFetch(`/clientes/${encodeURIComponent(v.doc)}`);
-          cli = Array.isArray(r) ? r[0] : lista(r)[0] ?? r;
-        } catch { /* não encontrado */ }
-        const codCliente = Number(cli?.Codigo);
-        if (!Number.isInteger(codCliente) || codCliente < 1) {
-          throw new Error(`Cliente com CPF/CNPJ ${v.doc} não encontrado no GSystem. Cadastre o cliente lá antes.`);
+        // Placa nova: não grava no GSystem agora. Fica pendente; ao finalizar a conversa o protocolo fica
+        // "A resolver" e, em Atendimentos, alguém completa os dados comerciais e envia (enviarCadastroPendente).
+        if (!data.marcaModelo.trim()) throw new Error(`Placa ${placa} não existe no GSystem: informe a marca e o modelo do veículo.`);
+        if (!novo.chip && !data.chip) throw new Error("Equipamento sem chip: escolha um chip para vincular.");
+        const { error: insErr } = await sb.from("cadastros_veiculo_pendentes").insert({
+          chat_id: data.chatId ?? null, placa, marca_modelo: data.marcaModelo.trim(), equipamento_codigo: novo.codigo,
+          equipamento_serie: novo.serie, chip: novo.chip ? null : data.chip.replace(/\D/g, ""),
+          cliente_doc: data.clienteDoc.replace(/\D/g, "") || null, cliente_nome: data.clienteNome.trim() || null,
+          observacao: data.descricao.trim() || null, criado_por: context.userId,
+        });
+        if (insErr) {
+          if (/duplicate|unique/i.test(insErr.message)) throw new Error(`Já existe um cadastro pendente para a placa ${placa}.`);
+          throw new Error(insErr.message);
         }
-        await gsystemApiFetch("/veiculos", "POST", { ...v.corpo, Cliente: codCliente });
-        veiculoCriado = true;
-        feito.push(`Veículo ${placa} cadastrado no GSystem (${nomeCliente(cli) ?? "cliente " + codCliente}).`);
-        veiculo = await findVeiculoByPlaca(placa);
-        if (!veiculo) throw new Error("O GSystem criou o veículo, mas ele ainda não aparece na busca. Tente vincular de novo em instantes.");
+        feito.push(`Cadastro da placa ${placa} (${data.marcaModelo.trim()}) com o equipamento ${novo.serie} ficou pendente.`);
+        feito.push('Ao finalizar esta conversa, o protocolo fica "A resolver"; em Atendimentos, complete os dados e envie ao GSystem.');
+        await nota([
+          `🔧 Instalação em placa nova — registrado por ${autor}`,
+          `Placa: ${placa} · ${data.marcaModelo.trim()}${data.clienteNome ? ` · ${data.clienteNome}` : ""}`,
+          `Equipamento: ${novo.serie}${novo.chip ? ` · chip ${novo.chip}` : data.chip ? ` · chip ${data.chip}` : ""}`,
+          data.descricao.trim() ? `Obs.: ${data.descricao.trim()}` : "",
+          'Cadastro pendente: ao finalizar, o protocolo fica "A resolver" para completar os dados e enviar ao GSystem.',
+        ].filter(Boolean).join("\n"));
+        return { ok: true, feito };
       }
       let chip = novo.chip;
       if (!chip) {
@@ -237,4 +248,101 @@ export const executarAcaoEquipamento = createServerFn({ method: "POST" })
       if (feito.length) throw new Error(`${msg}\n\nJá ficou feito: ${feito.join(" ")}`);
       throw new Error(msg);
     }
+  });
+
+
+/** Cadastro de veículo pendente ligado ao protocolo (para o bloco em Atendimentos). */
+export const cadastroPendenteDoTicket = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ ticketId: z.string().uuid() }).parse)
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    const { data: rows, error } = await sb.from("cadastros_veiculo_pendentes").select("*").eq("ticket_id", data.ticketId).order("criado_em", { ascending: false });
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
+/**
+ * Completa o cadastro pendente e envia ao GSystem: cria o veículo (plano, periodicidade, mensalidade…),
+ * vincula o chip (se faltava) e o equipamento à placa, marca "Instalado" no Estoque e comenta no protocolo.
+ */
+export const enviarCadastroPendente = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.string().uuid(), form: veiculoNovoSchema }).parse)
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+    const { vincularPlacaCore, vincularChipCore, findVeiculoByPlaca } = await import("@/lib/estoque-vinculos.server");
+    const { data: p, error } = await sb.from("cadastros_veiculo_pendentes").select("*").eq("id", data.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!p) throw new Error("Cadastro pendente não encontrado.");
+    if (p.status !== "pendente") throw new Error("Esse cadastro já foi enviado ou cancelado.");
+    const { data: prof } = await sb.from("profiles").select("name").eq("user_id", context.userId).maybeSingle();
+    const autor = prof?.name ?? "Equipe";
+    const feito: string[] = [];
+    const v = validarVeiculoNovo({ ...(data.form as VeiculoNovoForm), placa: p.placa });
+    if (!v.ok) throw new Error(`Confira: ${v.erros.join(", ")}.`);
+    try {
+      let veiculo = await findVeiculoByPlaca(p.placa);
+      if (!veiculo) {
+        let cli: any = null;
+        try {
+          const r = await gsystemApiFetch(`/clientes/${encodeURIComponent(v.doc)}`);
+          cli = Array.isArray(r) ? r[0] : lista(r)[0] ?? r;
+        } catch { /* não encontrado */ }
+        const codCliente = Number(cli?.Codigo);
+        if (!Number.isInteger(codCliente) || codCliente < 1) throw new Error(`Cliente com CPF/CNPJ ${v.doc} não encontrado no GSystem. Cadastre o cliente lá antes.`);
+        await gsystemApiFetch("/veiculos", "POST", { ...v.corpo, Cliente: codCliente });
+        feito.push(`Veículo ${p.placa} cadastrado no GSystem.`);
+        veiculo = await findVeiculoByPlaca(p.placa);
+        if (!veiculo) throw new Error("O GSystem criou o veículo, mas ele ainda não aparece na busca. Tente enviar de novo em instantes.");
+      } else {
+        feito.push(`Veículo ${p.placa} já existia no GSystem.`);
+      }
+      const { data: eq } = await sb.from("gsystem_equipamentos").select("codigo, equipamento, serie, raw").eq("codigo", p.equipamento_codigo).maybeSingle();
+      const chipAtual = eq?.raw?.Chip && String(eq.raw.Chip).trim() ? String(eq.raw.Chip) : null;
+      let chip = chipAtual;
+      if (!chipAtual) {
+        if (!p.chip) throw new Error("Equipamento sem chip e nenhum chip informado.");
+        await vincularChipCore(sb, context.userId, { codigo: String(p.equipamento_codigo), chip: p.chip });
+        chip = p.chip;
+        feito.push(`Chip ${p.chip} vinculado ao equipamento ${p.equipamento_serie}.`);
+      }
+      const atual = String(veiculo.Equipamento?.Equipamento ?? veiculo.Equipamento?.Serie ?? veiculo.Equipamento ?? "");
+      if (atual !== p.equipamento_serie) {
+        await vincularPlacaCore(sb, context.userId, { codigo: String(p.equipamento_codigo), placa: p.placa, operacao: "vincular" });
+      }
+      feito.push(`${p.equipamento_serie} vinculado à placa ${p.placa}.`);
+      await (supabaseAdmin as any).from("estoque_disponibilidade").upsert({
+        serie: p.equipamento_serie, equipamento_codigo: p.equipamento_codigo, modelo: eq?.raw?.Modelo ?? null, chip, situacao: "instalado",
+        cliente_nome: nomeCliente(veiculo.Cliente), observacao: `Instalado na placa ${p.placa} (cadastro completado por ${autor})`,
+        updated_by: context.userId, updated_at: new Date().toISOString(),
+      }, { onConflict: "serie" });
+      await sb.from("cadastros_veiculo_pendentes").update({
+        status: "enviado", dados: data.form, erro: null, enviado_por: context.userId, enviado_em: new Date().toISOString(),
+      }).eq("id", p.id);
+      if (p.ticket_id) {
+        await sb.from("ticket_comments").insert({
+          ticket_id: p.ticket_id, user_id: context.userId, comment_type: "comentario",
+          content: `Cadastro enviado ao GSystem por ${autor}: ${feito.join(" ")}`,
+        });
+      }
+      return { ok: true, feito };
+    } catch (e: any) {
+      const msg = String(e?.message ?? e).slice(0, 500);
+      await sb.from("cadastros_veiculo_pendentes").update({ erro: msg, dados: data.form }).eq("id", p.id);
+      throw new Error(feito.length ? `${msg}\n\nJá ficou feito: ${feito.join(" ")}` : msg);
+    }
+  });
+
+/** Cancela um cadastro pendente (não mexe no GSystem). */
+export const cancelarCadastroPendente = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.string().uuid() }).parse)
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    const { error } = await sb.from("cadastros_veiculo_pendentes").update({ status: "cancelado" }).eq("id", data.id).eq("status", "pendente");
+    if (error) throw new Error(error.message);
+    return { ok: true };
   });

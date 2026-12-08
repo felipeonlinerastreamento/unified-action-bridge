@@ -43,7 +43,7 @@ describe("pendências antes de gravar", () => {
   test("instalação pronta não tem pendência", () => expect(pendenciaAcao(base)).toBeNull());
   test("placa ainda não consultada ou inexistente sem cadastro", () => {
     expect(pendenciaAcao({ ...base, placaExiste: null })).toMatch(/Consulte/);
-    expect(pendenciaAcao({ ...base, placaExiste: false })).toMatch(/cadastro do veículo/);
+    expect(pendenciaAcao({ ...base, placaExiste: false })).toMatch(/marca e o modelo/);
     expect(pendenciaAcao({ ...base, placaExiste: false, veiculoNovo: true })).toBeNull();
   });
   test("equipamento sem chip exige chip; equipamento em outra placa é recusado", () => {

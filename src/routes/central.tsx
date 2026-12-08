@@ -2337,6 +2337,23 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         }
       }
 
+      // Instalação em placa nova registrada pelo menu Ações: o cadastro no GSystem fica para Atendimentos
+      // completar, então o protocolo fica obrigatoriamente "A resolver".
+      let cadastrosPendentes: { id: string; placa: string }[] = [];
+      if (selectedChatId) {
+        const { data: pend } = await (supabase as any)
+          .from("cadastros_veiculo_pendentes")
+          .select("id, placa")
+          .eq("chat_id", selectedChatId)
+          .eq("status", "pendente")
+          .is("ticket_id", null);
+        cadastrosPendentes = pend ?? [];
+        if (cadastrosPendentes.length) {
+          pendingResolve = true;
+          status = "A resolver";
+        }
+      }
+
       // Resolve category label antecipadamente para inserir já com a categoria correta
       let resolvedCategoryLabel: string | null = null;
       if (tipoPendencia) {
@@ -2535,6 +2552,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       // clicked "Finalizar" — the chat MUST be closed regardless of side-effects.
       try {
       const activeTicket = currentTicket || ticketForProtocol;
+      if (activeTicket && cadastrosPendentes.length) {
+        const { error: cpErr } = await (supabase as any)
+          .from("cadastros_veiculo_pendentes")
+          .update({ ticket_id: activeTicket.id })
+          .in("id", cadastrosPendentes.map((c) => c.id));
+        if (cpErr) console.error("[Finalize] Falha ao ligar o cadastro pendente ao protocolo:", cpErr.message);
+        if (!(activeTicket as any).plate) {
+          await supabase.from("service_tickets").update({ plate: cadastrosPendentes[0].placa } as any).eq("id", activeTicket.id);
+        }
+      }
       if (activeTicket && finalizeCompanyId && activeTicket.company_id !== finalizeCompanyId) {
         const { error: compErr } = await supabase
           .from("service_tickets")
@@ -3961,6 +3988,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           <MenuAcoesEquipamento
                             chatId={selectedChatId}
                             clienteDoc={(companyLookup as any)?.cnpj ?? null}
+                            clienteNome={(companyLookup as any)?.name ?? null}
                             placas={[ticketPlate, ...[...detectedPlates].reverse()].filter(Boolean)}
                             textos={messages.map((m) => m.text)}
                           />
