@@ -36,11 +36,13 @@ interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   allowedTypes?: TechnicalServiceType[];
+  /** Tipo de serviço já escolhido ao abrir (ex.: comunicado pelo menu Ações); o termo padrão desse tipo vem marcado. */
+  tipoInicial?: string;
   ticket?: TermTicketPrefill | null;
   onCreated?: () => void;
 }
 
-export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedProp, ticket, onCreated }: Props) {
+export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedProp, ticket, onCreated, tipoInicial }: Props) {
   const qc = useQueryClient();
   const create = useServerFn(createTechnicalTerm);
   // Termos cadastrados em Configurações > CRM (novos termos aparecem aqui sozinhos).
@@ -67,7 +69,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
 
   useEffect(() => {
     if (!open) return;
-    setType(isFixedServiceType(requiredTermKey) ? requiredTermKey : "");
+    setType(isFixedServiceType(requiredTermKey) ? requiredTermKey : (tipoInicial ?? ""));
     setTermKey("");
     setCompanyId(ticket?.companyId ?? null);
     setClientName(ticket?.clientName ?? "");
@@ -89,7 +91,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
   // Quando o catálogo termina de carregar, marca o termo padrão (se houver).
   useEffect(() => {
     if (open && termsLoaded && !termKey) {
-      const def = defaultTermFor(type, termTypes, requiredTermKey);
+      const def = defaultTermFor(type || tipoInicial || "", termTypes, requiredTermKey);
       if (def) setTermKey(def);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

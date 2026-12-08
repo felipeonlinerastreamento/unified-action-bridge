@@ -25,8 +25,10 @@ const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-s
 type Placa = Awaited<ReturnType<typeof consultarPlacaAcao>>;
 
 /** Botão "Ações" no topo da conversa. */
-export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas = [], textos = [] }: {
+export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas = [], textos = [], onComunicado }: {
   chatId: string | null; clienteDoc?: string | null; clienteNome?: string | null; placas?: string[]; textos?: (string | null | undefined)[];
+  /** Abre o termo/comunicado de serviço técnico (o mesmo do fluxo por categoria) já no tipo escolhido. */
+  onComunicado?: (tipo: "instalacao" | "retirada" | "manutencao") => void;
 }) {
   const [tipo, setTipo] = useState<TipoAcao | null>(null);
   return (
@@ -47,6 +49,13 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
           <DropdownMenuItem onClick={() => setTipo("troca_equipamento")}>Troca de equipamento</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setTipo("troca_chip")}>Troca de chip</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setTipo("reparo")}>Reparo sem troca</DropdownMenuItem>
+          {onComunicado && (<>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Comunicado ao cliente</DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => onComunicado("instalacao")}>Comunicado de instalação</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onComunicado("retirada")}>Comunicado de retirada</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onComunicado("manutencao")}>Comunicado de manutenção</DropdownMenuItem>
+          </>)}
         </DropdownMenuContent>
       </DropdownMenu>
       {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} clienteNome={clienteNome ?? ""} placas={placas} textos={textos} onClose={() => setTipo(null)} />}

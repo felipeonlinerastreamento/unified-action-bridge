@@ -180,7 +180,7 @@ import { isLiberacaoCategory, useSubcategoryEquipmentModelsWithFallback } from "
 import { escalateToGestao as escalateToGestaoHelper } from "@/lib/escalate-gestao";
 import { TechnicalTermDialog, type TermTicketPrefill } from "@/components/crm/technical-term-dialog";
 import { ChatTermButton } from "@/components/crm/chat-term-button";
-import { allowedServiceTypes, TERM_STATUS_LABELS, type TechnicalServiceType, type TechnicalTermStatus } from "@/lib/technical-terms";
+import { allowedServiceTypes, fixedServiceLabel, type FixedServiceType, TERM_STATUS_LABELS, type TechnicalServiceType, type TechnicalTermStatus } from "@/lib/technical-terms";
 import { useAttendanceEventSettings, useSlaBandChangeNotifier } from "@/hooks/use-attendance-events";
 import {
   AlertDialog,
@@ -2198,7 +2198,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     }
   };
 
-  const [termPrompt, setTermPrompt] = useState<{ prefill: TermTicketPrefill; types: TechnicalServiceType[] } | null>(null);
+  const [termPrompt, setTermPrompt] = useState<{ prefill: TermTicketPrefill; types?: TechnicalServiceType[]; tipoInicial?: string } | null>(null);
 
   // Ao escolher no chat uma categoria que exige termo técnico (ex.: Serviço
   // Técnico), abre na hora o formulário do termo para envio do aceite ao
@@ -2206,13 +2206,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   // agora (em aberto) para o termo ficar ligado a ele.
   const termFlowBusyRef = useRef(false);
   const finalizeAfterTermRef = useRef<{ notes?: string; tipoPendencia?: string; skipClosingMessage?: boolean } | null>(null);
-  const openTermFlowForCategory = useCallback(async (key: string) => {
+  // tipoServico: aberto pelo menu Ações (comunicado de instalação/retirada/manutenção) — não muda a categoria
+  // de um chamado que já existe e restringe o termo àquele tipo de serviço.
+  const openTermFlowForCategory = useCallback(async (key: string, tipoServico?: FixedServiceType) => {
     const cat = tiposPendencia.find((t) => t.Key === key);
-    if (!cat || cat.termType === "none" || !selectedChatId || !chatDetail) return;
+    if (!tipoServico && (!cat || cat.termType === "none")) return;
+    if (!selectedChatId || !chatDetail) return;
     if (termFlowBusyRef.current) return;
     termFlowBusyRef.current = true;
     try {
-      const label = cat.Descricao || key;
+      const label = cat?.Descricao || fixedServiceLabel(tipoServico) || key;
       let tk: any = currentTicket;
       if (!tk) {
         const { data: existingRaw } = await supabase
@@ -2264,7 +2267,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           }
           refetchTicket();
         })();
-      } else if ((tk.category || "") !== label) {
+      } else if (!tipoServico && (tk.category || "") !== label) {
         await supabase.from("service_tickets").update({ category: label } as any).eq("id", tk.id);
       }
 
@@ -2289,7 +2292,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           contactName: tk.contact_name ?? chatDetail.contact?.name ?? chatDetail.description ?? null,
           contactPhone: tk.contact_phone ?? contactPhone ?? null,
         },
-        types: allowedServiceTypes(cat.termType, []),
+        types: tipoServico ? undefined : allowedServiceTypes(cat!.termType, []),
+        tipoInicial: tipoServico,
       });
     } catch (e: any) {
       toast.error(e?.message || "Erro ao abrir o termo técnico.");
@@ -3989,6 +3993,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             chatId={selectedChatId}
                             clienteDoc={(companyLookup as any)?.cnpj ?? null}
                             clienteNome={(companyLookup as any)?.name ?? null}
+                            onComunicado={(t) => void openTermFlowForCategory("", t)}
                             placas={[ticketPlate, ...[...detectedPlates].reverse()].filter(Boolean)}
                             textos={messages.map((m) => m.text)}
                           />
@@ -6986,6 +6991,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           open={!!termPrompt}
           onOpenChange={(v) => { if (!v) { setTermPrompt(null); finalizeAfterTermRef.current = null; } }}
           allowedTypes={termPrompt.types}
+          tipoInicial={termPrompt.tipoInicial}
           ticket={termPrompt.prefill}
           onCreated={() => {
             setTermPrompt(null);
