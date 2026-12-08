@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Bot, CalendarClock, Loader2, PauseCircle, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { EnsinarRobo } from "@/components/robo/ensinar-robo";
@@ -88,10 +89,22 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
     const assumida = data.motivoPausa === "Operador assumiu a conversa";
     return (
       <div className="flex items-center gap-1">
-        <span className="hidden items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900 lg:inline-flex dark:bg-amber-950/30 dark:text-amber-200"
-          title={[data.motivoPausa, data.resumoPausa].filter(Boolean).join("\n\n")}>
-          <PauseCircle className="h-3.5 w-3.5" /> Robô pausado{data.motivoPausa ? `: ${data.motivoPausa}` : ""}
-        </span>
+        {/* Motivo longo não pode esticar a barra: mostra resumido e abre inteiro ao clicar. */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <button type="button"
+              className="hidden min-w-0 max-w-[14rem] items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-left text-xs text-amber-900 hover:bg-amber-100 lg:inline-flex xl:max-w-[18rem] dark:bg-amber-950/30 dark:text-amber-200"
+              title="Ver o motivo da pausa">
+              <PauseCircle className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Robô pausado{data.motivoPausa ? `: ${data.motivoPausa}` : ""}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-80 space-y-2 text-xs">
+            <p className="font-semibold">Robô pausado</p>
+            {data.motivoPausa && <p className="whitespace-pre-wrap">{data.motivoPausa}</p>}
+            {data.resumoPausa && <p className="whitespace-pre-wrap text-muted-foreground">{data.resumoPausa}</p>}
+          </PopoverContent>
+        </Popover>
         <Button size="sm" className="h-8 gap-1 bg-emerald-600 text-white hover:bg-emerald-700" disabled={isFetching}
           title="O robô segue a conversa a partir daqui (lê o que você escreveu). O cliente não percebe a troca."
           onClick={() => abrir("devolver")}>

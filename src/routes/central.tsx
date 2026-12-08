@@ -3796,7 +3796,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   <div className="border-b bg-muted/30">
                     {/* Linha 1: identidade + ações primárias */}
                     <div className="p-2 sm:p-3 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 sm:gap-3 min-w-[9rem] flex-1">
                         {!showLeftPanel && (
                           <Button
                             variant="ghost"
@@ -3887,7 +3887,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           )}
                         </div>
                       </div>
-                       <div className="flex items-center gap-1 shrink-0">
+                       {/* Ações: quebram de linha em vez de sair da tela (o botão de expandir fica sempre visível). */}
+                       <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
                         <Button
                           variant="outline"
                           size="sm"
