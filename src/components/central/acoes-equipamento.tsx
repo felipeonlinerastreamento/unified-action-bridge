@@ -77,7 +77,7 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
   const precisaPlaca = tipo !== "troca_chip" && tipo !== "reparo";
   const instala = tipo === "instalacao" || tipo === "troca_equipamento";
   const retira = tipo === "retirada" || tipo === "troca_equipamento";
-  const novoVeiculo = instala && infoPlaca?.existe === false;
+  const novoVeiculo = tipo === "instalacao";
 
   // Sugestões da conversa: placas citadas (a do campo Placa primeiro) e séries que existem no espelho do GSystem.
   const placasSugeridas = useMemo(() => [...new Set(placas.map(placaNormal).filter(placaValida))].slice(0, 6), [placas]);
@@ -117,7 +117,7 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
   };
 
   const pendencia = pendenciaAcao({
-    tipo, placa, placaExiste: precisaPlaca ? (infoPlaca ? infoPlaca.existe : null) : true, veiculoNovo: novoVeiculo && !!marcaModelo.trim(),
+    tipo, placa, placaExiste: tipo === "instalacao" ? false : precisaPlaca ? (infoPlaca ? infoPlaca.existe : null) : true, veiculoNovo: novoVeiculo && !!marcaModelo.trim(),
     equipamento: equip, chipEscolhido: chip, equipamentoAntigo: antigo, descricao,
   });
   const bloqueio = novoVeiculo && !marcaModelo.trim() ? "Informe a marca e o modelo do veículo." : pendencia;
@@ -148,7 +148,9 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
         <DialogHeader>
           <DialogTitle>{NOMES_ACAO[tipo]}</DialogTitle>
           <DialogDescription>
-            Grava no GSystem e no Estoque e deixa uma nota interna nesta conversa. O Seu Instalador ainda não é atualizado.
+            {tipo === "instalacao"
+              ? "Registra placa, modelo e equipamento nesta conversa. O cadastro no GSystem é completado depois, em Atendimentos."
+              : "Grava no GSystem e no Estoque e deixa uma nota interna nesta conversa. O Seu Instalador ainda não é atualizado."}
           </DialogDescription>
         </DialogHeader>
 
@@ -172,7 +174,7 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
                 <div className="flex flex-wrap gap-1.5">
                   {precisaPlaca && placasSugeridas.map((p) => (
                     <Button key={p} type="button" size="sm" variant={placaNormal(placa) === p ? "default" : "outline"} className="h-7 font-mono"
-                      onClick={() => void consultarPlaca(p)}>Placa {p}</Button>
+                      onClick={() => (tipo === "instalacao" ? setPlaca(p) : void consultarPlaca(p))}>Placa {p}</Button>
                   ))}
                   {(instala || tipo === "troca_chip") && (sugeridos.data ?? []).map((e) => (
                     <Button key={e.codigo} type="button" size="sm" variant={equip?.codigo === e.codigo ? "default" : "outline"} className="h-7 font-mono"
@@ -187,9 +189,11 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
                 <Label>Placa</Label>
                 <div className="flex gap-2">
                   <Input value={placa} onChange={(e) => { setPlaca(e.target.value.toUpperCase()); setInfoPlaca(null); }} placeholder="ABC1D23" maxLength={8} className="max-w-[160px] font-mono" />
-                  <Button variant="outline" onClick={() => void consultarPlaca()} disabled={consultando}>
-                    {consultando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Consultar no GSystem"}
-                  </Button>
+                  {tipo !== "instalacao" && (
+                    <Button variant="outline" onClick={() => void consultarPlaca()} disabled={consultando}>
+                      {consultando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Consultar no GSystem"}
+                    </Button>
+                  )}
                 </div>
                 {infoPlaca?.existe && (
                   <p className="text-sm">
@@ -198,7 +202,12 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
                     {infoPlaca.secundario ? ` + secundário ${infoPlaca.secundario}` : ""}
                   </p>
                 )}
-                {infoPlaca && !infoPlaca.existe && (
+                {tipo === "instalacao" && (
+                  <p className="text-xs text-muted-foreground">
+                    Placa nova: o cadastro fica pendente e, ao finalizar a conversa, o protocolo vai para Atendimentos como "A resolver" para completar os dados e enviar ao GSystem.
+                  </p>
+                )}
+                {tipo !== "instalacao" && infoPlaca && !infoPlaca.existe && (
                   <p className="text-sm text-amber-700">
                     Placa não cadastrada no GSystem.{instala ? " Informe a marca e o modelo: o cadastro fica pendente e, ao finalizar a conversa, o protocolo vai para Atendimentos como \"A resolver\" para completar os dados e enviar ao GSystem." : ""}
                   </p>

@@ -39,12 +39,16 @@ describe("veículo novo para o GSystem", () => {
 });
 
 describe("pendências antes de gravar", () => {
-  const base = { tipo: "instalacao" as const, placa: "ABC1D23", placaExiste: true, veiculoNovo: false, equipamento: equip(), chipEscolhido: "", equipamentoAntigo: null, descricao: "" };
+  const base = { tipo: "instalacao" as const, placa: "ABC1D23", placaExiste: false, veiculoNovo: true, equipamento: equip(), chipEscolhido: "", equipamentoAntigo: null, descricao: "" };
   test("instalação pronta não tem pendência", () => expect(pendenciaAcao(base)).toBeNull());
-  test("placa ainda não consultada ou inexistente sem cadastro", () => {
-    expect(pendenciaAcao({ ...base, placaExiste: null })).toMatch(/Consulte/);
-    expect(pendenciaAcao({ ...base, placaExiste: false })).toMatch(/marca e o modelo/);
-    expect(pendenciaAcao({ ...base, placaExiste: false, veiculoNovo: true })).toBeNull();
+  test("instalação não consulta o GSystem, só exige marca e modelo", () => {
+    expect(pendenciaAcao({ ...base, placaExiste: null })).toBeNull();
+    expect(pendenciaAcao({ ...base, veiculoNovo: false })).toMatch(/marca e o modelo/);
+  });
+  test("troca de equipamento ainda consulta a placa", () => {
+    const t = { ...base, tipo: "troca_equipamento" as const, equipamentoAntigo: equip({ codigo: 9, placa: "ABC1D23" }) };
+    expect(pendenciaAcao({ ...t, placaExiste: null })).toMatch(/Consulte/);
+    expect(pendenciaAcao({ ...t, placaExiste: true })).toBeNull();
   });
   test("equipamento sem chip exige chip; equipamento em outra placa é recusado", () => {
     expect(pendenciaAcao({ ...base, equipamento: equip({ chip: null }) })).toMatch(/sem chip/);
@@ -52,9 +56,9 @@ describe("pendências antes de gravar", () => {
     expect(pendenciaAcao({ ...base, equipamento: equip({ placa: "XYZ9876" }) })).toMatch(/XYZ9876/);
   });
   test("retirada precisa do equipamento que sai; troca não pode ser o mesmo", () => {
-    expect(pendenciaAcao({ ...base, tipo: "retirada", equipamento: null })).toMatch(/sai da placa/);
-    expect(pendenciaAcao({ ...base, tipo: "retirada", equipamento: null, equipamentoAntigo: equip({ placa: "ABC1D23" }) })).toBeNull();
-    expect(pendenciaAcao({ ...base, tipo: "troca_equipamento", equipamentoAntigo: equip({ placa: "ABC1D23" }) })).toMatch(/mesmo/);
+    expect(pendenciaAcao({ ...base, tipo: "retirada", placaExiste: true, equipamento: null })).toMatch(/sai da placa/);
+    expect(pendenciaAcao({ ...base, tipo: "retirada", placaExiste: true, equipamento: null, equipamentoAntigo: equip({ placa: "ABC1D23" }) })).toBeNull();
+    expect(pendenciaAcao({ ...base, tipo: "troca_equipamento", placaExiste: true, equipamentoAntigo: equip({ placa: "ABC1D23" }) })).toMatch(/mesmo/);
   });
   test("troca de chip e reparo", () => {
     expect(pendenciaAcao({ ...base, tipo: "troca_chip", placa: "" })).toMatch(/chip novo/);

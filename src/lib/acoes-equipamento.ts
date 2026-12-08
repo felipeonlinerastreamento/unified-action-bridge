@@ -159,9 +159,11 @@ export function pendenciaAcao(a: {
   descricao: string;
 }): string | null {
   if (a.tipo !== "troca_chip" && a.tipo !== "reparo" && !placaValida(a.placa)) return "Informe a placa.";
+  // Instalação é sempre placa nova: não consulta o GSystem, só pede marca e modelo.
+  if (a.tipo === "instalacao" && !a.veiculoNovo) return "Informe a marca e o modelo do veículo.";
   if (a.tipo === "instalacao" || a.tipo === "troca_equipamento") {
-    if (a.placaExiste === null) return "Consulte a placa no GSystem.";
-    if (!a.placaExiste && !a.veiculoNovo) return "Placa não existe no GSystem: informe a marca e o modelo do veículo.";
+    if (a.tipo === "troca_equipamento" && a.placaExiste === null) return "Consulte a placa no GSystem.";
+    if (a.tipo === "troca_equipamento" && !a.placaExiste) return "Placa não existe no GSystem.";
     if (!a.equipamento) return "Escolha o equipamento.";
     if (!a.equipamento.chip && !a.chipEscolhido) return "Equipamento sem chip: escolha um chip para vincular.";
     if (a.equipamento.placa && placaNormal(a.equipamento.placa) !== placaNormal(a.placa)) return `O equipamento está na placa ${a.equipamento.placa}. Desvincule antes.`;

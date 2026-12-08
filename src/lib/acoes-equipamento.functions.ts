@@ -180,7 +180,8 @@ export const executarAcaoEquipamento = createServerFn({ method: "POST" })
       }
 
       if (!placaValida(placa)) throw new Error("Placa inválida.");
-      let veiculo = await findVeiculoByPlaca(placa);
+      // Instalação é sempre placa nova: não consulta o GSystem; vai para o cadastro pendente.
+      let veiculo = data.tipo === "instalacao" ? null : await findVeiculoByPlaca(placa);
       let veiculoCriado = false;
 
       // Retirada (e a parte "sai" da troca): só desvincula o equipamento da placa; o chip continua nele.
