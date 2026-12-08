@@ -88,14 +88,14 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
     const assumida = data.motivoPausa === "Operador assumiu a conversa";
     return (
       <div className="flex items-center gap-1">
-        <span className="hidden items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900 @5xl:inline-flex dark:bg-amber-950/30 dark:text-amber-200"
+        <span className="hidden items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900 @5xl:inline-flex group-data-[aberto=true]/barra:inline-flex dark:bg-amber-950/30 dark:text-amber-200"
           title={[data.motivoPausa, data.resumoPausa].filter(Boolean).join("\n\n")}>
           <PauseCircle className="h-3.5 w-3.5" /> Robô pausado{data.motivoPausa ? `: ${data.motivoPausa}` : ""}
         </span>
         <Button size="sm" className="h-8 gap-1 bg-emerald-600 text-white hover:bg-emerald-700" disabled={isFetching}
           title="O robô segue a conversa a partir daqui (lê o que você escreveu). O cliente não percebe a troca."
           onClick={() => abrir("devolver")}>
-          <Bot className="h-4 w-4" /> <span className="hidden @4xl:inline">Devolver ao robô</span>
+          <Bot className="h-4 w-4" /> <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Devolver ao robô</span>
         </Button>
         {data.motivoPausa && data.motivoPausa !== "Operador entrou na conversa" && !assumida && (
           <EnsinarRobo chatId={chatId} situacao={data.motivoPausa} compacto />
@@ -107,7 +107,7 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
               try { await assumir({ data: { chatId } }); toast.success("Você está com a conversa. O robô fica pausado nela."); atualizar(); }
               catch (e: any) { toast.error(e?.message ?? "Falha."); }
             }}>
-            <UserCheck className="h-4 w-4" /> <span className="hidden @4xl:inline">Eu sigo</span>
+            <UserCheck className="h-4 w-4" /> <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Eu sigo</span>
           </Button>
         )}
         {janela}
@@ -121,7 +121,7 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
       <Button variant="outline" size="sm" className="h-8 gap-1 opacity-50" disabled
         title="Para usar, a gestão liga 'Fase de testes: habilitar o robô por conversa' em Configurações › Robô de atendimento.">
         <Bot className="h-4 w-4" />
-        <span className="hidden @4xl:inline">Habilitar robô</span>
+        <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Habilitar robô</span>
       </Button>
     );
   }
@@ -140,7 +140,7 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
       <Button variant="outline" size="sm" className="h-8 gap-1" disabled={isFetching} onClick={() => alternar("agendamento")}
         title="Ligar o robô para agendar instalação, manutenção ou retirada nesta conversa">
         <CalendarClock className="h-4 w-4" />
-        <span className="hidden @4xl:inline">Robô agendamento</span>
+        <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Robô agendamento</span>
       </Button>
     )}
     <Button
@@ -152,7 +152,7 @@ export function BotaoRoboConversa({ chatId }: { chatId: string }) {
       title={data.ativo ? `Robô respondendo nesta conversa (teste).${data.orientacao ? ` Orientação: ${data.orientacao}.` : ""} Clique para desligar.` : "Ligar o robô só nesta conversa (fase de testes)"}
     >
       {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bot className="h-4 w-4" />}
-      <span className="hidden @4xl:inline">{data.ativo ? (agendando ? "Robô agendando" : "Robô ligado") : "Habilitar robô"}</span>
+      <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">{data.ativo ? (agendando ? "Robô agendando" : "Robô ligado") : "Habilitar robô"}</span>
     </Button>
     {janela}
     </div>
