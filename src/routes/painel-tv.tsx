@@ -273,7 +273,14 @@ function PainelTvPage() {
   const isVisible = (id: BlockId) => !BLOCOS_RETIRADOS.has(id) && layout.visible[id] !== false;
   const mainKpiClass = (id: BlockId) => MAIN_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-1";
   const subKpiClass = (id: BlockId) => SUB_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-1";
-  const panelClass = (id: BlockId) => PANEL_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-4";
+  const panelClass = (id: BlockId) => {
+    // Sem a lista de zumbis (retirada), Distribuição e Fila crítica dividem a largura toda.
+    if ((id === "ops" || id === "critical") && !isVisible("zombieList")) {
+      const dois = (isVisible("ops") || isVisible("ranking")) && isVisible("critical");
+      return dois ? "col-span-6" : "col-span-12";
+    }
+    return PANEL_SPAN_CLASS[layout.span[id] ?? BLOCK_META[id].defaultSpan] ?? "col-span-4";
+  };
 
   // ============ Modo balões flutuantes (arrastar / redimensionar) ============
   const freeKey = user?.id ? `painel-tv-float:${user.id}` : null;
