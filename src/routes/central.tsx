@@ -3821,10 +3821,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               ) : (
                 <>
                   {/* Chat header — barra essencial + cascata expansível */}
-                  <div className="border-b bg-muted/30">
+                  <div className="@container border-b bg-muted/30">
                     {/* Linha 1: identidade + ações primárias */}
                     <div className="p-2 sm:p-3 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                      <div className="flex items-center gap-2 sm:gap-3 min-w-[7rem] flex-1">
                         {!showLeftPanel && (
                           <Button
                             variant="ghost"
@@ -3915,7 +3915,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           )}
                         </div>
                       </div>
-                       <div className="flex items-center gap-1 shrink-0">
+                       <div className="flex flex-wrap items-center justify-end gap-1 min-w-0">
                         <Button
                           variant="outline"
                           size="sm"
@@ -3925,7 +3925,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           className="gap-1 h-8"
                         >
                           <History className="h-4 w-4" />
-                          <span className="hidden 2xl:inline">Histórico</span>
+                          <span className="hidden @4xl:inline">Histórico</span>
                         </Button>
                         {isAdmin && !ehOutraEmpresa && (
                           <Button
@@ -3951,7 +3951,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             className="gap-1 h-8"
                           >
                             <ShieldAlert className="h-4 w-4" />
-                            <span className="hidden 2xl:inline">Gestão</span>
+                            <span className="hidden @4xl:inline">Gestão</span>
                           </Button>
                          )}
                         {session?.user?.id && assignedOperatorId !== session.user.id && (
@@ -3980,7 +3980,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             className="gap-1 h-8"
                           >
                             <UserPlus className="h-4 w-4" />
-                            <span className="hidden 2xl:inline">Atribuir a mim</span>
+                            <span className="hidden @4xl:inline">Atribuir a mim</span>
                           </Button>
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
@@ -4002,7 +4002,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             className="gap-1 h-8"
                           >
                             <CalendarPlus className="h-4 w-4" />
-                            <span className="hidden sm:inline">Agendar</span>
+                            <span className="hidden @4xl:inline">Agendar</span>
                           </Button>
                         )}
                         <Button
@@ -4046,7 +4046,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           className="gap-1 h-8"
                         >
                           <CheckCircle2 className="h-4 w-4" />
-                          <span className="hidden sm:inline">Finalizar</span>
+                          <span className="hidden @4xl:inline">Finalizar</span>
                         </Button>
                         <Button
                           variant="ghost"

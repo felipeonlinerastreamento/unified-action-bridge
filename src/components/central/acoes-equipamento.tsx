@@ -35,7 +35,7 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1 h-8" title="Instalação, retirada e manutenção de equipamento">
             <Wrench className="h-4 w-4" />
-            <span className="hidden sm:inline">Ações</span>
+            <span className="hidden @4xl:inline">Ações</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
