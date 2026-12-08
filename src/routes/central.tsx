@@ -141,6 +141,7 @@ import { PainelSeuInstalador } from "@/components/central/painel-seu-instalador"
 import { AgendamentoKanban } from "@/components/central/agendamento-kanban";
 import { unificarGruposEntreEmpresas } from "@/lib/central-agendamento";
 import { NovoAgendamentoDialog } from "@/components/agenda/novo-agendamento-dialog";
+import { MenuAcoesEquipamento } from "@/components/central/acoes-equipamento";
 import { finalizarConversaNoSeuInstalador } from "@/lib/seu-instalador.functions";
 import { FloatingChatsLayer } from "@/components/central/floating-chats-layer";
 import { useFloatingChats } from "@/components/central/floating-chats-context";
@@ -3956,6 +3957,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           </Button>
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {selectedChatId && !ehOutraEmpresa && (
+                          <MenuAcoesEquipamento chatId={selectedChatId} clienteDoc={(companyLookup as any)?.cnpj ?? null} />
+                        )}
                         {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
                           <Button
                             variant="outline"

@@ -1,0 +1,371 @@
+// Menu "Ações" da conversa: instalação, retirada e manutenção de equipamento, gravando no GSystem e no Estoque.
+// Pedido do Felipe (08/12/2026). Seu Instalador fica para a próxima entrega (sem OS ligada, só avisa).
+
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { AlertTriangle, CheckCircle2, Loader2, Wrench } from "lucide-react";
+import { toast } from "sonner";
+import {
+  NOMES_ACAO, NOME_SITUACAO, PERIODICIDADES, VEICULO_NOVO_VAZIO, avisosEquipamento, pendenciaAcao, placaNormal, placaValida,
+  validarVeiculoNovo, type EquipamentoResumo, type TipoAcao, type VeiculoNovoForm,
+} from "@/lib/acoes-equipamento";
+import {
+  buscarEquipamentosAcao, chipsLivresAcao, consultarPlacaAcao, executarAcaoEquipamento, opcoesVeiculoNovo,
+} from "@/lib/acoes-equipamento.functions";
+
+const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
+
+type Placa = Awaited<ReturnType<typeof consultarPlacaAcao>>;
+
+/** Botão "Ações" no topo da conversa. */
+export function MenuAcoesEquipamento({ chatId, clienteDoc }: { chatId: string | null; clienteDoc?: string | null }) {
+  const [tipo, setTipo] = useState<TipoAcao | null>(null);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" className="gap-1 h-8" title="Instalação, retirada e manutenção de equipamento">
+            <Wrench className="h-4 w-4" />
+            <span className="hidden sm:inline">Ações</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>Equipamento</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => setTipo("instalacao")}>Instalação</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setTipo("retirada")}>Retirada</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Manutenção</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => setTipo("troca_equipamento")}>Troca de equipamento</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setTipo("troca_chip")}>Troca de chip</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setTipo("reparo")}>Reparo sem troca</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} onClose={() => setTipo(null)} />}
+    </>
+  );
+}
+
+function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: TipoAcao; chatId: string | null; clienteDoc: string; onClose: () => void }) {
+  const consultar = useServerFn(consultarPlacaAcao);
+  const buscar = useServerFn(buscarEquipamentosAcao);
+  const executar = useServerFn(executarAcaoEquipamento);
+  const [placa, setPlaca] = useState("");
+  const [infoPlaca, setInfoPlaca] = useState<Placa | null>(null);
+  const [consultando, setConsultando] = useState(false);
+  const [veiculoNovo, setVeiculoNovo] = useState<VeiculoNovoForm>({ ...VEICULO_NOVO_VAZIO, clienteDoc: clienteDoc || "" });
+  const [equip, setEquip] = useState<EquipamentoResumo | null>(null);
+  const [antigos, setAntigos] = useState<EquipamentoResumo[]>([]);
+  const [antigo, setAntigo] = useState<EquipamentoResumo | null>(null);
+  const [chip, setChip] = useState("");
+  const [descricao, setDescricao] = useState("");
+  const [revisando, setRevisando] = useState(false);
+  const [gravando, setGravando] = useState(false);
+  const [resultado, setResultado] = useState<string[] | null>(null);
+  const [erro, setErro] = useState("");
+
+  const precisaPlaca = tipo !== "troca_chip" && tipo !== "reparo";
+  const instala = tipo === "instalacao" || tipo === "troca_equipamento";
+  const retira = tipo === "retirada" || tipo === "troca_equipamento";
+  const novoVeiculo = instala && infoPlaca?.existe === false;
+
+  const consultarPlaca = async () => {
+    setErro("");
+    setInfoPlaca(null);
+    setAntigos([]);
+    setAntigo(null);
+    if (!placaValida(placa)) { setErro("Placa inválida."); return; }
+    setConsultando(true);
+    try {
+      const r = await consultar({ data: { placa } });
+      setInfoPlaca(r);
+      setVeiculoNovo((v) => ({ ...v, placa: placaNormal(placa) }));
+      if (r.existe) {
+        const series = [r.equipamento, r.secundario].filter(Boolean) as string[];
+        if (series.length) {
+          const eqs = await buscar({ data: { texto: "", series } });
+          setAntigos(eqs);
+          if (eqs.length === 1) setAntigo(eqs[0]);
+        }
+      }
+    } catch (e: any) {
+      setErro(e?.message ?? "Falha ao consultar a placa.");
+    } finally {
+      setConsultando(false);
+    }
+  };
+
+  const pendencia = pendenciaAcao({
+    tipo, placa, placaExiste: precisaPlaca ? (infoPlaca ? infoPlaca.existe : null) : true, veiculoNovo: novoVeiculo,
+    equipamento: equip, chipEscolhido: chip, equipamentoAntigo: antigo, descricao,
+  });
+  const errosVeiculo = useMemo(() => {
+    if (!novoVeiculo) return [];
+    const r = validarVeiculoNovo({ ...veiculoNovo, placa });
+    return r.ok ? [] : r.erros;
+  }, [novoVeiculo, veiculoNovo, placa]);
+  const bloqueio = pendencia ?? (errosVeiculo.length ? `Cadastro do veículo: confira ${errosVeiculo.join(", ")}.` : null);
+
+  const gravar = async () => {
+    setErro("");
+    setGravando(true);
+    try {
+      const r = await executar({
+        data: {
+          tipo, chatId, placa, codigo: equip?.codigo ?? null, codigoAntigo: antigo?.codigo ?? null, chip,
+          veiculoNovo: novoVeiculo ? { ...veiculoNovo, placa } : null, descricao,
+        },
+      });
+      setResultado(r.feito);
+      toast.success(`${NOMES_ACAO[tipo]} gravada.`);
+    } catch (e: any) {
+      setErro(e?.message ?? "Falha ao gravar.");
+      setRevisando(false);
+    } finally {
+      setGravando(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o && !gravando) onClose(); }}>
+      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto" onInteractOutside={(e) => e.preventDefault()}>
+        <DialogHeader>
+          <DialogTitle>{NOMES_ACAO[tipo]}</DialogTitle>
+          <DialogDescription>
+            Grava no GSystem e no Estoque e deixa uma nota interna nesta conversa. O Seu Instalador ainda não é atualizado.
+          </DialogDescription>
+        </DialogHeader>
+
+        {resultado ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-green-700"><CheckCircle2 className="h-5 w-5" /> Gravado.</div>
+            <ul className="list-disc pl-5 text-sm space-y-1">{resultado.map((t) => <li key={t}>{t}</li>)}</ul>
+            <div className="flex justify-end"><Button onClick={onClose}>Fechar</Button></div>
+          </div>
+        ) : revisando ? (
+          <Revisao
+            tipo={tipo} placa={placa} infoPlaca={infoPlaca} novoVeiculo={novoVeiculo} veiculoNovo={veiculoNovo}
+            equip={equip} antigo={antigo} chip={chip} descricao={descricao}
+            gravando={gravando} onVoltar={() => setRevisando(false)} onConfirmar={() => void gravar()}
+          />
+        ) : (
+          <div className="space-y-4">
+            {precisaPlaca && (
+              <section className="space-y-2">
+                <Label>Placa</Label>
+                <div className="flex gap-2">
+                  <Input value={placa} onChange={(e) => { setPlaca(e.target.value.toUpperCase()); setInfoPlaca(null); }} placeholder="ABC1D23" maxLength={8} className="max-w-[160px] font-mono" />
+                  <Button variant="outline" onClick={() => void consultarPlaca()} disabled={consultando}>
+                    {consultando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Consultar no GSystem"}
+                  </Button>
+                </div>
+                {infoPlaca?.existe && (
+                  <p className="text-sm">
+                    <strong>{infoPlaca.placa}</strong>{infoPlaca.cliente ? ` · ${infoPlaca.cliente}` : ""}{infoPlaca.modelo ? ` · ${infoPlaca.modelo}` : ""}
+                    {" · "}{infoPlaca.equipamento ? `equipamento ${infoPlaca.equipamento}` : "sem equipamento"}
+                    {infoPlaca.secundario ? ` + secundário ${infoPlaca.secundario}` : ""}
+                  </p>
+                )}
+                {infoPlaca && !infoPlaca.existe && (
+                  <p className="text-sm text-amber-700">
+                    Placa não cadastrada no GSystem.{instala ? " Preencha o cadastro do veículo abaixo: ele entra na cobrança mensal do cliente." : ""}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {novoVeiculo && <FormVeiculoNovo v={veiculoNovo} onChange={setVeiculoNovo} />}
+
+            {retira && infoPlaca?.existe && (
+              <section className="space-y-2">
+                <Label>Equipamento que sai da placa</Label>
+                {antigos.length ? (
+                  <select className={sel} value={antigo?.codigo ?? ""} onChange={(e) => setAntigo(antigos.find((a) => a.codigo === Number(e.target.value)) ?? null)}>
+                    <option value="">Escolha…</option>
+                    {antigos.map((a) => <option key={a.codigo} value={a.codigo}>{a.serie}{a.modelo ? ` · ${a.modelo}` : ""}{a.chip ? ` · chip ${a.chip}` : ""}</option>)}
+                  </select>
+                ) : <p className="text-sm text-muted-foreground">A placa não tem equipamento no GSystem.</p>}
+                <p className="text-xs text-muted-foreground">Só o equipamento sai da placa; o chip continua nele. No Estoque ele fica como "Com o técnico".</p>
+              </section>
+            )}
+
+            {(instala || tipo === "troca_chip") && (
+              <BuscaEquipamento
+                rotulo={tipo === "troca_chip" ? "Equipamento" : "Equipamento que entra"}
+                valor={equip} onEscolher={setEquip} placa={placa} mostrarAvisos={instala}
+              />
+            )}
+
+            {((instala && equip && !equip.chip) || tipo === "troca_chip") && (
+              <BuscaChip
+                rotulo={tipo === "troca_chip" ? `Chip novo${equip?.chip ? ` (sai o ${equip.chip})` : ""}` : "Equipamento sem chip — escolha um chip para vincular"}
+                valor={chip} onEscolher={setChip} destaque={tipo !== "troca_chip"}
+              />
+            )}
+
+            <section className="space-y-2">
+              <Label>{tipo === "reparo" ? "O que foi feito" : "Observação (opcional)"}</Label>
+              <Textarea rows={2} value={descricao} onChange={(e) => setDescricao(e.target.value)} maxLength={1000} />
+            </section>
+
+            {erro && <div className="whitespace-pre-line rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{erro}</div>}
+            {bloqueio && !erro && <p className="text-sm text-muted-foreground">{bloqueio}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={onClose}>Cancelar</Button>
+              <Button disabled={!!bloqueio} onClick={() => setRevisando(true)}>Revisar</Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Revisao(p: {
+  tipo: TipoAcao; placa: string; infoPlaca: Placa | null; novoVeiculo: boolean; veiculoNovo: VeiculoNovoForm;
+  equip: EquipamentoResumo | null; antigo: EquipamentoResumo | null; chip: string; descricao: string;
+  gravando: boolean; onVoltar: () => void; onConfirmar: () => void;
+}) {
+  const passos: string[] = [];
+  const pl = placaNormal(p.placa);
+  if (p.novoVeiculo) passos.push(`Cadastrar o veículo ${pl} no GSystem (${p.veiculoNovo.marca} ${p.veiculoNovo.modelo}, cliente ${p.veiculoNovo.clienteDoc}) — entra na cobrança mensal.`);
+  if (p.antigo) passos.push(`Desvincular ${p.antigo.serie} da placa ${pl} no GSystem (o chip continua nele) e marcar "Com o técnico" no Estoque.`);
+  if (p.tipo === "troca_chip" && p.equip) passos.push(`Trocar o chip de ${p.equip.serie}${p.equip.chip ? ` (sai ${p.equip.chip})` : ""} para ${p.chip} no GSystem e em Estoque › Chips.`);
+  if (p.equip && p.tipo !== "troca_chip") {
+    if (!p.equip.chip) passos.push(`Vincular o chip ${p.chip} ao equipamento ${p.equip.serie}.`);
+    passos.push(`Vincular ${p.equip.serie} à placa ${pl} no GSystem e marcar "Instalado" no Estoque.`);
+  }
+  if (p.tipo === "reparo") passos.push("Registrar o reparo na conversa (nada muda no GSystem nem no Estoque).");
+  passos.push("Deixar uma nota interna nesta conversa com o que foi feito.");
+  return (
+    <div className="space-y-4">
+      <p className="text-sm font-medium">Confira antes de gravar:</p>
+      <ol className="list-decimal pl-5 text-sm space-y-1">{passos.map((t) => <li key={t}>{t}</li>)}</ol>
+      {p.descricao.trim() && <p className="text-sm"><span className="text-muted-foreground">Observação:</span> {p.descricao}</p>}
+      <p className="text-xs text-muted-foreground">Seu Instalador não é atualizado nesta versão.</p>
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={p.onVoltar} disabled={p.gravando}>Voltar</Button>
+        <Button onClick={p.onConfirmar} disabled={p.gravando}>{p.gravando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirmar e gravar"}</Button>
+      </div>
+    </div>
+  );
+}
+
+function BuscaEquipamento({ rotulo, valor, onEscolher, placa, mostrarAvisos }: {
+  rotulo: string; valor: EquipamentoResumo | null; onEscolher: (e: EquipamentoResumo | null) => void; placa: string; mostrarAvisos: boolean;
+}) {
+  const buscar = useServerFn(buscarEquipamentosAcao);
+  const [texto, setTexto] = useState("");
+  const [atraso, setAtraso] = useState("");
+  useEffect(() => { const t = setTimeout(() => setAtraso(texto), 350); return () => clearTimeout(t); }, [texto]);
+  const r = useQuery({
+    queryKey: ["acao-equip-busca", atraso],
+    queryFn: () => buscar({ data: { texto: atraso } }),
+    enabled: atraso.replace(/[^0-9A-Za-z]/g, "").length >= 3 && !valor,
+  });
+  const avisos = valor && mostrarAvisos ? avisosEquipamento(valor, placa) : [];
+  return (
+    <section className="space-y-2">
+      <Label>{rotulo}</Label>
+      {valor ? (
+        <div className="rounded-md border p-2 text-sm flex items-start justify-between gap-2">
+          <div>
+            <div className="font-mono">{valor.serie}</div>
+            <div className="text-xs text-muted-foreground">
+              {valor.modelo ?? "—"} · {valor.chip ? `chip ${valor.chip}` : <span className="text-amber-700">sem chip</span>}
+              {valor.situacao ? ` · ${NOME_SITUACAO[valor.situacao] ?? valor.situacao}` : ""}{valor.placa ? ` · placa ${valor.placa}` : ""}
+            </div>
+            {avisos.map((a) => <div key={a} className="mt-1 flex items-center gap-1 text-xs text-amber-700"><AlertTriangle className="h-3 w-3" />{a}</div>)}
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => onEscolher(null)}>Trocar</Button>
+        </div>
+      ) : (
+        <>
+          <Input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Série / IMEI (mínimo 3 caracteres)" className="font-mono" />
+          {r.isFetching && <p className="text-xs text-muted-foreground">Buscando…</p>}
+          {r.data && (r.data.length ? (
+            <div className="max-h-48 overflow-y-auto rounded-md border divide-y">
+              {r.data.map((e) => (
+                <button key={e.codigo} type="button" className="w-full text-left p-2 text-sm hover:bg-muted" onClick={() => onEscolher(e)}>
+                  <span className="font-mono">{e.serie}</span>
+                  <span className="text-xs text-muted-foreground"> · {e.modelo ?? "—"} · {e.chip ? "com chip" : "sem chip"}{e.situacao ? ` · ${NOME_SITUACAO[e.situacao] ?? e.situacao}` : ""}{e.placa ? ` · placa ${e.placa}` : ""}</span>
+                </button>
+              ))}
+            </div>
+          ) : <p className="text-xs text-muted-foreground">Nenhum equipamento encontrado.</p>)}
+        </>
+      )}
+    </section>
+  );
+}
+
+function BuscaChip({ rotulo, valor, onEscolher, destaque }: { rotulo: string; valor: string; onEscolher: (c: string) => void; destaque: boolean }) {
+  const buscar = useServerFn(chipsLivresAcao);
+  const [texto, setTexto] = useState("");
+  const r = useQuery({ queryKey: ["acao-chips", texto], queryFn: () => buscar({ data: { texto } }) });
+  return (
+    <section className={`space-y-2 ${destaque ? "rounded-md border border-amber-300 bg-amber-50/50 p-3 dark:bg-amber-950/20" : ""}`}>
+      <Label className={destaque ? "text-amber-800 dark:text-amber-300" : undefined}>{rotulo}</Label>
+      <Input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Buscar por ICCID ou número" className="font-mono" />
+      <select className={sel} value={valor} onChange={(e) => onEscolher(e.target.value)}>
+        <option value="">{r.isFetching ? "Carregando…" : "Escolha um chip livre…"}</option>
+        {(r.data ?? []).map((c: any) => (
+          <option key={c.iccid} value={c.iccid}>{c.iccid}{c.numero ? ` · ${c.numero}` : ""}{c.operadora ? ` · ${c.operadora}` : ""}{c.fornecedor ? ` · ${c.fornecedor}` : ""}</option>
+        ))}
+      </select>
+    </section>
+  );
+}
+
+function FormVeiculoNovo({ v, onChange }: { v: VeiculoNovoForm; onChange: (v: VeiculoNovoForm) => void }) {
+  const opcoes = useServerFn(opcoesVeiculoNovo);
+  const r = useQuery({ queryKey: ["gsystem-opcoes-veiculo"], queryFn: () => opcoes(), staleTime: 10 * 60_000 });
+  const set = (k: keyof VeiculoNovoForm) => (e: { target: { value: string } }) => onChange({ ...v, [k]: e.target.value });
+  const campo = (k: keyof VeiculoNovoForm, rotulo: string, extra: Record<string, unknown> = {}) => (
+    <div className="space-y-1"><Label className="text-xs">{rotulo}</Label><Input value={v[k]} onChange={set(k)} {...extra} /></div>
+  );
+  return (
+    <section className="space-y-3 rounded-md border p-3">
+      <p className="text-sm font-medium">Cadastro do veículo no GSystem</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {campo("clienteDoc", "CPF/CNPJ do cliente", { inputMode: "numeric" })}
+        <div className="space-y-1">
+          <Label className="text-xs">Plano</Label>
+          <select className={sel} value={v.plano} onChange={set("plano")}>
+            <option value="">{r.isLoading ? "Carregando…" : "Escolha…"}</option>
+            {(r.data?.planos ?? []).map((p) => <option key={p.codigo} value={p.codigo}>{p.nome}</option>)}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Periodicidade</Label>
+          <select className={sel} value={v.periodicidade} onChange={set("periodicidade")}>
+            {PERIODICIDADES.map((p) => <option key={p.valor} value={p.valor}>{p.nome}</option>)}
+          </select>
+        </div>
+        {campo("mensalidade", "Mensalidade (R$)", { inputMode: "decimal" })}
+        {campo("diaVencimento", "Dia de vencimento", { inputMode: "numeric" })}
+        <div className="space-y-1">
+          <Label className="text-xs">Tipo</Label>
+          <select className={sel} value={v.tipo} onChange={set("tipo")}>
+            <option value="">{r.isLoading ? "Carregando…" : "Escolha…"}</option>
+            {(r.data?.tipos ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+        {campo("marca", "Marca")}
+        {campo("modelo", "Modelo")}
+        {campo("cor", "Cor")}
+        {campo("anoFabricacao", "Ano de fabricação", { inputMode: "numeric", maxLength: 4 })}
+        {campo("anoModelo", "Ano do modelo", { inputMode: "numeric", maxLength: 4 })}
+        {campo("renavam", "Renavam (opcional)", { inputMode: "numeric" })}
+        {campo("chassi", "Chassi (opcional)")}
+      </div>
+      {r.isError && <p className="text-xs text-destructive">Não foi possível carregar planos e tipos do GSystem.</p>}
+    </section>
+  );
+}
