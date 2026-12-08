@@ -1,0 +1,152 @@
+// Vínculos de equipamento com placa e chip no GSystem, usados pelo Estoque e pelas Ações da conversa.
+// Gravam no GSystem, atualizam o espelho (gsystem_equipamentos) e registram em gsystem_vinculos_historico.
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { normalizePlate } from "@/lib/estoque-kpis";
+
+export function listFrom(res: any): any[] {
+  if (Array.isArray(res)) return res;
+  return res?.Items ?? res?.items ?? res?.Data ?? res?.data ?? [];
+}
+
+export async function findVeiculoByPlaca(placa: string) {
+  const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+  const target = normalizePlate(placa);
+  const res = await gsystemApiFetch(`/veiculos?Placa=${encodeURIComponent(target)}`);
+  let list = listFrom(res);
+  let v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === target);
+  if (!v) {
+    list = listFrom(await gsystemApiFetch("/veiculos"));
+    v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === target);
+  }
+  return v ?? null;
+}
+
+export function equipId(e: any): string {
+  if (e == null) return "";
+  if (typeof e === "object") return String(e.Equipamento ?? e.Serie ?? e.DisplayName ?? e.Codigo ?? "");
+  return String(e);
+}
+
+
+export async function vincularPlacaCore(
+  supabase: SupabaseClient<any>,
+  userId: string,
+  data: { codigo: string; placa: string; operacao: "vincular" | "desvincular"; secundario?: boolean },
+) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+
+    const { data: eq } = await supabase
+      .from("gsystem_equipamentos")
+      .select("codigo, serie, equipamento, raw")
+      .eq("codigo", Number(data.codigo))
+      .maybeSingle();
+    if (!eq) throw new Error("Equipamento não encontrado no espelho do GSystem.");
+    const raw = (eq.raw ?? {}) as any;
+    const serie = String(eq.equipamento ?? eq.serie ?? "");
+    const { data: prof } = await supabase.from("profiles").select("name").eq("user_id", userId).maybeSingle();
+
+    const field = data.secundario ? "EquipamentoSecundario" : "Equipamento";
+    const log = {
+      operacao: data.operacao,
+      equipamento_codigo: data.codigo,
+      equipamento_serie: serie,
+      equipamento_modelo: raw.Modelo ?? null,
+      chip: raw.Chip ?? null,
+      placa: normalizePlate(data.placa),
+      user_id: userId,
+      user_name: prof?.name ?? null,
+    };
+
+    try {
+      const v = await findVeiculoByPlaca(data.placa);
+      if (!v) throw new Error(`Placa ${data.placa} não encontrada no GSystem.`);
+      const vKey = String(v.Codigo ?? v.Key ?? v.Id);
+      if (data.operacao === "vincular") {
+        const atual = equipId(v[field]);
+        if (atual && atual !== serie) throw new Error(`A placa já possui o equipamento ${atual}. Desvincule antes.`);
+      } else if (equipId(v[field]) !== serie) {
+        throw new Error("Este equipamento não está vinculado a essa placa no GSystem.");
+      }
+      const body = { ...v, [field]: data.operacao === "vincular" ? serie : null };
+      await gsystemApiFetch(`/veiculos/${encodeURIComponent(vKey)}`, "PUT", body);
+
+      const newRaw = { ...raw, Status: data.operacao === "vincular" ? "Vinculado" : (raw.Chip ? "Disponível" : "Sem_Chip"), Placa: data.operacao === "vincular" ? log.placa : null };
+      await supabaseAdmin.from("gsystem_equipamentos").update({ raw: newRaw }).eq("codigo", Number(data.codigo));
+      await supabaseAdmin.from("gsystem_vinculos_historico").insert({ ...log, veiculo_codigo: vKey, sucesso: true });
+      return { ok: true };
+    } catch (err: any) {
+      const msg = String(err?.message ?? err).slice(0, 500);
+      await supabaseAdmin.from("gsystem_vinculos_historico").insert({ ...log, sucesso: false, erro: msg });
+      throw new Error(msg);
+    }
+  }
+
+/** Vincula um chip ao equipamento. Com `substituir`, troca o chip atual (o antigo volta livre em Estoque › Chips). */
+export async function vincularChipCore(
+  supabase: SupabaseClient<any>,
+  userId: string,
+  data: { codigo: string; chip: string; substituir?: boolean },
+) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+
+    const chip = data.chip.replace(/\D/g, "");
+    if (chip.length < 8) throw new Error("Número do chip inválido.");
+    const { data: eq } = await supabase
+      .from("gsystem_equipamentos")
+      .select("codigo, serie, equipamento, raw")
+      .eq("codigo", Number(data.codigo))
+      .maybeSingle();
+    if (!eq) throw new Error("Equipamento não encontrado no espelho do GSystem.");
+    const raw = (eq.raw ?? {}) as any;
+    const chipAntigo = raw.Chip && String(raw.Chip).trim() ? String(raw.Chip).replace(/\D/g, "") : "";
+    if (chipAntigo && !data.substituir) throw new Error(`Este equipamento já tem o chip ${raw.Chip}. Desvincule antes.`);
+    if (chipAntigo && chipAntigo === chip) throw new Error("Esse já é o chip do equipamento.");
+
+    // O chip não pode estar em outro equipamento.
+    const { data: outros } = await supabase
+      .from("gsystem_equipamentos")
+      .select("codigo, equipamento, serie")
+      .ilike("raw->>Chip", `%${chip.slice(-10)}%`)
+      .limit(1);
+    const outro = (outros ?? [])[0];
+    if (outro && Number(outro.codigo) !== Number(data.codigo)) {
+      throw new Error(`O chip já está no equipamento ${outro.equipamento ?? outro.serie ?? outro.codigo}. Desvincule lá primeiro.`);
+    }
+
+    const { data: prof } = await supabase.from("profiles").select("name").eq("user_id", userId).maybeSingle();
+    const log = {
+      operacao: chipAntigo ? "trocar_chip" : "vincular_chip",
+      equipamento_codigo: data.codigo,
+      equipamento_serie: String(eq.equipamento ?? eq.serie ?? ""),
+      equipamento_modelo: raw.Modelo ?? null,
+      chip,
+      placa: null,
+      user_id: userId,
+      user_name: prof?.name ?? null,
+    };
+
+    try {
+      const atual = await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "GET");
+      const base = atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : raw;
+      await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "PUT", { ...base, Chip: chip });
+      // Estoque › Chips: marca o chip (pelo ICCID) como vinculado a este equipamento.
+      if (chipAntigo && chipAntigo.length >= 15) {
+        await (supabaseAdmin as any).from("estoque_chips").update({ equipamento_codigo: null, status: "Disponível", updated_at: new Date().toISOString() }).eq("iccid", chipAntigo);
+      }
+      if (chip.length >= 15) {
+        await (supabaseAdmin as any).from("estoque_chips").update({ equipamento_codigo: Number(data.codigo), status: "Vinculado", updated_at: new Date().toISOString() }).eq("iccid", chip);
+      }
+
+      const status = String(raw.Status ?? "").toLowerCase().includes("vincul") ? raw.Status : "Disponível";
+      await supabaseAdmin.from("gsystem_equipamentos").update({ raw: { ...raw, Chip: chip, Status: status } }).eq("codigo", Number(data.codigo));
+      await supabaseAdmin.from("gsystem_vinculos_historico").insert({ ...log, sucesso: true });
+      return { ok: true };
+    } catch (err: any) {
+      const msg = String(err?.message ?? err).slice(0, 500);
+      await supabaseAdmin.from("gsystem_vinculos_historico").insert({ ...log, sucesso: false, erro: msg });
+      throw new Error(msg);
+    }
+  }

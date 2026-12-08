@@ -1396,11 +1396,13 @@ async function processWebhookPayload({
             if (!p.fromMe && text && !isGroupMessage && !justReopenedSilently && SEM_AUTOMACOES) {
               try {
                 const { data: rc } = await supabaseAdmin.from("zapi_chats").select("robo_ativo").eq("id", chatId).maybeSingle();
-                if ((rc as any)?.robo_ativo === true) {
-                  const { data: cfgRobo } = await supabaseAdmin.from("bot_auto_reply_settings").select("*").order("created_at", { ascending: true }).limit(1).maybeSingle();
-                  const { agenteDisponivel, agendarAgente } = await import("@/lib/robo-agente.server");
-                  if (cfgRobo && (cfgRobo as any).permite_teste_manual && agenteDisponivel(cfgRobo as any)) await agendarAgente(chatId, cfgRobo as any);
-                }
+                const { data: cfgRobo } = await supabaseAdmin.from("bot_auto_reply_settings").select("*").order("created_at", { ascending: true }).limit(1).maybeSingle();
+                const { agenteDisponivel, agendarAgente } = await import("@/lib/robo-agente.server");
+                const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
+                // Canal inteiro (chave própria, no expediente) ou conversa habilitada na fase de testes.
+                const canal = !!(cfgRobo as any)?.robo_seu_instalador_ativo && isWithinBotWindow(cfgRobo as any);
+                const conversa = (rc as any)?.robo_ativo === true && !!(cfgRobo as any)?.permite_teste_manual;
+                if (cfgRobo && (canal || conversa) && agenteDisponivel(cfgRobo as any)) await agendarAgente(chatId, cfgRobo as any);
               } catch (roboErr) {
                 console.warn("[zapi-webhook] robô (outra empresa) error:", roboErr);
               }
