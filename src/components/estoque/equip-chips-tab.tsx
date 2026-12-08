@@ -112,7 +112,15 @@ export async function fetchAll(): Promise<Row[]> {
   return out;
 }
 
-export function EquipChipsTab() {
+export type FiltroEquipChips = { status?: string; modelo?: string; tec?: string; n: number };
+
+/**
+ * modo "tabela": só a tabela (aba Equipamentos e Chips). modo "resumo": só os números e o resumo por modelo
+ * (aba Resumo); clicar num número abre a tabela já filtrada (onFiltro).
+ */
+export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
+  modo?: "tabela" | "resumo"; filtro?: FiltroEquipChips | null; onFiltro?: (f: Omit<FiltroEquipChips, "n">) => void;
+} = {}) {
   const qc = useQueryClient();
   const { data: mirror = [], isLoading } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
@@ -171,22 +179,32 @@ export function EquipChipsTab() {
   const pageRows = finalRows.slice(page * PAGE, (page + 1) * PAGE);
   const pages = Math.max(1, Math.ceil(finalRows.length / PAGE));
   const reset = () => setPage(0);
+  useEffect(() => {
+    if (!filtro) return;
+    setQ(""); setFStatus(filtro.status ?? "all"); setFModelo(filtro.modelo ?? "all"); setFTec(filtro.tec ?? "all"); setPage(0);
+  }, [filtro?.n]);
+  const abrir = (f: Omit<FiltroEquipChips, "n">) => {
+    if (modo === "resumo" && onFiltro) { onFiltro(f); return; }
+    setFStatus(f.status ?? "all"); setFModelo(f.modelo ?? "all"); setFTec(f.tec ?? "all"); reset();
+  };
 
   return (
     <div className="space-y-4">
+      {modo === "resumo" && (<>
+      <p className="text-sm text-muted-foreground">Equipamentos com chip no GSystem. Clique num número ou num modelo para abrir a lista em Equipamentos e Chips.</p>
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-        <Kpi label="Prontos para instalação" hint="Equipamento + chip" value={kpis.ready} onClick={() => { setFStatus("pronto"); reset(); }} />
-        <Kpi label="Equipamentos com chip" value={pairs.length} onClick={() => { setFStatus("all"); setFTec("all"); setFModelo("all"); reset(); }} />
-        <Kpi label="Com técnicos" value={kpis.tecnico} onClick={() => { setFTec("com"); reset(); }} />
-        <Kpi label="Vinculados em veículos" value={kpis.linked} onClick={() => { setFStatus("Vinculado"); reset(); }} />
+        <Kpi label="Prontos para instalação" hint="Equipamento + chip" value={kpis.ready} onClick={() => abrir({ status: "pronto" })} />
+        <Kpi label="Equipamentos com chip" value={pairs.length} onClick={() => abrir({})} />
+        <Kpi label="Com técnicos" value={kpis.tecnico} onClick={() => abrir({ tec: "com" })} />
+        <Kpi label="Vinculados em veículos" value={kpis.linked} onClick={() => abrir({ status: "Vinculado" })} />
       </div>
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Disponíveis por modelo</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           {summary.map((s) => (
-            <button key={s.modelo} onClick={() => { setFModelo(s.modelo); reset(); }}
-              className={`rounded-md border px-3 py-1.5 text-left text-xs hover:bg-muted ${fModelo === s.modelo ? "border-primary bg-muted" : ""}`}>
+            <button key={s.modelo} onClick={() => abrir({ modelo: s.modelo })}
+              className="rounded-md border px-3 py-1.5 text-left text-xs hover:bg-muted">
               <div className="font-semibold">{s.modelo}</div>
               <div className="text-muted-foreground">{s.ready} prontos com chip</div>
             </button>
@@ -194,6 +212,8 @@ export function EquipChipsTab() {
           {!summary.length && !isLoading && <p className="text-sm text-muted-foreground">Nenhum equipamento disponível.</p>}
         </CardContent>
       </Card>
+      </>)}
+      {modo === "tabela" && (<>
 
       <Card>
         <CardContent className="p-3 grid gap-2 md:grid-cols-4 lg:grid-cols-8">
@@ -288,6 +308,7 @@ export function EquipChipsTab() {
         </div>
       </div>
 
+      </>)}
     </div>
   );
 }

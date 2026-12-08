@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { getVeiculos, getVeiculoTipos, getCadastrosByTipo, discoverEquipamentos, discoverChips, listEquipamentosFromVeiculos, probeEquipamentosDeep } from "@/lib/gsystem-api.functions";
-import { Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, DatabaseZap, PackageCheck } from "lucide-react";
+import { BarChart3, Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, DatabaseZap, PackageCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
@@ -21,7 +21,7 @@ import { ChipsEstoqueTab } from "@/components/estoque/chips-estoque-tab";
 import { DisponibilidadeTab } from "@/components/estoque/disponibilidade-tab";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
-import { EquipChipsTab, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
+import { EquipChipsTab, type FiltroEquipChips, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
 import { AccessoryCatalogTab } from "@/components/estoque/accessory-catalog-tab";
 import { VinculosHistoricoTab } from "@/components/estoque/vinculos-historico-tab";
 import { History, Boxes } from "lucide-react";
@@ -65,6 +65,8 @@ function EstoquePage() {
   const [statusFilter, setStatusFilter] = useState<string>("disponivel");
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [tab, setTab] = useState("equipchips");
+  const [filtroEquipChips, setFiltroEquipChips] = useState<FiltroEquipChips | null>(null);
+  const [incluirComChip, setIncluirComChip] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagResult, setDiagResult] = useState<any>(null);
@@ -292,7 +294,8 @@ function EstoquePage() {
     return m;
   }, [mirrorQuery.data]);
 
-  const equipFiltered = filterCadastros(equipItems).filter((it) => !isPairedEquip(it));
+  // Equipamento com chip fica em "Equipamentos e Chips"; aqui aparece quando se pesquisa ou com "Incluir os com chip".
+  const equipFiltered = filterCadastros(equipItems).filter((it) => incluirComChip || search.trim() !== "" || !isPairedEquip(it));
   // Chip: a situação vem do vínculo, não só do status do GSystem (que usa nomes variados, como "Ativo" ou "Habilitado"
   // para linha ligada). Em uso = está num equipamento do espelho ou o próprio GSystem aponta equipamento/placa.
   const temId = (v: any): boolean => {
@@ -482,6 +485,9 @@ function EstoquePage() {
 
         <Tabs value={tab} onValueChange={(v) => { setTab(v); setModelFilter("all"); }}>
           <TabsList className="flex-wrap h-auto">
+            <TabsTrigger value="resumo">
+              <BarChart3 className="h-4 w-4 mr-1" /> Resumo
+            </TabsTrigger>
             <TabsTrigger value="disponibilidade">
               <PackageCheck className="h-4 w-4 mr-1" /> Disponibilidade Física
             </TabsTrigger>
@@ -547,6 +553,12 @@ function EstoquePage() {
                 <SelectItem value="inativo">Inativo</SelectItem>
               </SelectContent>
             </Select>
+            {tab === "equipamentos" && (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <input type="checkbox" checked={incluirComChip} onChange={(e) => setIncluirComChip(e.target.checked)} />
+                Incluir os que já têm chip
+              </label>
+            )}
           </div>
           )}
 
@@ -594,7 +606,10 @@ function EstoquePage() {
             )}
           </TabsContent>
 
-          <TabsContent value="equipchips"><EquipChipsTab /></TabsContent>
+          <TabsContent value="resumo">
+            <EquipChipsTab modo="resumo" onFiltro={(f) => { setFiltroEquipChips({ ...f, n: Date.now() }); setTab("equipchips"); }} />
+          </TabsContent>
+          <TabsContent value="equipchips"><EquipChipsTab filtro={filtroEquipChips} /></TabsContent>
           <TabsContent value="acessorios"><AccessoryCatalogTab canEdit={hasRole("admin") || hasRole("gestor")} /></TabsContent>
           <TabsContent value="historico"><VinculosHistoricoTab /></TabsContent>
         </Tabs>
