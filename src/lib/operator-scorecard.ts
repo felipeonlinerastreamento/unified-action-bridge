@@ -20,15 +20,30 @@ export type DefMetrica = {
   sentido: "maior" | "menor" | "neutra";
   formato: Formato;
   sugestao: string;
+  /** Legenda do "i": o que é e como é calculado, em linguagem do operador. */
+  legenda: string;
 };
 
-export const DIMENSOES: { id: Dimensao; rotulo: string }[] = [
-  { id: "velocidade", rotulo: "Velocidade" },
-  { id: "produtividade", rotulo: "Produtividade" },
-  { id: "qualidade", rotulo: "Qualidade" },
-  { id: "disciplina", rotulo: "Disciplina" },
-  { id: "negocio", rotulo: "Negócio" },
+export const DIMENSOES: { id: Dimensao; rotulo: string; legenda: string }[] = [
+  { id: "velocidade", rotulo: "Velocidade", legenda: "Nota de 0 a 100 de quão rápido você responde e atende: média das notas de Primeira resposta, Tempo até começar e TMA." },
+  { id: "produtividade", rotulo: "Produtividade", legenda: "Nota de 0 a 100 do volume de trabalho: média das notas de Finalizados, Finalizados por hora logada e Mensagens enviadas." },
+  { id: "qualidade", rotulo: "Qualidade", legenda: "Nota de 0 a 100 da qualidade do atendimento: média das notas de Satisfação (CSAT) e Reabertura." },
+  { id: "disciplina", rotulo: "Disciplina", legenda: "Nota de 0 a 100 de cuidado com a fila: média das notas de Chats ociosos e Abertos sem interação agora." },
+  { id: "negocio", rotulo: "Negócio", legenda: "Nota de 0 a 100 da geração de negócio: média das notas de Oportunidades no CRM e Contatos de pós-venda." },
 ];
+
+/** Legendas dos outros itens do boletim (nota, posição, quadrante, blocos). */
+export const LEGENDAS_BOLETIM = {
+  nota: "Nota composta de 0 a 100: média ponderada das notas por área (Velocidade 25%, Produtividade 25%, Qualidade 30%, Disciplina 20%, Negócio 0%, pesos ajustáveis pelo gestor). Cada métrica vale de 0 (pior da equipe) a 100 (melhor da equipe) no mesmo período.\nVerde: 70 ou mais · Amarelo: 40 a 69 · Vermelho: abaixo de 40.",
+  posicao: "Sua colocação pela nota composta entre os colegas do mesmo setor que tiveram atendimentos no período.",
+  quadrante: "Cruza volume (Finalizados) com qualidade (nota de Qualidade), usando a mediana da equipe como corte:\n• Referência: muito volume e boa qualidade\n• Pressa: muito volume, qualidade abaixo\n• Cuidadoso: boa qualidade, pouco volume\n• Atenção: pouco volume e qualidade abaixo",
+  card: "Valor no período escolhido. A seta compara com a média do setor: ↑ verde = melhor que a média, ↓ vermelha = pior, — = igual.",
+  fortes: "Até 3 métricas em que você está entre os melhores da equipe (nota 60 ou mais).",
+  aDesenvolver: "Até 3 métricas em que você está entre os que mais precisam melhorar (nota 40 ou menos), com uma sugestão prática para cada uma.",
+  evolucao: "Seus números semana a semana (a semana começa na segunda-feira): Finalizados, TMA em horas, TMPR (primeira resposta) em minutos e CSAT.",
+  categorias: "Quantos chamados você finalizou em cada categoria e o seu tempo médio (TMA) comparado ao da equipe na mesma categoria. Seta ↑ verde = você foi mais rápido que a equipe.",
+  horarios: "Quantidade de atendimentos que você finalizou em cada hora do dia, no período. Mostra seus horários de maior produção.",
+} as const;
 
 export const PESOS_PADRAO: Record<Dimensao, number> = {
   velocidade: 25, qualidade: 30, produtividade: 25, disciplina: 20, negocio: 0,
@@ -36,30 +51,43 @@ export const PESOS_PADRAO: Record<Dimensao, number> = {
 
 export const METRICAS: DefMetrica[] = [
   { id: "tmpr", rotulo: "Primeira resposta (TMPR)", dimensao: "velocidade", sentido: "menor", formato: "duracao",
-    sugestao: "Revisar a fila no início de cada bloco de trabalho e usar respostas rápidas para o primeiro contato." },
+    sugestao: "Revisar a fila no início de cada bloco de trabalho e usar respostas rápidas para o primeiro contato.",
+    legenda: "Tempo médio entre a primeira mensagem do cliente e a sua primeira resposta no chat. Quanto menor, melhor." },
   { id: "inicio", rotulo: "Tempo até começar", dimensao: "velocidade", sentido: "menor", formato: "duracao",
-    sugestao: "Assumir o atendimento logo ao receber; combinar uma meta de início com o gestor." },
+    sugestao: "Assumir o atendimento logo ao receber; combinar uma meta de início com o gestor.",
+    legenda: "Tempo médio entre a chegada do atendimento (chat ou chamado) e o momento em que você começou a atender. Quanto menor, melhor." },
   { id: "tma", rotulo: "Tempo médio de atendimento (TMA)", dimensao: "velocidade", sentido: "menor", formato: "duracao",
-    sugestao: "Acompanhar com quem é referência nas mesmas categorias e revisar os casos mais longos." },
+    sugestao: "Acompanhar com quem é referência nas mesmas categorias e revisar os casos mais longos.",
+    legenda: "Tempo médio de atendimento: da abertura até a finalização de cada chat ou chamado que você finalizou. Quanto menor, melhor." },
   { id: "resolvidos", rotulo: "Finalizados", dimensao: "produtividade", sentido: "maior", formato: "numero",
-    sugestao: "Verificar se a distribuição da fila está equilibrada e se há bloqueios que impedem finalizar." },
+    sugestao: "Verificar se a distribuição da fila está equilibrada e se há bloqueios que impedem finalizar.",
+    legenda: "Quantidade de chats e chamados que você finalizou no período. Quanto maior, melhor." },
   { id: "porHora", rotulo: "Finalizados por hora logada", dimensao: "produtividade", sentido: "maior", formato: "decimal",
-    sugestao: "Cruzar com os horários de pico e reduzir interrupções durante a jornada." },
+    sugestao: "Cruzar com os horários de pico e reduzir interrupções durante a jornada.",
+    legenda: "Finalizados divididos pelas horas em que você ficou logado no sistema. Mostra o ritmo de trabalho. Quanto maior, melhor." },
   { id: "mensagens", rotulo: "Mensagens enviadas", dimensao: "produtividade", sentido: "maior", formato: "numero",
-    sugestao: "Manter o cliente informado ao longo do atendimento, não só no início e no fim." },
-  { id: "horas", rotulo: "Horas logadas", dimensao: "produtividade", sentido: "neutra", formato: "decimal", sugestao: "" },
+    sugestao: "Manter o cliente informado ao longo do atendimento, não só no início e no fim.",
+    legenda: "Quantidade de mensagens que você enviou aos clientes no período (não conta notas internas). Quanto maior, melhor." },
+  { id: "horas", rotulo: "Horas logadas", dimensao: "produtividade", sentido: "neutra", formato: "decimal", sugestao: "",
+    legenda: "Total de horas em que você ficou logado no sistema no período. Só informativo: não entra na nota." },
   { id: "csat", rotulo: "Satisfação (CSAT)", dimensao: "qualidade", sentido: "maior", formato: "nota",
-    sugestao: "Ouvir os atendimentos com nota baixa e treinar linguagem e confirmação de solução." },
+    sugestao: "Ouvir os atendimentos com nota baixa e treinar linguagem e confirmação de solução.",
+    legenda: "Média das notas que os clientes deram na pesquisa de satisfação dos atendimentos feitos por você. Quanto maior, melhor." },
   { id: "reabertura", rotulo: "Reabertura", dimensao: "qualidade", sentido: "menor", formato: "pct",
-    sugestao: "Confirmar com o cliente que o problema foi resolvido antes de finalizar." },
+    sugestao: "Confirmar com o cliente que o problema foi resolvido antes de finalizar.",
+    legenda: "Percentual dos seus atendimentos que voltaram a ser abertos depois de finalizados (reabertos ÷ finalizados + reabertos). Quanto menor, melhor." },
   { id: "ociosidade", rotulo: "Chats ociosos", dimensao: "disciplina", sentido: "menor", formato: "pct",
-    sugestao: "Evitar deixar o cliente sem resposta; usar lembretes e avisar quando houver espera." },
+    sugestao: "Evitar deixar o cliente sem resposta; usar lembretes e avisar quando houver espera.",
+    legenda: "Percentual dos seus chats em que o cliente ficou mais de 10 minutos sem resposta em algum momento. Quanto menor, melhor." },
   { id: "silencio", rotulo: "Abertos sem interação agora", dimensao: "disciplina", sentido: "menor", formato: "numero",
-    sugestao: "Fazer uma varredura diária dos atendimentos parados e dar retorno ao cliente." },
+    sugestao: "Fazer uma varredura diária dos atendimentos parados e dar retorno ao cliente.",
+    legenda: "Quantos atendimentos seus estão abertos agora sem nenhuma interação há mais de 10 minutos. Quanto menor, melhor." },
   { id: "oportunidades", rotulo: "Oportunidades no CRM", dimensao: "negocio", sentido: "maior", formato: "numero",
-    sugestao: "Registrar no CRM os pedidos de serviço e produto identificados nas conversas." },
+    sugestao: "Registrar no CRM os pedidos de serviço e produto identificados nas conversas.",
+    legenda: "Quantidade de oportunidades que você criou ou é responsável no CRM no período. Quanto maior, melhor." },
   { id: "posvenda", rotulo: "Contatos de pós-venda", dimensao: "negocio", sentido: "maior", formato: "numero",
-    sugestao: "Cumprir a cadência de contatos da carteira de pós-venda." },
+    sugestao: "Cumprir a cadência de contatos da carteira de pós-venda.",
+    legenda: "Quantidade de contatos de pós-venda que você registrou com clientes da carteira no período. Quanto maior, melhor." },
 ];
 
 export const DEF = Object.fromEntries(METRICAS.map((m) => [m.id, m])) as Record<MetricaId, DefMetrica>;
@@ -169,6 +197,28 @@ export function montarBoletins(ops: ValoresOperador[], pesos: Record<Dimensao, n
     }
     return { ...b, quadrante };
   });
+}
+
+/**
+ * Por que o operador caiu no quadrante: volume (finalizados) e nota de Qualidade
+ * comparados com a mediana da equipe, que é o corte usado em `montarBoletins`.
+ */
+export function motivoQuadrante(b: Boletim, todos: Boletim[]): string | null {
+  if (!b.quadrante) return null;
+  const vols = todos.map((x) => x.valores.resolvidos).filter(temValor);
+  const quals = todos.map((x) => x.dimensoes.qualidade).filter(temValor);
+  const mv = mediana(vols), mq = mediana(quals);
+  const v = b.valores.resolvidos ?? 0, q = b.dimensoes.qualidade ?? 0;
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ","));
+  const volume = v >= mv ? `finalizou ${fmt(v)} (mediana da equipe ${fmt(mv)})` : `finalizou ${fmt(v)}, abaixo da mediana da equipe (${fmt(mv)})`;
+  const qualidade = q >= mq ? `qualidade ${fmt(q)} (mediana ${fmt(mq)})` : `qualidade ${fmt(q)}, abaixo da mediana (${fmt(mq)})`;
+  const resumo: Record<Quadrante, string> = {
+    "Referência": "Muito volume e boa qualidade",
+    "Pressa": "Muito volume, mas qualidade abaixo da equipe",
+    "Cuidadoso": "Boa qualidade, mas volume abaixo da equipe",
+    "Atenção": "Volume e qualidade abaixo da equipe",
+  };
+  return `${resumo[b.quadrante]}: ${volume} e ${qualidade}.`;
 }
 
 /** Horas logadas a partir das sessões de presença (fim = ended_at ou último sinal). */
