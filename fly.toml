@@ -14,6 +14,8 @@ primary_region = "gru"
   SUPABASE_URL = "https://vxnjegqyrjpowgakzrsv.supabase.co"
   SUPABASE_PROJECT_ID = "vxnjegqyrjpowgakzrsv"
   SUPABASE_PUBLISHABLE_KEY = "sb_publishable_DGKoaGiDx10oDUKLHan9eA_Cx74tHLY"
+  # Seu Instalador saiu do Lovable (virada 07/12/2026): app próprio no Fly, mesmo banco.
+  SEU_INSTALADOR_API_BASE = "https://seu-instalador.fly.dev/api/public/integrations/v1"
 
 [http_service]
   internal_port = 3000

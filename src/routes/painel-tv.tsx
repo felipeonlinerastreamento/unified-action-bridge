@@ -6,6 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
 import { AppLayout } from "@/components/app-layout";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { InfoTip } from "@/components/ui/info-tip";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -119,6 +120,35 @@ const THRESH = {
   dailyFinalizedGoal: 30,
 };
 
+// Legendas do "i" de cada item do painel (a pedido do Felipe, 07/12/2026).
+const LEGENDA_TV = {
+  setor: "Cada linha mostra a fila e os números de um setor. Atendimento inclui conversas sem setor (porta de entrada); Agendamento inclui os chamados da categoria Agendamento.",
+  aguardando: `Conversas esperando resposta agora: na fila sem responsável ou com mensagem do cliente ainda não respondida (não conta o robô).\n"+ antigo" = há quanto tempo espera o cliente mais antigo, contado da última mensagem dele.\nAmarelo a partir de ${THRESH.queueYellowMin} min · vermelho a partir de ${THRESH.queueRedMin} min.`,
+  emAtendimento: "Conversas com um operador atendendo neste momento.",
+  finalizados: "Chamados finalizados hoje, desde 0h, neste setor.",
+  tmr: `Tempo médio de resposta: da abertura da conversa até a primeira mensagem do operador, nas conversas de hoje.\nMeta: ${THRESH.tmrTargetMin} min (fica vermelho acima da meta).`,
+  tma: `Tempo médio de atendimento: da abertura até a finalização dos chamados finalizados hoje.\nMeta: ${THRESH.tmaTargetMin} min (fica amarelo acima da meta).`,
+  online: `Operadores do setor com atividade no sistema nos últimos ${THRESH.operatorOnlineMin} min.`,
+  proximos: "Os 3 clientes que estão esperando há mais tempo, com o tempo de espera.",
+  tmaGrafico: `Número grande: tempo médio de atendimento dos chamados finalizados hoje (abertura até a finalização).\nBarras: a média de cada hora, pela hora em que o chamado foi finalizado. Verde = dentro da meta, vermelho = acima. Embaixo de cada barra, quantos atendimentos.\nLinha tracejada: meta de ${META_TMA_MIN} min. "% dentro da meta" = chamados finalizados em até ${META_TMA_MIN} min.`,
+  distribuicao: `Operadores do setor Atendimento ordenados por quantas conversas estão atendendo agora (empate: mais finalizados hoje, depois menor TMA). Ponto verde = online nos últimos ${THRESH.operatorOnlineMin} min.`,
+  critica: `Todas as conversas esperando resposta, da espera mais longa para a mais curta. O número ao lado do título é o total.\nAmarelo a partir de ${THRESH.queueYellowMin} min · vermelho a partir de ${THRESH.queueRedMin} min.`,
+} as const;
+
+/** "i" no estilo escuro do painel; a legenda abre por cima, inclusive em tela cheia. */
+function LegTv({ titulo, children, grande = false }: { titulo: string; children: string; grande?: boolean }) {
+  return (
+    <InfoTip
+      titulo={titulo}
+      tamanho={grande ? "h-5 w-5" : "h-4 w-4"}
+      className="text-slate-500 hover:text-slate-200"
+      conteudoClassName="max-w-sm border-slate-700 bg-slate-900 text-sm text-slate-100"
+    >
+      {children}
+    </InfoTip>
+  );
+}
+
 // Largura de referência do design do painel — todo o conteúdo é renderizado
 // nessa largura e escalado proporcionalmente para caber na tela real.
 const DESIGN_WIDTH = 1920;
@@ -157,7 +187,13 @@ function useFitScale() {
       // pouco mais alto que a tela, o excesso rola dentro do painel (em vez
       // de encolher tudo e deixar espaço vazio à direita).
       const scale = Math.max(0.3, Math.min(3, Math.max(Math.min(byW, byH), byW * 0.85)));
-      setFit({ scale, height: naturalH * scale, availH });
+      // Só atualiza com mudança real: a largura do conteúdo depende da escala, e sem
+      // essa folga a escala e a altura ficariam se recalculando sem parar.
+      setFit((f) =>
+        Math.abs(f.scale - scale) < 0.01 && Math.abs(f.height - naturalH * scale) < 2 && f.availH === availH
+          ? f
+          : { scale, height: naturalH * scale, availH },
+      );
 
     };
 
@@ -789,11 +825,15 @@ function PainelTvPage() {
         <div
           ref={contentRef}
           style={{
-            width: DESIGN_WIDTH,
+            // Ocupa sempre a largura toda da tela: o conteúdo é desenhado com a largura
+            // disponível dividida pela escala (antes ficava em 1920 px e centralizado,
+            // sobrando faixa vazia nas laterais quando a escala era reduzida pela altura).
+            // No modo "balões livres" as posições usam o canvas de 1920 px.
+            width: !freeMode && container && scale > 0 ? Math.max(DESIGN_WIDTH * 0.6, container.clientWidth / scale) : DESIGN_WIDTH,
             transform: `scale(${scale})`,
             transformOrigin: "top left",
             marginLeft:
-              container && scale > 0
+              freeMode && container && scale > 0
                 ? Math.max(0, (container.clientWidth - DESIGN_WIDTH * scale) / 2) / scale
                 : undefined,
           }}
@@ -917,9 +957,9 @@ function PainelTvPage() {
           {SETORES_PAINEL.map(({ chave, nome }) => {
             const m = porSetor[chave];
             const corFila = m.maisAntigoMin >= THRESH.queueRedMin ? "text-red-500" : m.maisAntigoMin >= THRESH.queueYellowMin ? "text-amber-400" : "text-slate-100";
-            const celula = (rotulo: string, valor: React.ReactNode, cor = "text-white", extra?: React.ReactNode) => (
+            const celula = (rotulo: string, valor: React.ReactNode, cor = "text-white", extra?: React.ReactNode, legenda?: string) => (
               <div className="min-w-0">
-                <div className="text-[11px] text-slate-500 font-bold uppercase tracking-widest truncate">{rotulo}</div>
+                <div className="flex items-center gap-1 text-[11px] text-slate-500 font-bold uppercase tracking-widest"><span className="truncate">{rotulo}</span>{legenda && <LegTv titulo={rotulo}>{legenda}</LegTv>}</div>
                 <div className={cn("text-4xl leading-tight font-black tabular-nums whitespace-nowrap", cor)}>{valor}</div>
                 {extra && <div className="text-xs text-slate-500 truncate">{extra}</div>}
               </div>
@@ -928,16 +968,16 @@ function PainelTvPage() {
               <div key={chave} className="grid grid-cols-[220px_repeat(6,minmax(0,1fr))_minmax(0,2fr)] items-center gap-5 bg-slate-900 border border-slate-800 rounded-xl px-6 py-4">
                 <div className="min-w-0">
                   <div className="text-2xl font-extrabold uppercase tracking-tight text-white truncate">{nome}</div>
-                  <div className="text-xs text-slate-500">fila e métricas do setor</div>
+                  <div className="flex items-center gap-1 text-xs text-slate-500">fila e métricas do setor<LegTv titulo={nome}>{LEGENDA_TV.setor}</LegTv></div>
                 </div>
-                {celula("Fila aguardando", m.aguardando, corFila, m.aguardando ? `+ antigo: ${fmtMinutes(m.maisAntigoMin)}` : "sem espera")}
-                {celula("Em atendimento", m.emAtendimento, "text-blue-400")}
-                {celula("Finalizados hoje", m.finalizadosHoje, "text-emerald-400")}
-                {celula("TMR", fmtMinutes(m.tmrMin), m.tmrMin > THRESH.tmrTargetMin ? "text-red-400" : "text-white", `meta ${THRESH.tmrTargetMin}min`)}
-                {celula("TMA hoje", fmtMinutes(m.tmaMin), m.tmaMin > THRESH.tmaTargetMin ? "text-amber-400" : "text-white", `meta ${THRESH.tmaTargetMin}min`)}
-                {celula("Operadores online", m.operadoresOnline, m.operadoresOnline ? "text-emerald-400" : "text-slate-500")}
+                {celula("Fila aguardando", m.aguardando, corFila, m.aguardando ? `+ antigo: ${fmtMinutes(m.maisAntigoMin)}` : "sem espera", LEGENDA_TV.aguardando)}
+                {celula("Em atendimento", m.emAtendimento, "text-blue-400", undefined, LEGENDA_TV.emAtendimento)}
+                {celula("Finalizados hoje", m.finalizadosHoje, "text-emerald-400", undefined, LEGENDA_TV.finalizados)}
+                {celula("TMR", fmtMinutes(m.tmrMin), m.tmrMin > THRESH.tmrTargetMin ? "text-red-400" : "text-white", `meta ${THRESH.tmrTargetMin}min`, LEGENDA_TV.tmr)}
+                {celula("TMA hoje", fmtMinutes(m.tmaMin), m.tmaMin > THRESH.tmaTargetMin ? "text-amber-400" : "text-white", `meta ${THRESH.tmaTargetMin}min`, LEGENDA_TV.tma)}
+                {celula("Operadores online", m.operadoresOnline, m.operadoresOnline ? "text-emerald-400" : "text-slate-500", undefined, LEGENDA_TV.online)}
                 <div className="min-w-0">
-                  <div className="text-[11px] text-slate-500 font-bold uppercase tracking-widest">Próximos da fila</div>
+                  <div className="flex items-center gap-1 text-[11px] text-slate-500 font-bold uppercase tracking-widest">Próximos da fila<LegTv titulo="Próximos da fila">{LEGENDA_TV.proximos}</LegTv></div>
                   {m.proximos.length === 0 ? (
                     <div className="text-sm text-slate-500 mt-1">Ninguém esperando</div>
                   ) : (
@@ -1038,7 +1078,7 @@ function PainelTvPage() {
               {isVisible("ranking") && wrap("ranking", (
                 <div className="bg-slate-900/40 border border-slate-800 rounded-xl p-5 min-w-0 overflow-hidden">
                   <h3 className="font-bold uppercase tracking-widest text-emerald-400 text-sm flex items-center gap-2 mb-3">
-                    <Users className="h-4 w-4" /> Distribuição de chamados
+                    <Users className="h-4 w-4" /> Distribuição de chamados <LegTv titulo="Distribuição de chamados">{LEGENDA_TV.distribuicao}</LegTv>
                   </h3>
                   {ranking.length === 0 ? (
                     <div className="py-6 text-center text-slate-500 text-sm">Sem operadores com chamados em aberto.</div>
@@ -1079,7 +1119,7 @@ function PainelTvPage() {
               <h3 className={cn("font-black uppercase tracking-widest mb-4 flex items-center gap-2 text-sm",
                 waiting.length >= THRESH.queueRedMin ? "text-red-500" : "text-amber-400")}>
                 <span className={cn("w-3 h-3 rounded-full", waiting.length > 0 ? "bg-red-600 animate-ping" : "bg-slate-600")} />
-                Fila Crítica
+                Fila Crítica <LegTv titulo="Fila crítica">{LEGENDA_TV.critica}</LegTv>
                 <span className="ml-auto font-mono font-bold text-slate-300 bg-slate-800/60 px-2 rounded text-sm">{waiting.length}</span>
               </h3>
               <ScrollArea className="grow max-h-[420px]">
@@ -1213,7 +1253,7 @@ function GraficoTmaMeta({ resumo }: { resumo: ReturnType<typeof resumoTma> }) {
     >
       <div className="flex flex-col justify-center gap-4">
         <div className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-slate-400">
-          <Clock className="h-5 w-5" /> Tempo médio de atendimento — hoje
+          <Clock className="h-5 w-5" /> Tempo médio de atendimento — hoje <LegTv grande titulo="Tempo médio de atendimento × meta">{LEGENDA_TV.tmaGrafico}</LegTv>
         </div>
         <div className={cn("text-[120px] font-black leading-none tabular-nums", corMedia)}>
           {resumo.qtd ? fmtMin(resumo.media) : "—"}

@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Coins, Sparkles, Trophy, Target } from "lucide-react";
 import { levelFromXp } from "@/lib/gamif-rules";
+import { InfoTip } from "@/components/ui/info-tip";
 import { useMyUserId, useRanking, useGamifSettings, fmtDate } from "@/components/gamificacao/gamif-data";
 
 /** Resumo da Gamificação de um usuário (o logado, se userId não vier): saldo, XP, nível, lançamentos e missões. */
@@ -27,14 +28,14 @@ export function GamifResumo({ userId, limite = 10 }: { userId?: string; limite?:
   return (
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-4">
-        <Stat icon={Coins} label={settings?.coin_name ?? "AtentaCoins"} value={mine?.coins ?? 0} />
-        <Stat icon={Sparkles} label="XP" value={mine?.xp ?? 0} />
-        <Stat icon={Trophy} label="Posição no ranking" value={pos > 0 ? `${pos}º` : "—"} />
-        <Card><CardContent className="pt-6 space-y-2"><div className="text-sm text-muted-foreground">Nível {level}</div><Progress value={progress * 100} /></CardContent></Card>
+        <Stat icon={Coins} label={settings?.coin_name ?? "AtentaCoins"} value={mine?.coins ?? 0} legenda="Saldo de moedas ganhas nas metas, missões e lançamentos da gamificação, menos o que você já trocou na loja de prêmios." />
+        <Stat icon={Sparkles} label="XP" value={mine?.xp ?? 0} legenda="Pontos de experiência acumulados. Sobem junto com as moedas, mas não são gastos na loja: servem para o nível e o ranking." />
+        <Stat icon={Trophy} label="Posição no ranking" value={pos > 0 ? `${pos}º` : "—"} legenda="Sua colocação entre os colaboradores pela quantidade de XP." />
+        <Card><CardContent className="pt-6 space-y-2"><div className="flex items-center gap-1 text-sm text-muted-foreground">Nível {level}<InfoTip titulo="Nível">{`O nível sobe a cada ${settings?.xp_per_level ?? "certa quantidade de"} XP. A barra mostra quanto falta para o próximo nível.`}</InfoTip></div><Progress value={progress * 100} /></CardContent></Card>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-base">Últimos lançamentos</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2">Últimos lançamentos<InfoTip titulo="Últimos lançamentos">Moedas e XP mais recentes que você recebeu, com a data e o motivo (meta ou lançamento do gestor).</InfoTip></CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {entries.length === 0 && <p className="text-sm text-muted-foreground">Nenhum lançamento ainda.</p>}
             {entries.map((e) => (
@@ -46,7 +47,7 @@ export function GamifResumo({ userId, limite = 10 }: { userId?: string; limite?:
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2"><Target className="h-4 w-4" />Missões ativas</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2"><Target className="h-4 w-4" />Missões ativas<InfoTip titulo="Missões ativas">Desafios abertos no momento, com a recompensa em moedas e XP e o prazo para cumprir.</InfoTip></CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {missions.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma missão ativa.</p>}
             {missions.map((m) => (
@@ -62,8 +63,8 @@ export function GamifResumo({ userId, limite = 10 }: { userId?: string; limite?:
   );
 }
 
-function Stat({ icon: Icon, label, value }: { icon: typeof Coins; label: string; value: number | string }) {
+function Stat({ icon: Icon, label, value, legenda }: { icon: typeof Coins; label: string; value: number | string; legenda?: string }) {
   return (
-    <Card><CardContent className="pt-6 flex items-center gap-3"><Icon className="h-8 w-8 text-primary" /><div><div className="text-sm text-muted-foreground">{label}</div><div className="text-2xl font-bold">{value}</div></div></CardContent></Card>
+    <Card><CardContent className="pt-6 flex items-center gap-3"><Icon className="h-8 w-8 text-primary" /><div><div className="flex items-center gap-1 text-sm text-muted-foreground">{label}{legenda && <InfoTip titulo={label}>{legenda}</InfoTip>}</div><div className="text-2xl font-bold">{value}</div></div></CardContent></Card>
   );
 }

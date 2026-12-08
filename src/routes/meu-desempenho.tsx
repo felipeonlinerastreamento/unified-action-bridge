@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { OperatorPerformanceTab } from "@/components/relatorios/operator-performance-tab";
 import { GamifResumo } from "@/components/gamificacao/gamif-resumo";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
+import { InfoTip } from "@/components/ui/info-tip";
 
 type Busca = { operador?: string; dias?: number };
 
@@ -91,7 +92,7 @@ function MeuDesempenho() {
 
         {operadorId && (
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">Gamificação</CardTitle></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2">Gamificação<InfoTip titulo="Gamificação">Seu saldo de moedas, XP, nível e posição no programa de gamificação, com os últimos lançamentos e as missões abertas.</InfoTip></CardTitle></CardHeader>
             <CardContent><GamifResumo userId={operadorId} limite={5} /></CardContent>
           </Card>
         )}

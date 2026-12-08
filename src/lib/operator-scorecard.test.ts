@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comparacaoMedia, horasLogadas, montarBoletins, notaComposta, notaRelativa, PESOS_PADRAO, semanaDe } from "./operator-scorecard.ts";
+import { comparacaoMedia, horasLogadas, montarBoletins, motivoQuadrante, notaComposta, notaRelativa, PESOS_PADRAO, semanaDe } from "./operator-scorecard.ts";
 
 test("nota relativa respeita o sentido e empates", () => {
   assert.equal(notaRelativa(10, [10, 20, 30], "menor"), 100);
@@ -45,4 +45,21 @@ test("horas logadas e semana", () => {
   ]);
   assert.equal(h.get("a"), 2.5);
   assert.equal(semanaDe("2026-11-26T15:00:00Z"), "2026-11-23");
+});
+
+const opQ = (id: string, resolvidos: number, csat: number) => ({ operatorId: id, operatorName: id, valores: { resolvidos, csat } });
+
+test("motivoQuadrante explica cada perfil com o valor e a mediana da equipe", () => {
+  const bs = montarBoletins([opQ("a", 50, 4.9), opQ("b", 10, 4.8), opQ("c", 40, 3), opQ("d", 5, 2)]);
+  const de = (id: string) => bs.find((x) => x.operatorId === id)!;
+  assert.equal(de("a").quadrante, "Referência");
+  assert.equal(motivoQuadrante(de("a"), bs), "Muito volume e boa qualidade: finalizou 50 (mediana da equipe 25) e qualidade 100 (mediana 50).");
+  assert.match(motivoQuadrante(de("d"), bs)!, /^Volume e qualidade abaixo da equipe: finalizou 5, abaixo da mediana da equipe \(25\)/);
+  assert.match(motivoQuadrante(de("c"), bs)!, /^Muito volume, mas qualidade abaixo da equipe/);
+  assert.match(motivoQuadrante(de("b"), bs)!, /^Boa qualidade, mas volume abaixo da equipe/);
+});
+
+test("motivoQuadrante: sem perfil, sem motivo", () => {
+  const um = montarBoletins([opQ("x", 3, 4)]);
+  assert.equal(motivoQuadrante(um[0], um), null);
 });

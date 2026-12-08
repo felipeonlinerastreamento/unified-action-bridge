@@ -19,10 +19,11 @@ import { ColumnFilterHeader } from "@/components/data-table/column-filter-header
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
 import {
-  DEF, DIMENSOES, METRICAS, PESOS_PADRAO, comparacaoMedia, formatarValor, mediaEquipe, montarBoletins,
+  DEF, DIMENSOES, LEGENDAS_BOLETIM, METRICAS, PESOS_PADRAO, comparacaoMedia, formatarValor, mediaEquipe, montarBoletins, motivoQuadrante,
   type Boletim, type Dimensao, type MetricaId, type ValoresOperador,
 } from "@/lib/operator-scorecard";
 import { formatDuration } from "@/lib/operator-metrics";
+import { InfoTip } from "@/components/ui/info-tip";
 
 export type Semana = { semana: string; resolvidos: number; tmaMs: number | null; tmprMs: number | null; csat: number | null };
 export type PorCategoria = { categoria: string; qtd: number; tmaMs: number | null; tmaEquipeMs: number | null };
@@ -99,19 +100,25 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
             <CardContent className="pt-4 flex flex-wrap items-center gap-6">
               <div>
                 <div className="text-lg font-semibold">{b.operatorName}</div>
-                <div className="text-xs text-muted-foreground">{posicao ? `${posicao}º de ${comNota} na nota composta${fixo ? ` (${rotuloEquipe})` : ""}` : "Sem dados suficientes para a nota"}</div>
+                <div className="flex items-center gap-1 text-xs text-muted-foreground">{posicao ? `${posicao}º de ${comNota} na nota composta${fixo ? ` (${rotuloEquipe})` : ""}` : "Sem dados suficientes para a nota"}<InfoTip titulo="Posição">{LEGENDAS_BOLETIM.posicao}</InfoTip></div>
               </div>
               <div className="text-center">
                 <div className={`text-3xl font-bold ${corNota(b.nota)}`}>{b.nota ?? "—"}</div>
-                <div className="text-[11px] text-muted-foreground">Nota (0–100)</div>
+                <div className="flex items-center justify-center gap-1 text-[11px] text-muted-foreground">Nota (0–100)<InfoTip titulo="Nota (0–100)">{LEGENDAS_BOLETIM.nota}</InfoTip></div>
               </div>
               {DIMENSOES.map((dm) => (
                 <div key={dm.id} className="text-center">
                   <div className={`text-xl font-semibold ${corNota(b.dimensoes[dm.id])}`}>{b.dimensoes[dm.id] ?? "—"}</div>
-                  <div className="text-[11px] text-muted-foreground">{dm.rotulo}</div>
+                  <div className="flex items-center justify-center gap-1 text-[11px] text-muted-foreground">{dm.rotulo}<InfoTip titulo={dm.rotulo}>{dm.legenda}</InfoTip></div>
                 </div>
               ))}
-              {b.quadrante && <Badge variant={COR_QUADRANTE[b.quadrante] as any}>{b.quadrante}</Badge>}
+              {b.quadrante && (
+                <div className="flex min-w-[240px] flex-1 items-start gap-2">
+                  <Badge variant={COR_QUADRANTE[b.quadrante] as any} className="shrink-0">{b.quadrante}</Badge>
+                  <span className="text-xs text-muted-foreground">{motivoQuadrante(b, boletins)}</span>
+                  <InfoTip titulo="Perfil">{LEGENDAS_BOLETIM.quadrante}</InfoTip>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -122,7 +129,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
               return (
                 <Card key={m.id}>
                   <CardContent className="p-3 space-y-1">
-                    <div className="text-[11px] text-muted-foreground leading-tight">{m.rotulo}</div>
+                    <div className="flex items-start justify-between gap-1 text-[11px] text-muted-foreground leading-tight"><span>{m.rotulo}</span><InfoTip titulo={m.rotulo}>{`${m.legenda}\n\n${LEGENDAS_BOLETIM.card}`}</InfoTip></div>
                     <div className="flex items-center gap-1 text-lg font-semibold">{formatarValor(v, m.formato)}<Seta c={c} /></div>
                     <div className="text-[11px] text-muted-foreground">{fixo ? "Média" : "Equipe"}: {formatarValor(media[m.id], m.formato)}</div>
                   </CardContent>
@@ -133,7 +140,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ThumbsUp className="h-4 w-4 text-green-600" />Pontos fortes</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><ThumbsUp className="h-4 w-4 text-green-600" />Pontos fortes<InfoTip titulo="Pontos fortes">{LEGENDAS_BOLETIM.fortes}</InfoTip></CardTitle></CardHeader>
               <CardContent className="text-sm space-y-1">
                 {b.fortes.length ? b.fortes.map((id) => (
                   <div key={id}>• <b>{DEF[id].rotulo}</b>: {formatarValor(b.valores[id], DEF[id].formato)} (equipe {formatarValor(media[id], DEF[id].formato)})</div>
@@ -141,7 +148,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Target className="h-4 w-4 text-amber-600" />Pontos a desenvolver</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Target className="h-4 w-4 text-amber-600" />Pontos a desenvolver<InfoTip titulo="Pontos a desenvolver">{LEGENDAS_BOLETIM.aDesenvolver}</InfoTip></CardTitle></CardHeader>
               <CardContent className="text-sm space-y-2">
                 {b.aDesenvolver.length ? b.aDesenvolver.map((id) => (
                   <div key={id}>
@@ -155,7 +162,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
 
           {d && d.semanas.length > 0 && (
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Evolução semana a semana</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2">Evolução semana a semana<InfoTip titulo="Evolução semana a semana">{LEGENDAS_BOLETIM.evolucao}</InfoTip></CardTitle></CardHeader>
               <CardContent>
                 <ChartContainer config={cfg} className="h-[240px] w-full">
                   <LineChart data={d.semanas.map((s) => ({
@@ -182,7 +189,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Por categoria de chamado</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2">Por categoria de chamado<InfoTip titulo="Por categoria de chamado">{LEGENDAS_BOLETIM.categorias}</InfoTip></CardTitle></CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader><TableRow><TableHead>Categoria</TableHead><TableHead>Finalizados</TableHead><TableHead>TMA dele</TableHead><TableHead>TMA equipe</TableHead><TableHead /></TableRow></TableHeader>
@@ -201,7 +208,7 @@ export function BoletimIndividual({ boletins, valores, detalhe, operadorId, onOp
               </CardContent>
             </Card>
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm">Horários em que mais atende</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2">Horários em que mais atende<InfoTip titulo="Horários em que mais atende">{LEGENDAS_BOLETIM.horarios}</InfoTip></CardTitle></CardHeader>
               <CardContent>
                 {d?.horas.some((h) => h.qtd > 0) ? (
                   <div className="flex items-end gap-1 h-40">
@@ -288,7 +295,7 @@ export function ComparativoOperadores({ boletins: boletinsTodos, valores: valore
     if (id === "operador") return <TableCell key={id} className="text-xs font-medium whitespace-nowrap">{b.operatorName}</TableCell>;
     if (id === "setor") return <TableCell key={id} className="text-xs text-muted-foreground">{setoresDoOp(b.operatorId).join(", ")}</TableCell>;
     if (id === "nota") return <TableCell key={id} className={`text-xs font-semibold ${corNota(b.nota)}`}>{b.nota ?? "—"}</TableCell>;
-    if (id === "quadrante") return <TableCell key={id} className="text-xs">{b.quadrante ? <Badge variant={COR_QUADRANTE[b.quadrante] as any}>{b.quadrante}</Badge> : "—"}</TableCell>;
+    if (id === "quadrante") return <TableCell key={id} className="text-xs" title={motivoQuadrante(b, boletins) ?? undefined}>{b.quadrante ? <Badge variant={COR_QUADRANTE[b.quadrante] as any}>{b.quadrante}</Badge> : "—"}</TableCell>;
     if (id.startsWith("dim_")) { const v = b.dimensoes[id.slice(4) as Dimensao]; return <TableCell key={id} className={`text-xs ${corNota(v)}`}>{v ?? "—"}</TableCell>; }
     const m = DEF[id as MetricaId];
     const c = comparacaoMedia(b.valores[m.id], media[m.id], m.sentido);
