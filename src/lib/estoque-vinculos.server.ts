@@ -29,6 +29,30 @@ export function equipId(e: any): string {
 }
 
 
+/**
+ * Corpo do PUT /veiculos/{key} do GSystem (VeiculoAtualizacao): Tipo, Placa, Marca, Modelo, Cor, anos, Renavam e
+ * Chassi do veículo atual; Plano e Periodicidade obrigatórios e null; Cliente, vencimento e mensalidade não vão
+ * (não podem ser alterados). Mandar o veículo inteiro como veio da consulta dava erro 500.
+ */
+export function corpoAtualizacaoVeiculo(v: any, extra: Record<string, unknown>) {
+  const texto = (x: any) => (x == null ? null : typeof x === "object" ? String(x.DisplayName ?? x.Nome ?? x.Codigo ?? "") || null : String(x));
+  const ano = (x: any) => (x == null || x === "" ? null : Number(x));
+  return {
+    Tipo: texto(v.Tipo),
+    Placa: v.Placa ?? null,
+    Marca: texto(v.Marca),
+    Modelo: texto(v.Modelo),
+    Cor: texto(v.Cor),
+    AnoFabricacao: ano(v.AnoFabricacao),
+    AnoModelo: ano(v.AnoModelo),
+    Renavam: v.Renavam ?? null,
+    Chassi: v.Chassi ?? null,
+    Plano: null,
+    Periodicidade: null,
+    ...extra,
+  };
+}
+
 export async function vincularPlacaCore(
   supabase: SupabaseClient<any>,
   userId: string,
@@ -69,8 +93,14 @@ export async function vincularPlacaCore(
       } else if (equipId(v[field]) !== serie) {
         throw new Error("Este equipamento não está vinculado a essa placa no GSystem.");
       }
-      const body = { ...v, [field]: data.operacao === "vincular" ? serie : null };
+      const body = corpoAtualizacaoVeiculo(v, { [field]: data.operacao === "vincular" ? serie : null });
       await gsystemApiFetch(`/veiculos/${encodeURIComponent(vKey)}`, "PUT", body);
+      // A API não documenta o campo do equipamento no PUT: confere se gravou de fato.
+      const depois = await findVeiculoByPlaca(data.placa);
+      const agora = depois ? equipId(depois[field]) : "";
+      if (data.operacao === "vincular" ? agora !== serie : agora === serie) {
+        throw new Error(`O GSystem aceitou a alteração do veículo, mas o equipamento não ficou ${data.operacao === "vincular" ? "vinculado" : "desvinculado"}. Faça o vínculo no GSystem e avise o suporte do Gestão.`);
+      }
 
       const newRaw = { ...raw, Status: data.operacao === "vincular" ? "Vinculado" : (raw.Chip ? "Disponível" : "Sem_Chip"), Placa: data.operacao === "vincular" ? log.placa : null };
       await supabaseAdmin.from("gsystem_equipamentos").update({ raw: newRaw }).eq("codigo", Number(data.codigo));
