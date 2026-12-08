@@ -75,6 +75,8 @@ export type ConfigAgente = {
   observe_only?: boolean;
   is_enabled?: boolean;
   permite_teste_manual?: boolean;
+  /** Robô ligado no canal inteiro do Seu Instalador (outra empresa), sem habilitar conversa por conversa. */
+  robo_seu_instalador_ativo?: boolean;
 };
 
 export function agenteDisponivel(cfg: ConfigAgente | null | undefined): boolean {
@@ -540,8 +542,12 @@ export async function processarAgente(chatId: string): Promise<void> {
     if (!cfg || !agenteDisponivel(cfg)) return;
 
     const emp = await contextoDaEmpresa(chat.channel_id);
-    // Outra empresa (Seu Instalador): o robô só atua onde foi habilitado na conversa (sem escuta e sem robô geral).
-    const geral = !emp.outra && !!cfg.is_enabled && !cfg.observe_only;
+    // Outra empresa (Seu Instalador): sem escuta; atua no canal inteiro só com a chave própria
+    // (dentro do expediente do robô) ou onde foi habilitado na conversa.
+    const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
+    const geral = emp.outra
+      ? !!cfg.robo_seu_instalador_ativo && isWithinBotWindow(cfg as any)
+      : !!cfg.is_enabled && !cfg.observe_only;
     const manual = !!cfg.permite_teste_manual && chat.robo_ativo === true;
     const escuta = !emp.outra && !geral && !manual && !!cfg.observe_only;
     if (!geral && !manual && !escuta) return;

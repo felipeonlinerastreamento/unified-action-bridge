@@ -57,6 +57,7 @@ type Settings = {
   ai_enabled: boolean;
   ai_min_confidence: number;
   permite_teste_manual?: boolean;
+  robo_seu_instalador_ativo?: boolean;
 };
 
 type Rule = {
@@ -808,6 +809,21 @@ export function BotAutoReplyConfig() {
                   />
                 </div>
                 <ConversasComRobo />
+              </div>
+
+              <div className="flex items-center justify-between rounded-lg border border-sky-300 bg-sky-50/40 p-4 dark:bg-sky-950/20">
+                <div>
+                  <Label className="text-base">Robô no WhatsApp do Seu Instalador</Label>
+                  <p className="text-sm text-muted-foreground">
+                    Responde todas as conversas do número do Seu Instalador (agendamento de serviços), no mesmo horário de
+                    funcionamento do robô — sem precisar habilitar conversa por conversa. Não consulta faturas, placas nem
+                    chamados da Online. Precisa do <b>modo conversa</b> ligado.
+                  </p>
+                </div>
+                <Switch
+                  checked={!!settings?.robo_seu_instalador_ativo}
+                  onCheckedChange={(v) => patchSettings({ robo_seu_instalador_ativo: v } as any)}
+                />
               </div>
 
               <ModoConversaRobo settings={settings as any} patchSettings={patchSettings as any} />
