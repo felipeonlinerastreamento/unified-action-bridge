@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AlertTriangle, CheckCircle2, Loader2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import {
-  NOMES_ACAO, NOME_SITUACAO, PERIODICIDADES, VEICULO_NOVO_VAZIO, avisosEquipamento, pendenciaAcao, placaNormal, placaValida,
+  NOMES_ACAO, NOME_SITUACAO, PERIODICIDADES, VEICULO_NOVO_VAZIO, avisosEquipamento, detectarSeries, pendenciaAcao, placaNormal, placaValida,
   validarVeiculoNovo, type EquipamentoResumo, type TipoAcao, type VeiculoNovoForm,
 } from "@/lib/acoes-equipamento";
 import {
@@ -25,7 +25,9 @@ const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-s
 type Placa = Awaited<ReturnType<typeof consultarPlacaAcao>>;
 
 /** Botão "Ações" no topo da conversa. */
-export function MenuAcoesEquipamento({ chatId, clienteDoc }: { chatId: string | null; clienteDoc?: string | null }) {
+export function MenuAcoesEquipamento({ chatId, clienteDoc, placas = [], textos = [] }: {
+  chatId: string | null; clienteDoc?: string | null; placas?: string[]; textos?: (string | null | undefined)[];
+}) {
   const [tipo, setTipo] = useState<TipoAcao | null>(null);
   return (
     <>
@@ -47,12 +49,14 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc }: { chatId: string | 
           <DropdownMenuItem onClick={() => setTipo("reparo")}>Reparo sem troca</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} onClose={() => setTipo(null)} />}
+      {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} placas={placas} textos={textos} onClose={() => setTipo(null)} />}
     </>
   );
 }
 
-function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: TipoAcao; chatId: string | null; clienteDoc: string; onClose: () => void }) {
+function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, placas, textos, onClose }: {
+  tipo: TipoAcao; chatId: string | null; clienteDoc: string; placas: string[]; textos: (string | null | undefined)[]; onClose: () => void;
+}) {
   const consultar = useServerFn(consultarPlacaAcao);
   const buscar = useServerFn(buscarEquipamentosAcao);
   const executar = useServerFn(executarAcaoEquipamento);
@@ -75,17 +79,29 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
   const retira = tipo === "retirada" || tipo === "troca_equipamento";
   const novoVeiculo = instala && infoPlaca?.existe === false;
 
-  const consultarPlaca = async () => {
+  // Sugestões da conversa: placas citadas (a do campo Placa primeiro) e séries que existem no espelho do GSystem.
+  const placasSugeridas = useMemo(() => [...new Set(placas.map(placaNormal).filter(placaValida))].slice(0, 6), [placas]);
+  const seriesTexto = useMemo(() => detectarSeries(textos), [textos]);
+  const sugeridos = useQuery({
+    queryKey: ["acao-equip-sugeridos", seriesTexto.join(",")],
+    queryFn: () => buscar({ data: { texto: "", series: seriesTexto } }),
+    enabled: seriesTexto.length > 0,
+    staleTime: 60_000,
+  });
+
+  const consultarPlaca = async (valor?: string) => {
+    const alvo = valor ?? placa;
+    if (valor) setPlaca(valor);
     setErro("");
     setInfoPlaca(null);
     setAntigos([]);
     setAntigo(null);
-    if (!placaValida(placa)) { setErro("Placa inválida."); return; }
+    if (!placaValida(alvo)) { setErro("Placa inválida."); return; }
     setConsultando(true);
     try {
-      const r = await consultar({ data: { placa } });
+      const r = await consultar({ data: { placa: alvo } });
       setInfoPlaca(r);
-      setVeiculoNovo((v) => ({ ...v, placa: placaNormal(placa) }));
+      setVeiculoNovo((v) => ({ ...v, placa: placaNormal(alvo) }));
       if (r.existe) {
         const series = [r.equipamento, r.secundario].filter(Boolean) as string[];
         if (series.length) {
@@ -156,6 +172,22 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
           />
         ) : (
           <div className="space-y-4">
+            {(placasSugeridas.length > 0 && precisaPlaca) || (sugeridos.data?.length && (instala || tipo === "troca_chip")) ? (
+              <section className="space-y-2 rounded-md border border-dashed p-2">
+                <p className="text-xs text-muted-foreground">Sugestões desta conversa (clique para usar):</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {precisaPlaca && placasSugeridas.map((p) => (
+                    <Button key={p} type="button" size="sm" variant={placaNormal(placa) === p ? "default" : "outline"} className="h-7 font-mono"
+                      onClick={() => void consultarPlaca(p)}>Placa {p}</Button>
+                  ))}
+                  {(instala || tipo === "troca_chip") && (sugeridos.data ?? []).map((e) => (
+                    <Button key={e.codigo} type="button" size="sm" variant={equip?.codigo === e.codigo ? "default" : "outline"} className="h-7 font-mono"
+                      title={`${e.modelo ?? ""}${e.chip ? " · com chip" : " · sem chip"}${e.placa ? ` · placa ${e.placa}` : ""}`}
+                      onClick={() => setEquip(e)}>Equip. {e.serie}</Button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
             {precisaPlaca && (
               <section className="space-y-2">
                 <Label>Placa</Label>

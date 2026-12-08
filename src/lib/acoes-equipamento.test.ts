@@ -77,3 +77,16 @@ test("nota interna da ação", () => {
   expect(t).toContain("Instalado: 222");
   expect(t).toContain("Seu Instalador não atualizado");
 });
+
+import { detectarSeries } from "./acoes-equipamento";
+test("séries da conversa: IMEI e números do equipamento, sem telefone nem ICCID", () => {
+  const msgs = [
+    "Equipamento antigo 865513072612910",
+    "me liga no 31 99561-5085 ou +55 31 3623-2190",
+    "chip 8955 0000 0000 0000 0001",
+    "serie nova: 3201.1234",
+    "865513072612910 de novo",
+  ];
+  expect(detectarSeries(msgs)).toEqual(["865513072612910", "32011234"]);
+  expect(detectarSeries([null, "", "sem números"])).toEqual([]);
+});

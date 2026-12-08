@@ -204,3 +204,27 @@ export function notaDaAcao(a: {
   l.push("Atualizado no GSystem e no Estoque. Seu Instalador não atualizado (sem OS ligada).");
   return l.join("\n");
 }
+
+/**
+ * Números da conversa que podem ser série/IMEI de equipamento: sequências de 6 a 20 dígitos (aceita
+ * espaço, ponto ou hífen no meio), sem telefone (10–13 dígitos começando com 55 ou DDD seguido de 9) nem
+ * ICCID de chip (começa com 8955). Mais recentes primeiro, sem repetir. O servidor confere quais existem.
+ */
+export function detectarSeries(textos: (string | null | undefined)[], max = 10): string[] {
+  const vistos: string[] = [];
+  for (let i = textos.length - 1; i >= 0 && vistos.length < max; i--) {
+    const t = textos[i];
+    if (!t) continue;
+    const achados = t.match(/\d[\d .-]{4,24}\d/g) ?? [];
+    for (const a of achados.reverse()) {
+      const d = a.replace(/\D/g, "");
+      if (d.length < 6 || d.length > 20) continue;
+      if (d.startsWith("8955")) continue;
+      if (d.length >= 12 && d.length <= 13 && d.startsWith("55")) continue;
+      if ((d.length === 10 || d.length === 11) && /^[1-9]{2}9?\d{8}$/.test(d) && !/^\d{2}0/.test(d)) continue;
+      if (!vistos.includes(d)) vistos.push(d);
+      if (vistos.length >= max) break;
+    }
+  }
+  return vistos;
+}

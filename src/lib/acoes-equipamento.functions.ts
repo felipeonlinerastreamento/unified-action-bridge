@@ -44,12 +44,13 @@ export const consultarPlacaAcao = createServerFn({ method: "POST" })
 /** Busca equipamentos no espelho do GSystem pela série, com a situação da Disponibilidade Física. */
 export const buscarEquipamentosAcao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ texto: z.string().max(60).default(""), series: z.array(z.string().max(60)).max(5).optional() }).parse)
+  .inputValidator(z.object({ texto: z.string().max(60).default(""), series: z.array(z.string().max(60)).max(12).optional() }).parse)
   .handler(async ({ data, context }): Promise<EquipamentoResumo[]> => {
     const sb = context.supabase as any;
     let q = sb.from("gsystem_equipamentos").select("codigo, serie, equipamento, raw").limit(20);
     if (data.series?.length) {
-      const ors = data.series.map((s) => `equipamento.eq.${s.replace(/[^0-9A-Za-z-]/g, "")}`).join(",");
+      const ors = data.series.flatMap((s) => { const v = s.replace(/[^0-9A-Za-z-]/g, ""); return v ? [`equipamento.eq.${v}`, `serie.eq.${v}`] : []; }).join(",");
+      if (!ors) return [];
       q = q.or(ors);
     } else {
       const t = data.texto.replace(/[^0-9A-Za-z-]/g, "");

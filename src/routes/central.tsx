@@ -3958,7 +3958,12 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
                         {selectedChatId && !ehOutraEmpresa && (
-                          <MenuAcoesEquipamento chatId={selectedChatId} clienteDoc={(companyLookup as any)?.cnpj ?? null} />
+                          <MenuAcoesEquipamento
+                            chatId={selectedChatId}
+                            clienteDoc={(companyLookup as any)?.cnpj ?? null}
+                            placas={[ticketPlate, ...[...detectedPlates].reverse()].filter(Boolean)}
+                            textos={messages.map((m) => m.text)}
+                          />
                         )}
                         {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
                           <Button
