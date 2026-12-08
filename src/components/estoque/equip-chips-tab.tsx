@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChipFornecedoresDialog, useFornecedoresChip } from "@/components/estoque/chip-fornecedores-dialog";
-import { fornecedorDoChip, iccidDe } from "@/lib/chip-fornecedor";
+import { fornecedorDoChip, iccidDe, separarChip } from "@/lib/chip-fornecedor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -71,7 +71,8 @@ const COLUMNS: TableColumn<Row>[] = [
   { id: "placa", label: "Placa", value: (r) => r.placa ?? r.raw?.Placa },
   { id: "status", label: "Status", value: (r) => r.raw?.Status },
   { id: "serie", label: "Série/IMEI", value: (r) => r.equipamento ?? r.serie },
-  { id: "chip", label: "Chip", value: (r) => r.raw?.Chip },
+  { id: "chip", label: "ICCID", value: (r) => separarChip(r.raw?.Chip).iccid },
+  { id: "linha", label: "Número da linha", value: (r) => separarChip(r.raw?.Chip).numero },
   { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
   { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
   { id: "acessorios", label: "Acessórios", value: (r) => r.acessorios || "" },
@@ -258,7 +259,8 @@ export function EquipChipsTab() {
                   serie: <TableCell key="serie" className="font-mono text-xs">{r.equipamento ?? r.serie}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-xs">{x.Modelo ?? "—"}</TableCell>,
                   acessorios: <TableCell key="acessorios" className="text-xs max-w-[200px] truncate" title={r.acessorios ?? ""}>{r.acessorios || "—"}</TableCell>,
-                  chip: <TableCell key="chip" className="text-xs max-w-[180px] truncate" title={x.Chip ?? ""}>{x.Chip ?? "—"}</TableCell>,
+                  chip: <TableCell key="chip" className="text-xs font-mono whitespace-nowrap" title={x.Chip ?? ""}>{separarChip(x.Chip).iccid || "—"}</TableCell>,
+                  linha: <TableCell key="linha" className="text-xs whitespace-nowrap">{separarChip(x.Chip).numero || "—"}</TableCell>,
                   fornecedor_chip: <TableCell key="fornecedor_chip" className="text-xs">{r.fornecedorChip || "—"}</TableCell>,
                   status: <TableCell key="status"><Badge variant={linked ? "secondary" : "outline"}>{x.Status ?? "—"}</Badge></TableCell>,
                   placa: <TableCell key="placa" className="text-xs font-mono font-semibold">{r.placa ?? (placasLoading ? "…" : "—")}</TableCell>,
