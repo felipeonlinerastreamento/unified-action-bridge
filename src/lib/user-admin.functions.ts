@@ -160,6 +160,18 @@ export const updateUserName = createServerFn({ method: "POST" })
     return { success: true };
   });
 
+/** Outro login (diferente de `exceto`) já usa este e-mail? Percorre a lista do Auth em páginas. */
+async function emailDeOutroLogin(email: string, exceto: string): Promise<boolean> {
+  const alvo = email.trim().toLowerCase();
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error || !data?.users?.length) return false;
+    if (data.users.some((u) => u.id !== exceto && (u.email ?? "").toLowerCase() === alvo)) return true;
+    if (data.users.length < 1000) return false;
+  }
+  return false;
+}
+
 // Update user login e-mail (admin only). Confirms the new address right away so the
 // person can log in with it immediately; the old address stops working.
 export const updateUserEmail = createServerFn({ method: "POST" })
@@ -182,8 +194,11 @@ export const updateUserEmail = createServerFn({ method: "POST" })
       email_confirm: true,
     });
     if (error) {
-      const msg = /already|registered|exists|duplicate/i.test(error.message)
-        ? "Este e-mail já está em uso por outro usuário."
+      // O Auth às vezes responde só "Error updating user" quando o e-mail já é de outro login
+      // (o banco de logins é o mesmo do Seu Instalador). Confere antes de mostrar o erro genérico.
+      const outro = /already|registered|exists|duplicate/i.test(error.message) || (await emailDeOutroLogin(data.email, data.targetUserId));
+      const msg = outro
+        ? "Este e-mail já é login de outra conta (o login é o mesmo do Seu Instalador). Para usar essa conta no Gestão, crie o usuário com esse e-mail em Novo Usuário: o sistema liga o login que já existe."
         : `Erro ao alterar e-mail: ${error.message}`;
       throw new Error(msg);
     }
