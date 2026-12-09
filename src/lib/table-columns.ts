@@ -30,6 +30,18 @@ export function normalize(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
+/** Só letras e números (placa "ABC-1D23" = "abc1d23", telefone, CPF…). */
+function compacto(s: string): string {
+  return normalize(s).replace(/[^a-z0-9]/g, "");
+}
+
+/** "Contém" sem diferenciar acento, maiúscula nem pontuação (hífen, espaço, ponto). */
+export function contemTexto(valor: string, busca: string): boolean {
+  if (normalize(valor).includes(normalize(busca))) return true;
+  const b = compacto(busca);
+  return b.length > 0 && compacto(valor).includes(b);
+}
+
 /** Value shown/selected in the checkbox list for a cell. */
 export function optionKey(v: CellValue): string {
   const t = cellText(v);
@@ -48,7 +60,7 @@ export function activeFilterCount(filters: ColumnFilters): number {
 export function matchesFilter(v: CellValue, f: ColumnFilter | undefined): boolean {
   if (!isFilterActive(f)) return true;
   const text = cellText(v);
-  if (f!.text && f!.text.trim() && !normalize(text).includes(normalize(f!.text))) return false;
+  if (f!.text && f!.text.trim() && !contemTexto(text, f!.text)) return false;
   if (Array.isArray(f!.values) && !f!.values.includes(optionKey(v))) return false;
   return true;
 }
