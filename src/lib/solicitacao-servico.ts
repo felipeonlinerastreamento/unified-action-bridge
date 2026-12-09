@@ -72,7 +72,8 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
   linhas.push(`• Contato responsável: ${String(d.contatoNome).trim()} — ${String(d.contatoTelefone).trim()}`);
   linhas.push(`• Placa: ${String(d.placa).toUpperCase().replace(/[^A-Z0-9]/g, "")}`);
   if (precisaEquipamento(tipo)) {
-    linhas.push(`• ID do equipamento: ${String(d.equipamentoId ?? "").trim()}`);
+    const ids = String(d.equipamentoId ?? "").trim();
+    linhas.push(`• ${ids.includes(",") ? "IDs dos equipamentos" : "ID do equipamento"}: ${ids}`);
     linhas.push(`• Local de ocultação: ${String(d.localOcultacao ?? "").trim()}`);
   }
   return linhas.join("\n");

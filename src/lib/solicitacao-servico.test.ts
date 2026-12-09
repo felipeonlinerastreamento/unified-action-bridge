@@ -37,3 +37,8 @@ test("textoChecklist da manutenção traz procedimentos e dados", () => {
   expect(t).toContain("• Placa: ABC1D23");
   expect(t).toContain("• ID do equipamento: 202604-0001");
 });
+
+test("textoChecklist com dois equipamentos", () => {
+  const t = textoChecklist("retirada", { ...base, equipamentoId: "120023, 124720", localOcultacao: "painel" });
+  expect(t).toContain("• IDs dos equipamentos: 120023, 124720");
+});

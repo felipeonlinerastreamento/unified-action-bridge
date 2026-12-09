@@ -29,6 +29,14 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
   });
   const [buscando, setBuscando] = useState(false);
   const [avisoPlaca, setAvisoPlaca] = useState("");
+  // Equipamentos da placa no GSystem (principal e secundário): com dois, escolhe um ou os dois.
+  const [equipsDaPlaca, setEquipsDaPlaca] = useState<string[]>([]);
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const marcar = (id: string) => {
+    const novo = marcados.includes(id) ? marcados.filter((x) => x !== id) : [...marcados, id];
+    setMarcados(novo);
+    set({ equipamentoId: equipsDaPlaca.filter((x) => novo.includes(x)).join(", ") });
+  };
   const [enviando, setEnviando] = useState(false);
   const [tentou, setTentou] = useState(false);
   const set = (p: Partial<DadosSolicitacao>) => setD((x) => ({ ...x, ...p }));
@@ -38,12 +46,22 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
   const usarPlaca = async (placa: string) => {
     set({ placa });
     setAvisoPlaca("");
+    setEquipsDaPlaca([]);
+    setMarcados([]);
     if (!comEquipamento || placa.replace(/[^A-Za-z0-9]/g, "").length < 7) return;
     setBuscando(true);
     try {
       const r: any = await consultar({ data: { placa } });
       if (!r.existe) setAvisoPlaca("Placa não encontrada no GSystem: informe o ID do equipamento.");
-      else if (r.equipamento) { set({ placa: r.placa, equipamentoId: r.equipamento }); setAvisoPlaca(`Equipamento instalado: ${r.equipamento}${r.modelo ? ` · ${r.modelo}` : ""}`); }
+      else if (r.equipamento) {
+        const equips = [r.equipamento, r.secundario].filter(Boolean) as string[];
+        setEquipsDaPlaca(equips);
+        setMarcados(equips.length === 1 ? equips : []);
+        set({ placa: r.placa, equipamentoId: equips.length === 1 ? equips[0] : "" });
+        setAvisoPlaca(equips.length > 1
+          ? `A placa tem ${equips.length} equipamentos${r.modelo ? ` · ${r.modelo}` : ""}: marque um ou os dois.`
+          : `Equipamento instalado: ${r.equipamento}${r.modelo ? ` · ${r.modelo}` : ""}`);
+      }
       else setAvisoPlaca(`Placa encontrada no GSystem (código ${r.codigo}${r.cliente ? `, ${r.cliente}` : ""}${r.situacao ? `, ${r.situacao}` : ""}), mas sem equipamento vinculado nela: informe o ID do equipamento.`);
     } catch (e: any) {
       setAvisoPlaca(e?.message ?? "Não consegui consultar a placa.");
@@ -121,6 +139,19 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
             </div>
             {avisoPlaca && <p className="text-xs text-muted-foreground">{avisoPlaca}</p>}
           </section>
+
+          {comEquipamento && equipsDaPlaca.length > 1 && (
+            <section className="space-y-1">
+              <Label>Equipamentos da {NOMES_SOLICITACAO[tipo].toLowerCase()}</Label>
+              {equipsDaPlaca.map((id, i) => (
+                <label key={id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={marcados.includes(id)} onChange={() => marcar(id)} />
+                  <span className="font-mono">{id}</span>
+                  <span className="text-xs text-muted-foreground">{i === 0 ? "principal" : "secundário"}</span>
+                </label>
+              ))}
+            </section>
+          )}
 
           {comEquipamento && (
             <section className="grid gap-3 sm:grid-cols-2">
