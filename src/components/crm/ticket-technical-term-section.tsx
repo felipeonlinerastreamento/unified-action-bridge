@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardCheck, Plus } from "lucide-react";
+import { ClipboardCheck, FileText, Loader2, Plus } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { gerarRelatorioTermoFn } from "@/lib/technical-terms.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
@@ -47,7 +50,7 @@ export function TicketTechnicalTermSection({ ticket, categories }: Props) {
     queryFn: async () => {
       const { data } = await supabase
         .from("technical_service_terms")
-        .select("id, seq, service_type, service_label, term_label, status, responsible_name, responsible_phone, responsible_email, responded_at, responder_note, superseded_by")
+        .select("*")
         .eq("ticket_id", ticket.id)
         .order("created_at", { ascending: false });
       return data || [];
@@ -92,6 +95,7 @@ export function TicketTechnicalTermSection({ ticket, categories }: Props) {
           </Badge>
           <span className="text-muted-foreground">{t.responsible_name}</span>
           {t.status === "recusado" && t.responder_note && <span className="text-destructive">— {t.responder_note}</span>}
+          {t.responded_at && <RelatorioTermoButton termId={t.id} path={t.evidence_report_path ?? null} ticketId={ticket.id} />}
         </div>
       ))}
       {latest && <TechProtocolActions ticket={{ id: ticket.id, status: ticket.status ?? "aberto", tech_stage: ticket.tech_stage }} term={latest} onNewTerm={() => setOpen(true)} />}
@@ -121,5 +125,40 @@ export function TicketTechnicalTermSection({ ticket, categories }: Props) {
         onCreated={() => qc.invalidateQueries({ queryKey: ["technical-terms", "ticket", ticket.id] })}
       />
     </div>
+  );
+}
+
+/** Abre o relatório de aceite/recusa do termo; se ainda não existe (termo antigo), gera e anexa ao chamado. */
+function RelatorioTermoButton({ termId, path, ticketId }: { termId: string; path: string | null; ticketId: string }) {
+  const gerar = useServerFn(gerarRelatorioTermoFn);
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const abrir = async () => {
+    setBusy(true);
+    // Abre a aba antes do await para o navegador não bloquear como pop-up.
+    const aba = window.open("", "_blank");
+    try {
+      let p = path;
+      if (!p) {
+        const r = await gerar({ data: { id: termId } });
+        p = r.path;
+        toast.success("Relatório gerado e anexado ao chamado");
+        qc.invalidateQueries({ queryKey: ["technical-terms", "ticket", ticketId] });
+        qc.invalidateQueries({ queryKey: ["ticket-attachments", ticketId] });
+      }
+      const { data, error } = await supabase.storage.from("ticket-attachments").createSignedUrl(p, 600);
+      if (error || !data?.signedUrl) throw new Error("Não foi possível abrir o relatório.");
+      if (aba) aba.location.href = data.signedUrl; else window.open(data.signedUrl, "_blank");
+    } catch (e: any) {
+      aba?.close();
+      toast.error(e?.message || "Falha ao gerar o relatório");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={abrir} disabled={busy} title="Relatório de evidência do aceite/recusa">
+      {busy ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <FileText className="h-3 w-3 mr-1" />} {path ? "Relatório" : "Gerar relatório"}
+    </Button>
   );
 }

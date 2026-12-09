@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { getPublicTerm, respondToTerm, unlockPublicTerm } from "@/lib/technical-terms.functions";
+import { coletarEvidencia } from "@/lib/termo-evidencia-client";
 import { formatCpf, formatDateBR, isValidCpf } from "@/lib/crm-proposal";
 import defaultLogo from "@/assets/logo-online-rastreamento.png";
 
@@ -174,7 +175,8 @@ function UnlockedTerm({ token, cpf, data, onRefresh }: { token: string; cpf: str
     if (needReason && !note.trim()) return setError("Conte o motivo da recusa.");
     setSending(true);
     try {
-      await respond({ data: { token, cpf, decision, name: decision === "reject" ? name.trim() : "", note: note.trim() } });
+      const evidencia = await coletarEvidencia().catch(() => undefined);
+      await respond({ data: { token, cpf, decision, name: decision === "reject" ? name.trim() : "", note: note.trim(), evidencia } });
       await onRefresh();
       setDecision(null);
     } catch (e: any) {
@@ -283,7 +285,8 @@ function UnlockedTerm({ token, cpf, data, onRefresh }: { token: string; cpf: str
             <DialogDescription>
               {decision === "accept"
                 ? "Ao confirmar, você declara estar de acordo com este termo e autoriza o serviço técnico."
-                : "Sua resposta será enviada à nossa equipe."}
+                : "Sua resposta será enviada à nossa equipe."}{" "}
+              Para registro, o celular pode pedir permissão para informar sua localização (opcional).
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
