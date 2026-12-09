@@ -1,3 +1,4 @@
+import { AvisoChamadosPlaca } from "@/components/atendimentos/aviso-chamados-placa";
 import { useState, useMemo, useCallback, useEffect } from "react";
 
 function useDebouncedValue<T>(value: T, delay: number): T {
@@ -920,6 +921,7 @@ export function TicketCreateDialog({ open, onClose, onCreated }: TicketCreateDia
                 placeholder="ABC1D23"
                 maxLength={8}
               />
+              <AvisoChamadosPlaca placas={[plate]} />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">

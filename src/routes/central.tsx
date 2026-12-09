@@ -170,6 +170,7 @@ import {
   type TesteEquipamentoData,
 } from "@/hooks/use-teste-equipamento-settings";
 import { TesteEquipamentoFields } from "@/components/atendimentos/teste-equipamento-fields";
+import { AvisoChamadosPlaca } from "@/components/atendimentos/aviso-chamados-placa";
 import { ProtocoloTesteCampo, type ProtocoloTeste, type ResultadoTeste } from "@/components/central/protocolo-teste-campo";
 import { recordTechTestResult } from "@/lib/technical-terms.functions";
 import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
@@ -6160,6 +6161,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 detectadas={detectedPlates}
                 semVariosChamados={!!linkedTicketId}
               />
+              {!linkedTicketId && <AvisoChamadosPlaca placas={placasFinalizar} excluirIds={[currentTicket?.id]} />}
             </div>
 
             {(() => {
