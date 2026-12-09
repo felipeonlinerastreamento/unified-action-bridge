@@ -180,8 +180,8 @@ async function escolherOperadorDoSetor(admin: any, setor: string): Promise<{ id:
 }
 
 async function nomeDoUsuario(admin: any, userId: string): Promise<string | null> {
-  const { data } = await admin.from("profiles").select("full_name").eq("user_id", userId).maybeSingle();
-  return (data?.full_name as string | null) || null;
+  const { data } = await admin.from("profiles").select("name").eq("user_id", userId).maybeSingle();
+  return (data?.name as string | null) || null;
 }
 
 export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: "accept" | "reject", resumo: string): Promise<boolean> {
