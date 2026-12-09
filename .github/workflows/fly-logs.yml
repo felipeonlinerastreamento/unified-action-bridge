@@ -1,7 +1,10 @@
-# Mostra as últimas linhas de log do app do Gestão no Fly (diagnóstico). Rodar à mão: Actions › Logs do app no Fly.
+# Mostra as últimas linhas de log do app do Gestão no Fly (diagnóstico). Dispara quando scripts/teste/fly-logs.txt muda.
 name: Logs do app no Fly
 on:
   workflow_dispatch:
+  push:
+    branches: [migracao-supabase-proprio]
+    paths: [scripts/teste/fly-logs.txt]
 jobs:
   logs:
     runs-on: ubuntu-latest
