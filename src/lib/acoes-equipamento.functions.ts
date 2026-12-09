@@ -58,6 +58,7 @@ export const consultarPlacaAcao = createServerFn({ method: "POST" })
       existe: true as const,
       placa: placaNormal(v.Placa ?? data.placa),
       codigo: String(cod ?? ""),
+      situacao: v.Status ? String(v.Status) : null,
       cliente: nomeCliente(v.Cliente),
       equipamento: await resolver(v.Equipamento),
       secundario: await resolver(v.EquipamentoSecundario),

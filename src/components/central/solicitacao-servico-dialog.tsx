@@ -44,7 +44,7 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
       const r: any = await consultar({ data: { placa } });
       if (!r.existe) setAvisoPlaca("Placa não encontrada no GSystem: informe o ID do equipamento.");
       else if (r.equipamento) { set({ placa: r.placa, equipamentoId: r.equipamento }); setAvisoPlaca(`Equipamento instalado: ${r.equipamento}${r.modelo ? ` · ${r.modelo}` : ""}`); }
-      else setAvisoPlaca("Placa sem equipamento vinculado no GSystem: informe o ID do equipamento.");
+      else setAvisoPlaca(`Placa encontrada no GSystem (código ${r.codigo}${r.cliente ? `, ${r.cliente}` : ""}${r.situacao ? `, ${r.situacao}` : ""}), mas sem equipamento vinculado nela: informe o ID do equipamento.`);
     } catch (e: any) {
       setAvisoPlaca(e?.message ?? "Não consegui consultar a placa.");
     } finally {

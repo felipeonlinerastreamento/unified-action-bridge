@@ -14,13 +14,9 @@ export async function findVeiculoByPlaca(placa: string, opts: { completarPelaLis
   // Procura a placa como digitada e na outra forma (antiga ↔ Mercosul); a digitada tem preferência.
   const alvos = variantesPlaca(placa);
   if (!alvos.length) return null;
-  const achar = (list: any[]) => {
-    for (const alvo of alvos) {
-      const v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === alvo);
-      if (v) return v;
-    }
-    return null;
-  };
+  // A mesma placa pode ter mais de um cadastro (veículo antigo/inativo e o atual): prefere o que tem
+  // equipamento e não está inativo; depois a placa como digitada.
+  const achar = (list: any[]) => melhorVeiculo(list, alvos);
   let v = achar(listFrom(await gsystemApiFetch(`/veiculos?Placa=${alvos.map(encodeURIComponent).join("+")}`)));
   if (!v) v = achar(listFrom(await gsystemApiFetch(`/veiculos?Busca=${encodeURIComponent(alvos[0])}`)));
   // A consulta filtrada pode vir sem o equipamento: completa pela lista paginada (a mesma do Estoque).
@@ -29,6 +25,23 @@ export async function findVeiculoByPlaca(placa: string, opts: { completarPelaLis
     if (daLista) v = v ? { ...daLista, ...v, Equipamento: v.Equipamento || daLista.Equipamento, EquipamentoSecundario: v.EquipamentoSecundario || daLista.EquipamentoSecundario } : daLista;
   }
   return v ?? null;
+}
+
+/** Entre os cadastros com a placa, o melhor: com equipamento, não inativo, placa como digitada. */
+export function melhorVeiculo(lista: any[], alvos: string[]): any | null {
+  const nota = (x: any) => {
+    const i = alvos.indexOf(normalizePlate(x?.Placa ?? ""));
+    if (i < 0) return -1;
+    const inativo = /inativ|cancel|exclu|desativ/i.test(String(x?.Status ?? ""));
+    return (x?.Equipamento ? 100 : 0) + (inativo ? 0 : 10) + (alvos.length - i);
+  };
+  let melhor: any = null;
+  let n = -1;
+  for (const x of lista) {
+    const k = nota(x);
+    if (k > n) { n = k; melhor = x; }
+  }
+  return n >= 0 ? melhor : null;
 }
 
 /** Percorre a lista de veículos do GSystem (páginas de 100, como o mapa de placas do Estoque) até achar a placa. */
@@ -40,10 +53,8 @@ async function veiculoNaListaPaginada(alvos: string[]): Promise<any | null> {
     if (cursor) qs.set("Cursor", cursor);
     const res: any = await gsystemApiFetch(`/veiculos?${qs.toString()}`);
     const lista = listFrom(res);
-    for (const alvo of alvos) {
-      const v = lista.find((x: any) => normalizePlate(x?.Placa ?? "") === alvo);
-      if (v) return v;
-    }
+    const v = melhorVeiculo(lista, alvos);
+    if (v?.Equipamento) return v;
     cursor = Array.isArray(res) ? undefined : (res?.Pagination?.NextCursor ?? res?.pagination?.nextCursor ?? undefined);
     if (!cursor || !lista.length) return null;
   }

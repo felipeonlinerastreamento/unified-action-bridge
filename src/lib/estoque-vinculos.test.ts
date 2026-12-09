@@ -14,3 +14,15 @@ test("PUT do veículo no GSystem: só os campos do VeiculoAtualizacao, Plano e P
   });
   expect("Cliente" in b || "Mensalidade" in b || "DiaVencimento" in b).toBe(false);
 });
+
+import { melhorVeiculo } from "./estoque-vinculos.server";
+test("melhorVeiculo prefere o cadastro da placa com equipamento e ativo", () => {
+  const lista = [
+    { Codigo: 1, Placa: "SYX4E66", Status: "Inativo", Equipamento: null },
+    { Codigo: 2, Placa: "SYX-4E66", Status: "Ativo", Equipamento: "124720" },
+    { Codigo: 3, Placa: "ABC1D23", Status: "Ativo", Equipamento: "1" },
+  ];
+  expect(melhorVeiculo(lista, ["SYX4E66", "SYX4466"])?.Codigo).toBe(2);
+  expect(melhorVeiculo([lista[0]], ["SYX4E66"])?.Codigo).toBe(1);
+  expect(melhorVeiculo([lista[2]], ["SYX4E66"])).toBeNull();
+});
