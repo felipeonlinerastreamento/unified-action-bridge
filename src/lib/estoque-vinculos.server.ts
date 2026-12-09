@@ -9,7 +9,7 @@ export function listFrom(res: any): any[] {
   return res?.Items ?? res?.items ?? res?.Data ?? res?.data ?? [];
 }
 
-export async function findVeiculoByPlaca(placa: string) {
+export async function findVeiculoByPlaca(placa: string, opts: { completarPelaLista?: boolean } = {}) {
   const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
   // Procura a placa como digitada e na outra forma (antiga ↔ Mercosul); a digitada tem preferência.
   const alvos = variantesPlaca(placa);
@@ -23,8 +23,31 @@ export async function findVeiculoByPlaca(placa: string) {
   };
   let v = achar(listFrom(await gsystemApiFetch(`/veiculos?Placa=${alvos.map(encodeURIComponent).join("+")}`)));
   if (!v) v = achar(listFrom(await gsystemApiFetch(`/veiculos?Busca=${encodeURIComponent(alvos[0])}`)));
-  if (!v) v = achar(listFrom(await gsystemApiFetch("/veiculos")));
+  // A consulta filtrada pode vir sem o equipamento: completa pela lista paginada (a mesma do Estoque).
+  if (opts.completarPelaLista && (!v || !v.Equipamento)) {
+    const daLista = await veiculoNaListaPaginada(alvos);
+    if (daLista) v = v ? { ...daLista, ...v, Equipamento: v.Equipamento || daLista.Equipamento, EquipamentoSecundario: v.EquipamentoSecundario || daLista.EquipamentoSecundario } : daLista;
+  }
   return v ?? null;
+}
+
+/** Percorre a lista de veículos do GSystem (páginas de 100, como o mapa de placas do Estoque) até achar a placa. */
+async function veiculoNaListaPaginada(alvos: string[]): Promise<any | null> {
+  const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+  let cursor: string | undefined;
+  for (let pagina = 0; pagina < 200; pagina++) {
+    const qs = new URLSearchParams({ Limit: "100" });
+    if (cursor) qs.set("Cursor", cursor);
+    const res: any = await gsystemApiFetch(`/veiculos?${qs.toString()}`);
+    const lista = listFrom(res);
+    for (const alvo of alvos) {
+      const v = lista.find((x: any) => normalizePlate(x?.Placa ?? "") === alvo);
+      if (v) return v;
+    }
+    cursor = Array.isArray(res) ? undefined : (res?.Pagination?.NextCursor ?? res?.pagination?.nextCursor ?? undefined);
+    if (!cursor || !lista.length) return null;
+  }
+  return null;
 }
 
 export function equipId(e: any): string {

@@ -28,7 +28,7 @@ export const consultarPlacaAcao = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { findVeiculoByPlaca, equipId } = await import("@/lib/estoque-vinculos.server");
     if (!placaValida(data.placa)) throw new Error("Placa inválida.");
-    let v = await findVeiculoByPlaca(data.placa);
+    let v = await findVeiculoByPlaca(data.placa, { completarPelaLista: true });
     if (!v) return { existe: false as const, placa: placaNormal(data.placa) };
     // A lista do GSystem pode vir sem o equipamento: busca o detalhe do veículo pelo código.
     const cod = v.Codigo ?? v.Key ?? v.Id;
