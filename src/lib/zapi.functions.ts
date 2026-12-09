@@ -1170,9 +1170,14 @@ export const setupZapiWebhooks = createServerFn({ method: "POST" })
     // Buscar webhook_secret e montar URL pública estável
     const { data: row } = await context.supabase
       .from("channels")
-      .select("webhook_secret, call_reject_enabled, call_reject_message")
+      .select("webhook_secret, call_reject_enabled, call_reject_message, empresa")
       .eq("id", data.channelId)
       .single();
+    // O número do Seu Instalador manda os avisos para o sistema do Seu Instalador (que repassa ao
+    // Gestão). Apontar para cá tira as mensagens de lá — aconteceu em 08/12/2026 às 11h42.
+    if (/instalador/i.test(String((row as any)?.empresa ?? ""))) {
+      throw new Error("Este canal é do Seu Instalador: os avisos do WhatsApp ficam apontados para o sistema do Seu Instalador. Não é preciso configurar por aqui.");
+    }
     const secret = (row as any)?.webhook_secret;
     if (!secret) throw new Error("Canal sem webhook_secret configurado");
 
