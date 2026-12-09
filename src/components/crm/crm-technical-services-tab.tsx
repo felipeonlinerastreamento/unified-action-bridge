@@ -134,6 +134,7 @@ export function CrmTechnicalServicesTab() {
     contactName: t.responsible_name,
     contactPhone: t.responsible_phone,
     contactEmail: t.responsible_email,
+    servico: t.service_label || t.service_type,
     description: protocolPrefix({ protocol: t.service_tickets?.protocol_number != null ? String(t.service_tickets.protocol_number).padStart(5, "0") : null, clientName: t.client_name }),
   });
 

@@ -157,6 +157,8 @@ export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
         contactName: termo.responsible_name,
         contactPhone: termo.responsible_phone,
         contactEmail: null,
+        servico: sol.tipo as string,
+        clienteSi: null,
         description: `${protocolPrefix({ protocol: protocolo, clientName: termo.client_name })}\n${textoChecklist(sol.tipo, sol.dados)}`,
       } : null,
     };

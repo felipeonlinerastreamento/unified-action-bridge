@@ -18,6 +18,7 @@ import {
 import { asList, errorMessage, minutesOfDaySP, pick } from "./shared";
 import { useAuth } from "@/hooks/use-auth";
 import { separarCabecalho } from "@/lib/technical-service-cycle";
+import { CLIENTE_SI_PADRAO, escolherClienteSi, escolherTipoServico } from "@/lib/solicitacao-si";
 
 export type Prefill = { technicianId?: string; time?: string; region?: string } | null;
 
@@ -31,6 +32,10 @@ export type TermPrefill = {
   contactPhone?: string | null;
   contactEmail?: string | null;
   description?: string | null;
+  /** Serviço da solicitação (instalacao, manutencao, retirada ou o nome do serviço) para escolher o tipo no SI. */
+  servico?: string | null;
+  /** Cliente no Seu Instalador (padrão: Online Rastreamento; o cliente final vai na descrição). */
+  clienteSi?: string | null;
 };
 
 interface Props {
@@ -89,6 +94,9 @@ export function SolicitacoesRegistrar({
   const [cabecalho, setCabecalho] = useState("");
   const [created, setCreated] = useState<any | null>(null);
   const idempotencyKey = useRef<string>(crypto.randomUUID());
+  // Escolha automática (só uma vez por termo) do cliente e do tipo de serviço.
+  const autoCliente = useRef(false);
+  const autoTipo = useRef(false);
 
   // Pré-preenche com o que o termo já reconheceu; o resto o operador digita.
   useEffect(() => {
@@ -103,7 +111,9 @@ export function SolicitacoesRegistrar({
       setCabecalho(cab);
       setDescription(resto);
     }
-    if (term.clientName) setSearch(term.clientName);
+    setSearch(term.clienteSi || CLIENTE_SI_PADRAO);
+    autoCliente.current = true;
+    autoTipo.current = true;
   }, [term]);
 
   useEffect(() => {
@@ -133,6 +143,21 @@ export function SolicitacoesRegistrar({
     queryFn: () => loadServiceTypes({ data: { clientId } }),
   });
   const serviceTypes = useMemo(() => asList(serviceTypesQuery.data), [serviceTypesQuery.data]);
+
+  useEffect(() => {
+    if (!term || !autoCliente.current || clientId || !clients.length) return;
+    const rot = (c: any) => pick(c, ["name", "nome", "companyName", "razaoSocial"], String(c.id));
+    const c = escolherClienteSi(clients, term.clienteSi || CLIENTE_SI_PADRAO, rot);
+    autoCliente.current = false;
+    if (c) { setClientId(String((c as any).id)); setClientName(rot(c)); setSearch(rot(c)); }
+  }, [term, clients, clientId]);
+
+  useEffect(() => {
+    if (!term || !autoTipo.current || !clientId || serviceTypeId || !serviceTypes.length) return;
+    const t = escolherTipoServico(serviceTypes, term.servico, (x: any) => pick(x, ["name", "nome", "title", "label"], String(x.id)));
+    autoTipo.current = false;
+    if (t) setServiceTypeId(String((t as any).id));
+  }, [term, clientId, serviceTypes, serviceTypeId]);
 
   const conflict = useMemo(() => {
     if (!technicianId || !time) return null;
