@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ContatosTabela } from "@/components/empresas/contatos-tabela";
+import { PadraoServicosEmpresa } from "@/components/empresas/padrao-servicos";
 import { notificacoesDoContato, type NotificacaoContato } from "@/lib/contato-notificacoes";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -80,6 +81,8 @@ interface CompanyPhone {
 
 interface ServiceTemplate {
   id: string; // local id (uuid from db or temp-)
+  /** Item de Configurações › Encaminhamento › Liberação de Equipamento (null = texto antigo). */
+  liberacao_item_id?: string | null;
   name: string;
   description: string;
   position: number;
@@ -237,6 +240,7 @@ function EmpresasPage() {
     setFormServiceTemplates(
       ((tpls as any[]) || []).map((t) => ({
         id: t.id,
+        liberacao_item_id: t.liberacao_item_id ?? null,
         name: t.name || "",
         description: t.description || "",
         position: t.position ?? 0,
@@ -410,6 +414,7 @@ function EmpresasPage() {
             name: t.name.trim(),
             description: t.description,
             position: idx,
+            liberacao_item_id: t.liberacao_item_id ?? null,
           })
           .eq("id", t.id);
       }
@@ -421,6 +426,7 @@ function EmpresasPage() {
             name: t.name.trim(),
             description: t.description,
             position: baseIdx + i,
+            liberacao_item_id: t.liberacao_item_id ?? null,
           }))
         );
       }
@@ -820,92 +826,7 @@ function EmpresasPage() {
             </TabsContent>
 
             <TabsContent value="padrao-servicos" className="space-y-3 mt-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <Label>Padrão de Serviços</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Itens que poderão ser inseridos automaticamente na descrição do chamado
-                    quando a categoria for "Liberação de Equipamento".
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setFormServiceTemplates((prev) => [
-                      ...prev,
-                      {
-                        id: `tmp-${Date.now()}-${prev.length}`,
-                        name: "",
-                        description: "",
-                        position: prev.length,
-                        _isNew: true,
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="h-3 w-3 mr-1" /> Novo item
-                </Button>
-              </div>
-
-              {formServiceTemplates.filter((t) => !t._deleted).length === 0 ? (
-                <div className="text-sm text-muted-foreground italic border border-dashed rounded p-4 text-center">
-                  Nenhum item cadastrado. Clique em "Novo item".
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {formServiceTemplates.map((tpl, idx) =>
-                    tpl._deleted ? null : (
-                      <Card key={tpl.id} className="p-3 space-y-2">
-                        <div className="flex gap-2">
-                          <Input
-                            value={tpl.name}
-                            onChange={(e) =>
-                              setFormServiceTemplates((prev) => {
-                                const next = [...prev];
-                                next[idx] = { ...next[idx], name: e.target.value };
-                                return next;
-                              })
-                            }
-                            placeholder="Nome do item (ex: Instalação padrão)"
-                            className="flex-1"
-                          />
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                              setFormServiceTemplates((prev) => {
-                                const next = [...prev];
-                                // If new (never persisted), drop entirely
-                                if (next[idx]._isNew) {
-                                  next.splice(idx, 1);
-                                } else {
-                                  next[idx] = { ...next[idx], _deleted: true };
-                                }
-                                return next;
-                              })
-                            }
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </div>
-                        <Textarea
-                          value={tpl.description}
-                          onChange={(e) =>
-                            setFormServiceTemplates((prev) => {
-                              const next = [...prev];
-                              next[idx] = { ...next[idx], description: e.target.value };
-                              return next;
-                            })
-                          }
-                          placeholder="Descrição do serviço (será inserida no campo de descrição do ticket)..."
-                          rows={4}
-                        />
-                      </Card>
-                    )
-                  )}
-                </div>
-              )}
+              <PadraoServicosEmpresa itens={formServiceTemplates} onChange={setFormServiceTemplates} />
             </TabsContent>
 
             <TabsContent value="plataformas" className="space-y-3 mt-4">

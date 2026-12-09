@@ -1,3 +1,4 @@
+import { textoDoPadrao, textoDosPadroes } from "@/lib/padrao-servicos";
 import { AvisoChamadosPlaca } from "@/components/atendimentos/aviso-chamados-placa";
 import { useState, useMemo, useCallback, useEffect } from "react";
 
@@ -196,7 +197,7 @@ export function TicketCreateDialog({ open, onClose, onCreated }: TicketCreateDia
       if (!resolvedCompanyId) return [] as any[];
       const { data } = await supabase
         .from("company_service_templates" as any)
-        .select("id, name, description, position")
+        .select("id, name, description, position, liberacao_item_id")
         .eq("company_id", resolvedCompanyId)
         .order("position");
       return (data as any[]) || [];
@@ -208,12 +209,15 @@ export function TicketCreateDialog({ open, onClose, onCreated }: TicketCreateDia
   // and the description is still empty (never overwrite user-typed text).
   const [autoFilledTplKey, setAutoFilledTplKey] = useState<string | null>(null);
   useEffect(() => {
-    if (!isLiberacao || serviceTemplates.length !== 1) return;
-    const tpl = serviceTemplates[0];
-    const key = `${resolvedCompanyId}:${tpl.id}`;
+    // Padrão com itens da Liberação de Equipamento: entra a lista toda; texto antigo: só quando há um.
+    if (!isLiberacao || !serviceTemplates.length) return;
+    const comItens = serviceTemplates.some((t: any) => t.liberacao_item_id);
+    if (!comItens && serviceTemplates.length !== 1) return;
+    const key = `${resolvedCompanyId}:${serviceTemplates.map((t: any) => t.id).join(",")}`;
     if (autoFilledTplKey === key) return;
-    if (notes.trim().length === 0 && tpl.description) {
-      setNotes(tpl.description);
+    const texto = comItens ? textoDosPadroes(serviceTemplates) : textoDoPadrao(serviceTemplates[0]);
+    if (notes.trim().length === 0 && texto) {
+      setNotes(texto);
       setAutoFilledTplKey(key);
     }
   }, [isLiberacao, serviceTemplates, resolvedCompanyId, notes, autoFilledTplKey]);
@@ -1086,8 +1090,8 @@ export function TicketCreateDialog({ open, onClose, onCreated }: TicketCreateDia
                     variant="outline"
                     size="sm"
                     className="h-7 text-xs"
-                    onClick={() => insertTemplateDescription(tpl.description || "")}
-                    title={tpl.description}
+                    onClick={() => insertTemplateDescription(textoDoPadrao(tpl))}
+                    title={textoDoPadrao(tpl)}
                   >
                     + {tpl.name}
                   </Button>
