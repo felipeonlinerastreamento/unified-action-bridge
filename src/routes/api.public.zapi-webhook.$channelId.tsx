@@ -1263,6 +1263,7 @@ async function processWebhookPayload({
               mediaType,
               participantName,
               participantPhone,
+              referenceMessageId: String((p as any).referenceMessageId || (p as any).quotedMessageId || "") || null,
             });
 
             // Áudio do cliente: transcreve (se configurado) para o operador ler e o robô entender.
@@ -1570,7 +1571,41 @@ async function persistZapiMessage(args: {
   mediaType: string | null;
   participantName: string | null;
   participantPhone: string | null;
+  /** Mensagem que o cliente marcou (resposta no WhatsApp). */
+  referenceMessageId?: string | null;
 }) {
+  // Resposta a uma mensagem anterior: guarda o trecho citado para a conversa mostrar como no WhatsApp.
+  let citacao: Record<string, unknown> = {};
+  if (args.referenceMessageId) {
+    try {
+      const { data: orig } = await supabaseAdmin
+        .from("zapi_messages")
+        .select("id, text, media_type, from_me, participant_name, sent_by_user_id")
+        .eq("chat_id", args.chatId)
+        .eq("zapi_message_id", args.referenceMessageId)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (orig) {
+        const o: any = orig;
+        const midia: Record<string, string> = { image: "📷 Foto", audio: "🎤 Áudio", video: "🎥 Vídeo", document: "📄 Documento", sticker: "Figurinha" };
+        const texto = String(o.text || "").trim() || (o.media_type ? midia[o.media_type] || "[mídia]" : "[mensagem]");
+        let autor: string | null = o.participant_name || null;
+        if (o.from_me) {
+          autor = "Você";
+          if (o.sent_by_user_id) {
+            const { data: prof } = await supabaseAdmin.from("profiles").select("name").eq("id", o.sent_by_user_id).maybeSingle();
+            if ((prof as any)?.name) autor = (prof as any).name;
+          }
+        }
+        citacao = { reply_to_message_id: o.id, reply_to_text: texto.slice(0, 500), reply_to_author: autor };
+      } else {
+        citacao = { reply_to_text: "Mensagem anterior (não está no histórico)", reply_to_author: null };
+      }
+    } catch (e) {
+      console.warn("[zapi-webhook] citação não encontrada:", (e as Error)?.message ?? e);
+    }
+  }
   const row = {
     chat_id: args.chatId,
     zapi_message_id: args.messageId,
@@ -1581,6 +1616,7 @@ async function persistZapiMessage(args: {
     status: args.fromMe ? "sent" : "delivered",
     participant_name: args.participantName,
     participant_phone: args.participantPhone,
+    ...citacao,
   } as any;
 
   if (!args.messageId) {
@@ -1609,6 +1645,7 @@ async function persistZapiMessage(args: {
           media_type: row.media_type,
           participant_name: row.participant_name,
           participant_phone: row.participant_phone,
+          ...citacao,
         }
       : row;
     const { error } = await supabaseAdmin

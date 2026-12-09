@@ -324,9 +324,9 @@ export const getChatMessages = createServerFn({ method: "POST" })
         isPrivate: !!m.is_whisper,
         isSystemMessage: false,
         _status: m.status,
-        replyTo: m.reply_to_message_id
+        replyTo: m.reply_to_message_id || m.reply_to_text
           ? {
-              id: m.reply_to_message_id as string,
+              id: (m.reply_to_message_id as string | null) || "",
               text: (m.reply_to_text as string | null) || "",
               author: (m.reply_to_author as string | null) || "",
             }
