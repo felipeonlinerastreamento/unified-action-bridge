@@ -321,9 +321,19 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   const initials = name.substring(0, 2).toUpperCase();
   const isDefaultAvatar = meta.avatar?.includes("avatar-default");
 
+  // Mesmo com posição antiga guardada (ou a janela do navegador menor), a barra de título com o
+  // botão de fechar fica sempre visível.
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const largura = Math.min(size.w, vw);
+  const altura = Math.min(size.h, vh);
   const windowStyle: React.CSSProperties = maximized
     ? { top: 0, left: 0, width: "100vw", height: "100vh", zIndex }
-    : { top: position.y, left: position.x, width: size.w, height: size.h, zIndex };
+    : {
+        top: Math.max(0, Math.min(position.y, vh - 48)),
+        left: Math.max(0, Math.min(position.x, vw - largura)),
+        width: largura, height: altura, zIndex,
+      };
 
   return (
     <div
