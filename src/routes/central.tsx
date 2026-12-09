@@ -2341,6 +2341,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         }
       }
 
+      // Chamado de serviço técnico (solicitação pelo menu Ações ou termo enviado) fica aberto até o teste de
+      // equipamento ser finalizado com este protocolo: encerrar a conversa deixa o chamado "A resolver".
+      if ((currentTicket as any)?.tech_stage && (currentTicket as any)?.status !== "finalizado" && !linkedId) {
+        pendingResolve = true;
+        status = "A resolver";
+      }
+
       // Instalação em placa nova registrada pelo menu Ações: o cadastro no GSystem fica para Atendimentos
       // completar, então o protocolo fica obrigatoriamente "A resolver".
       let cadastrosPendentes: { id: string; placa: string }[] = [];
@@ -3994,7 +4001,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             chatId={selectedChatId}
                             clienteDoc={(companyLookup as any)?.cnpj ?? null}
                             clienteNome={(companyLookup as any)?.name ?? null}
-                            onComunicado={(t) => void openTermFlowForCategory("", t)}
+                            channelId={selectedChannelId || null}
+                            companyId={companyLookup?.id ?? null}
+                            contactName={chatDetail?.contact?.name || chatDetail?.description || null}
+                            contactPhone={contactPhone || null}
                             placas={[ticketPlate, ...[...detectedPlates].reverse()].filter(Boolean)}
                             textos={messages.map((m) => m.text)}
                           />

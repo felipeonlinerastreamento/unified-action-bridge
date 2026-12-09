@@ -1,0 +1,168 @@
+// Checklist da solicitação de serviço técnico (menu Ações › Serviço técnico). Interno: o cliente só recebe
+// o termo de aceite, enviado sozinho ao contato responsável quando o checklist é gravado.
+
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { consultarPlacaAcao } from "@/lib/acoes-equipamento.functions";
+import { registrarSolicitacaoServico } from "@/lib/solicitacao-servico.functions";
+import {
+  NOMES_SOLICITACAO, precisaEquipamento, procedimentosIniciais, validarSolicitacao,
+  type DadosSolicitacao, type Procedimento, type TipoSolicitacao,
+} from "@/lib/solicitacao-servico";
+
+export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, clientName, contactName, contactPhone, placas, onClose, onDone }: {
+  tipo: TipoSolicitacao; chatId: string; channelId?: string | null; companyId?: string | null; clientName?: string | null;
+  contactName?: string | null; contactPhone?: string | null; placas: string[]; onClose: () => void; onDone: () => void;
+}) {
+  const registrar = useServerFn(registrarSolicitacaoServico);
+  const consultar = useServerFn(consultarPlacaAcao);
+  const [d, setD] = useState<DadosSolicitacao>({
+    endereco: "", contatoNome: contactName ?? "", contatoTelefone: contactPhone ?? "", placa: "",
+    equipamentoId: "", localOcultacao: "", procedimentos: tipo === "manutencao" ? procedimentosIniciais() : undefined,
+  });
+  const [buscando, setBuscando] = useState(false);
+  const [avisoPlaca, setAvisoPlaca] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [tentou, setTentou] = useState(false);
+  const set = (p: Partial<DadosSolicitacao>) => setD((x) => ({ ...x, ...p }));
+  const faltam = validarSolicitacao(tipo, d);
+  const comEquipamento = precisaEquipamento(tipo);
+
+  const usarPlaca = async (placa: string) => {
+    set({ placa });
+    setAvisoPlaca("");
+    if (!comEquipamento || placa.replace(/[^A-Za-z0-9]/g, "").length < 7) return;
+    setBuscando(true);
+    try {
+      const r: any = await consultar({ data: { placa } });
+      if (!r.existe) setAvisoPlaca("Placa não encontrada no GSystem: informe o ID do equipamento.");
+      else if (r.equipamento) { set({ placa: r.placa, equipamentoId: r.equipamento }); setAvisoPlaca(`Equipamento instalado: ${r.equipamento}${r.modelo ? ` · ${r.modelo}` : ""}`); }
+      else setAvisoPlaca("Placa sem equipamento vinculado no GSystem: informe o ID do equipamento.");
+    } catch (e: any) {
+      setAvisoPlaca(e?.message ?? "Não consegui consultar a placa.");
+    } finally {
+      setBuscando(false);
+    }
+  };
+
+  const setProc = (i: number, p: Partial<Procedimento>) =>
+    set({ procedimentos: (d.procedimentos ?? []).map((x, j) => (j === i ? { ...x, ...p } : x)) });
+
+  const enviar = async () => {
+    setTentou(true);
+    if (faltam.length) return;
+    setEnviando(true);
+    try {
+      const r = await registrar({ data: {
+        chatId, channelId: channelId ?? null, companyId: companyId ?? null, clientName: clientName ?? "",
+        contactName: contactName ?? "", contactPhone: contactPhone ?? "", tipo, dados: d as any,
+      } });
+      if (r.enviado.length) toast.success(`Protocolo #${String(r.protocolo).padStart(5, "0")}: termo enviado ao cliente e chamado no Agendamento.`);
+      else toast.warning(`Protocolo #${String(r.protocolo).padStart(5, "0")} registrado, mas o termo não foi enviado. Veja o sussurro na conversa.`);
+      onDone();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Falha ao registrar a solicitação.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !enviando && onClose()}>
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Solicitar {NOMES_SOLICITACAO[tipo].toLowerCase()}</DialogTitle>
+          <DialogDescription>
+            Checklist interno: vai como observação no chamado e sussurro na conversa. O cliente recebe só o termo de aceite, enviado
+            sozinho ao contato responsável. O chamado e a conversa passam para o setor Agendamento.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          {tipo === "manutencao" && (
+            <section className="space-y-2">
+              <Label>Procedimentos remotos</Label>
+              {(d.procedimentos ?? []).map((p, i) => (
+                <div key={p.item} className="rounded-md border p-2 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm">{p.item}</span>
+                    <div className="flex gap-1">
+                      <Button type="button" size="sm" variant={p.situacao === "feito" ? "default" : "outline"} onClick={() => setProc(i, { situacao: "feito", motivo: "" })}>Feito</Button>
+                      <Button type="button" size="sm" variant={p.situacao === "nao_foi_possivel" ? "default" : "outline"} onClick={() => setProc(i, { situacao: "nao_foi_possivel" })}>Não foi possível</Button>
+                    </div>
+                  </div>
+                  {p.situacao === "nao_foi_possivel" && (
+                    <Input value={p.motivo ?? ""} onChange={(e) => setProc(i, { motivo: e.target.value })} placeholder="Motivo" maxLength={500} />
+                  )}
+                </div>
+              ))}
+            </section>
+          )}
+
+          <section className="space-y-2">
+            <Label>Placa</Label>
+            {placas.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {placas.slice(0, 6).map((p) => (
+                  <Button key={p} type="button" size="sm" variant="outline" className="h-7 font-mono text-xs" onClick={() => void usarPlaca(p)}>{p}</Button>
+                ))}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Input value={d.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })} onBlur={() => comEquipamento && d.placa && void usarPlaca(d.placa)} placeholder="ABC1D23" maxLength={8} className="font-mono" />
+              {buscando && <Loader2 className="h-4 w-4 animate-spin self-center" />}
+            </div>
+            {avisoPlaca && <p className="text-xs text-muted-foreground">{avisoPlaca}</p>}
+          </section>
+
+          {comEquipamento && (
+            <section className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1">
+                <Label>ID do equipamento</Label>
+                <Input value={d.equipamentoId ?? ""} onChange={(e) => set({ equipamentoId: e.target.value })} placeholder="Vem da placa no GSystem" className="font-mono" maxLength={100} />
+              </div>
+              <div className="space-y-1">
+                <Label>Local de ocultação</Label>
+                <Input value={d.localOcultacao ?? ""} onChange={(e) => set({ localOcultacao: e.target.value })} placeholder="Ex.: atrás do painel, lado do motorista" maxLength={300} />
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-1">
+            <Label>Endereço do serviço</Label>
+            <Textarea value={d.endereco} onChange={(e) => set({ endereco: e.target.value })} placeholder="Rua, número, bairro, cidade e ponto de referência" rows={2} maxLength={500} />
+          </section>
+
+          <section className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label>Contato responsável</Label>
+              <Input value={d.contatoNome} onChange={(e) => set({ contatoNome: e.target.value })} placeholder="Nome" maxLength={200} />
+            </div>
+            <div className="space-y-1">
+              <Label>WhatsApp do responsável</Label>
+              <Input value={d.contatoTelefone} onChange={(e) => set({ contatoTelefone: e.target.value })} placeholder="(31) 99999-0000" maxLength={40} />
+            </div>
+          </section>
+          <p className="text-xs text-muted-foreground">O termo de aceite vai para o WhatsApp do contato responsável.</p>
+
+          {tentou && faltam.length > 0 && (
+            <p className="text-sm text-destructive">Falta: {faltam.join(", ")}.</p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={onClose} disabled={enviando}>Cancelar</Button>
+            <Button onClick={() => void enviar()} disabled={enviando}>
+              {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Gravar e enviar o termo"}
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

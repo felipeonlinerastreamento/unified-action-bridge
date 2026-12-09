@@ -1,8 +1,9 @@
-// Menu "Ações" da conversa: instalação, retirada e manutenção de equipamento, gravando no GSystem e no Estoque.
+// Menu "Ações" da conversa: solicitação de serviço técnico (checklist → termo → Agendamento → Seu Instalador)
+// e ações de equipamento (instalação, retirada e manutenção gravando no GSystem e no Estoque).
 // Pedido do Felipe (08/12/2026). Seu Instalador fica para a próxima entrega (sem OS ligada, só avisa).
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -20,46 +21,95 @@ import {
   buscarEquipamentosAcao, chipsLivresAcao, consultarPlacaAcao, executarAcaoEquipamento, opcoesVeiculoNovo,
 } from "@/lib/acoes-equipamento.functions";
 
+import { SolicitacaoServicoDialog } from "./solicitacao-servico-dialog";
+import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
+import type { TipoSolicitacao } from "@/lib/solicitacao-servico";
+import { SolicitarServicoDialog } from "@/components/agenda/solicitar-servico-dialog";
+import type { TermPrefill } from "@/components/agenda/solicitacoes-registrar";
+import { listarTecnicos } from "@/lib/seu-instalador.functions";
+import { asList } from "@/components/agenda/shared";
+
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
 type Placa = Awaited<ReturnType<typeof consultarPlacaAcao>>;
 
 /** Botão "Ações" no topo da conversa. */
-export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas = [], textos = [], onComunicado }: {
+export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas = [], textos = [], channelId, companyId, contactName, contactPhone }: {
   chatId: string | null; clienteDoc?: string | null; clienteNome?: string | null; placas?: string[]; textos?: (string | null | undefined)[];
-  /** Abre o termo/comunicado de serviço técnico (o mesmo do fluxo por categoria) já no tipo escolhido. */
-  onComunicado?: (tipo: "instalacao" | "retirada" | "manutencao") => void;
+  channelId?: string | null; companyId?: string | null; contactName?: string | null; contactPhone?: string | null;
 }) {
   const [tipo, setTipo] = useState<TipoAcao | null>(null);
+  const [servico, setServico] = useState<TipoSolicitacao | null>(null);
+  const [enviarSi, setEnviarSi] = useState(false);
+  const qc = useQueryClient();
+  const situacaoFn = useServerFn(situacaoServicoDaConversa);
+  const situacao = useQuery({
+    queryKey: ["solicitacao-servico", chatId],
+    enabled: !!chatId,
+    queryFn: () => situacaoFn({ data: { chatId: chatId! } }),
+    staleTime: 15_000,
+  });
+  const s = situacao.data;
+  const podeEnviarSi = !!s && s.chamadoAberto && s.termoStatus === "aceito";
+  const textoSituacao = !s || !s.chamadoAberto ? null
+    : s.termoStatus === "pendente" ? `#${s.protocolo}: aguardando aceite do cliente`
+    : s.termoStatus === "aceito" ? `#${s.protocolo}: termo aceito`
+    : s.termoStatus === "recusado" ? `#${s.protocolo}: termo recusado${s.motivoRecusa ? ` (${s.motivoRecusa})` : ""}`
+    : s.termoStatus === "enviada" ? `#${s.protocolo}: enviado ao Seu Instalador` : null;
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(v) => v && void situacao.refetch()}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1 h-8" title="Instalação, retirada e manutenção de equipamento">
+          <Button variant="outline" size="sm" className="gap-1 h-8" title="Serviço técnico e equipamento">
             <Wrench className="h-4 w-4" />
             <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Ações</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>Equipamento</DropdownMenuLabel>
+        <DropdownMenuContent align="end" className="max-w-xs">
+          <DropdownMenuLabel>Serviço técnico</DropdownMenuLabel>
+          {textoSituacao && <p className="px-2 pb-1 text-xs text-muted-foreground">{textoSituacao}</p>}
+          <DropdownMenuItem onClick={() => setServico("instalacao")}>Solicitar instalação</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setServico("manutencao")}>Solicitar manutenção</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => setServico("retirada")}>Solicitar retirada</DropdownMenuItem>
+          <DropdownMenuItem disabled={!podeEnviarSi} onClick={() => setEnviarSi(true)}>
+            Enviar ao Seu Instalador{!podeEnviarSi ? " (depois do aceite)" : ""}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Equipamento (estoque e GSystem)</DropdownMenuLabel>
           <DropdownMenuItem onClick={() => setTipo("instalacao")}>Instalação</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setTipo("retirada")}>Retirada</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Manutenção</DropdownMenuLabel>
           <DropdownMenuItem onClick={() => setTipo("troca_equipamento")}>Troca de equipamento</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setTipo("troca_chip")}>Troca de chip</DropdownMenuItem>
           <DropdownMenuItem onClick={() => setTipo("reparo")}>Reparo sem troca</DropdownMenuItem>
-          {onComunicado && (<>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Comunicado ao cliente</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => onComunicado("instalacao")}>Comunicado de instalação</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onComunicado("retirada")}>Comunicado de retirada</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onComunicado("manutencao")}>Comunicado de manutenção</DropdownMenuItem>
-          </>)}
         </DropdownMenuContent>
       </DropdownMenu>
       {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} clienteNome={clienteNome ?? ""} placas={placas} textos={textos} onClose={() => setTipo(null)} />}
+      {servico && chatId && (
+        <SolicitacaoServicoDialog
+          tipo={servico} chatId={chatId} channelId={channelId} companyId={companyId} clientName={clienteNome}
+          contactName={contactName} contactPhone={contactPhone} placas={placas}
+          onClose={() => setServico(null)}
+          onDone={() => { setServico(null); void situacao.refetch(); qc.invalidateQueries({ queryKey: ["service-tickets"] }); }}
+        />
+      )}
+      {enviarSi && s?.prefill && <EnviarAoSeuInstalador term={s.prefill as TermPrefill} onClose={() => setEnviarSi(false)} onDone={() => { setEnviarSi(false); void situacao.refetch(); }} />}
     </>
+  );
+}
+
+function EnviarAoSeuInstalador({ term, onClose, onDone }: { term: TermPrefill; onClose: () => void; onDone: () => void }) {
+  const fetchTecnicos = useServerFn(listarTecnicos);
+  const tecnicos = useQuery({ queryKey: ["si-technicians"], queryFn: () => fetchTecnicos({ data: {} }), staleTime: 10 * 60_000 });
+  return (
+    <SolicitarServicoDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      technicians={asList(tecnicos.data)}
+      defaultDate={new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}
+      term={term}
+      onCreated={() => { toast.success("Solicitação enviada ao Seu Instalador."); onDone(); }}
+      onOpenOs={() => {}}
+    />
   );
 }
 

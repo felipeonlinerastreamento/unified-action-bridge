@@ -155,9 +155,7 @@ const sendFields = {
 };
 
 // ============== EQUIPE (logado) ==============
-export const createTechnicalTerm = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({
+const createTermSchema = z.object({
     serviceType: z.enum(FIXED_SERVICE_TYPES.map((t) => t.key) as [string, ...string[]], { message: "Escolha Instalação, Retirada ou Manutenção." }),
     termType: z.string().trim().regex(/^[a-z0-9_]{2,40}$/, "Escolha o termo de aceite."),
     ticketId: z.string().uuid().nullable().optional(),
@@ -172,8 +170,23 @@ export const createTechnicalTerm = createServerFn({ method: "POST" })
     description: z.string().trim().max(3000).optional().default(""),
     checklist: z.array(z.object({ label: z.string().max(300), checked: z.boolean() })).max(30).default([]),
     ...sendFields,
-  }).parse(d))
-  .handler(async ({ data, context }) => {
+  });
+export type CreateTermInput = z.infer<typeof createTermSchema>;
+
+export const createTechnicalTerm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => createTermSchema.parse(d))
+  .handler(async ({ data, context }) => criarTermoTecnicoCore(context, data));
+
+/**
+ * Cria e envia o termo. `checklistInterno`: o checklist da equipe fica fora do termo (o cliente não vê;
+ * usado pela solicitação de serviço feita na conversa, que guarda o checklist à parte).
+ */
+export async function criarTermoTecnicoCore(
+  context: { supabase: any; userId: string },
+  data: CreateTermInput,
+  opts: { checklistInterno?: boolean } = {},
+) {
     const { supabase, userId } = context;
     if (!data.sendWhatsapp && !data.sendEmail) throw new Error("Escolha WhatsApp e/ou e-mail para enviar o termo.");
     if (data.sendWhatsapp && !hasPhoneDigits(data.responsiblePhone)) throw new Error("Informe um WhatsApp válido com DDD.");
@@ -199,10 +212,10 @@ export const createTechnicalTerm = createServerFn({ method: "POST" })
       }
     }
 
-    const missing = missingChecklistItems(cfg.checklist, data.checklist);
+    const missing = opts.checklistInterno ? [] : missingChecklistItems(cfg.checklist, data.checklist);
     if (missing.length) throw new Error(`Marque o checklist antes de enviar: ${missing.join(", ")}.`);
     // Grava exatamente o que o atendente marcou (auditoria do checklist).
-    const checklist: ChecklistItem[] = cfg.checklist.map((label) => ({
+    const checklist: ChecklistItem[] = opts.checklistInterno ? [] : cfg.checklist.map((label) => ({
       label,
       checked: data.checklist.some((i) => i.label.trim() === label.trim() && i.checked),
     }));
@@ -246,7 +259,7 @@ export const createTechnicalTerm = createServerFn({ method: "POST" })
       });
     }
     return { id: term.id as string, url: res.url, sent: res.sent, errors: res.errors };
-  });
+}
 
 export const resendTechnicalTerm = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -426,7 +439,15 @@ export const respondToTerm = createServerFn({ method: "POST" })
         ticket_id: t.ticket_id, user_id: null, comment_type: "status_change", content: summary,
       });
     }
-    if (settings.notify_creator && t.created_by) {
+    // Solicitação feita pela conversa: aviso na própria conversa e roteamento (aceite → Agendamento; recusa → quem abriu).
+    let tratadoPelaConversa = false;
+    try {
+      const { aposRespostaDoTermo } = await import("./solicitacao-servico.functions");
+      tratadoPelaConversa = await aposRespostaDoTermo(supabaseAdmin, t.id, data.decision, summary);
+    } catch (e) {
+      console.warn("[termo] aviso na conversa falhou:", (e as Error)?.message ?? e);
+    }
+    if (!tratadoPelaConversa && settings.notify_creator && t.created_by) {
       await supabaseAdmin.from("notifications").insert({
         user_id: t.created_by,
         type: "technical_term",
