@@ -34,6 +34,36 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
     equipamentoId: "", localOcultacao: "", procedimentos: tipoInicial === "manutencao" ? procedimentosIniciais() : undefined,
   });
   const [buscando, setBuscando] = useState(false);
+  // Outras placas do mesmo agendamento.
+  const [novaExtra, setNovaExtra] = useState("");
+  const [avisoExtra, setAvisoExtra] = useState("");
+  const [buscandoExtra, setBuscandoExtra] = useState(false);
+  const limpa = (p: string) => p.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const extras = d.placasExtras ?? [];
+  const adicionarExtra = async (bruta: string) => {
+    const placa = limpa(bruta);
+    setAvisoExtra("");
+    if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { setAvisoExtra("Placa inválida (AAA1111 ou AAA1A11)."); return; }
+    if (placa === limpa(d.placa) || extras.includes(placa)) { setAvisoExtra("Essa placa já está na solicitação."); return; }
+    setD((x) => ({ ...x, placasExtras: [...(x.placasExtras ?? []), placa] }));
+    setNovaExtra("");
+    if (!comEquipamento) return;
+    // Manutenção/retirada: traz o equipamento da placa e junta aos IDs.
+    setBuscandoExtra(true);
+    try {
+      const r: any = await consultar({ data: { placa } });
+      const equips = [r?.equipamento, r?.secundario].filter(Boolean) as string[];
+      if (equips.length) {
+        setD((x) => ({ ...x, equipamentoId: [...new Set([...String(x.equipamentoId ?? "").split(",").map((t) => t.trim()).filter(Boolean), ...equips])].join(", ") }));
+        setAvisoExtra(`${placa}: equipamento ${equips.join(" e ")} incluído nos IDs.`);
+      } else setAvisoExtra(`${placa}: ${r?.existe ? "sem equipamento vinculado" : "não encontrada no GSystem"}; informe o ID do equipamento.`);
+    } catch {
+      setAvisoExtra(`${placa}: não consegui consultar no GSystem; informe o ID do equipamento.`);
+    } finally {
+      setBuscandoExtra(false);
+    }
+  };
+  const removerExtra = (placa: string) => setD((x) => ({ ...x, placasExtras: (x.placasExtras ?? []).filter((p) => p !== placa) }));
   const [avisoPlaca, setAvisoPlaca] = useState("");
   // Equipamentos da placa no GSystem (principal e secundário): com dois, escolhe um ou os dois.
   const [equipsDaPlaca, setEquipsDaPlaca] = useState<string[]>([]);
@@ -151,7 +181,9 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
             {placas.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {placas.slice(0, 6).map((p) => (
-                  <Button key={p} type="button" size="sm" variant="outline" className="h-7 font-mono text-xs" onClick={() => void usarPlaca(p)}>{p}</Button>
+                  <Button key={p} type="button" size="sm" variant="outline" className="h-7 font-mono text-xs"
+                    title={d.placa.trim() ? "Adicionar como outra placa do agendamento" : "Usar como placa principal"}
+                    onClick={() => void (d.placa.trim() && limpa(d.placa) !== limpa(p) ? adicionarExtra(p) : usarPlaca(p))}>{p}</Button>
                 ))}
               </div>
             )}
@@ -164,6 +196,28 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
               </Button>
             </div>
             {avisoPlaca && <p className="text-xs text-muted-foreground">{avisoPlaca}</p>}
+            <div className="space-y-1 pt-1">
+              <Label className="text-xs">Outras placas do agendamento{extras.length ? ` (${extras.length + 1} no total)` : ""}</Label>
+              {extras.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {extras.map((p) => (
+                    <span key={p} className="inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs">
+                      {p}
+                      <button type="button" aria-label={`Remover ${p}`} className="text-muted-foreground hover:text-destructive" onClick={() => removerExtra(p)}>×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2">
+                <Input value={novaExtra} onChange={(e) => setNovaExtra(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => { if (e.key === "Enter" && novaExtra.trim()) { e.preventDefault(); void adicionarExtra(novaExtra); } }}
+                  placeholder="Outra placa" maxLength={8} className="h-8 font-mono" />
+                <Button type="button" size="sm" variant="outline" onClick={() => void adicionarExtra(novaExtra)} disabled={buscandoExtra || !novaExtra.trim()}>
+                  {buscandoExtra ? <Loader2 className="h-4 w-4 animate-spin" /> : "Adicionar placa"}
+                </Button>
+              </div>
+              {avisoExtra && <p className="text-xs text-muted-foreground">{avisoExtra}</p>}
+            </div>
           </section>
 
           {comEquipamento && equipsDaPlaca.length > 1 && (

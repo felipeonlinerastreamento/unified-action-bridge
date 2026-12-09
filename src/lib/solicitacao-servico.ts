@@ -21,6 +21,8 @@ export type DadosSolicitacao = {
   contatoNome: string;
   contatoTelefone: string;
   placa: string;
+  /** Outras placas do mesmo agendamento (a principal fica em `placa`). */
+  placasExtras?: string[];
   /** Manutenção e retirada: equipamento instalado na placa (vem do GSystem/estoque). */
   equipamentoId?: string;
   /** Link de localização (Google Maps, WhatsApp etc.), opcional. */
@@ -65,7 +67,9 @@ export function validarSolicitacao(tipo: TipoSolicitacao, d: DadosSolicitacao): 
   if (String(d.contatoNome ?? "").trim().length < 2) faltam.push("nome do contato responsável");
   const tel = digitos(d.contatoTelefone);
   if (tel.length < 10 || tel.length > 13) faltam.push("telefone do contato responsável com DDD");
-  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(String(d.placa ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""))) faltam.push("placa válida");
+  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(limparPlaca(d.placa))) faltam.push("placa válida");
+  const invalidas = (d.placasExtras ?? []).map(limparPlaca).filter((p) => !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p));
+  if (invalidas.length) faltam.push(`placa válida (${invalidas.join(", ")})`);
   if (precisaEquipamento(tipo)) {
     if (!String(d.equipamentoId ?? "").trim()) faltam.push("ID do equipamento");
     if (String(d.localOcultacao ?? "").trim().length < 3) faltam.push("local de ocultação");
@@ -83,7 +87,8 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
   }
   linhas.push(`• Endereço: ${String(d.endereco).trim()}`);
   linhas.push(`• Contato responsável: ${String(d.contatoNome).trim()} — ${String(d.contatoTelefone).trim()}`);
-  linhas.push(`• Placa: ${String(d.placa).toUpperCase().replace(/[^A-Z0-9]/g, "")}`);
+  const placas = todasPlacas(d);
+  linhas.push(placas.length > 1 ? `• Placas (${placas.length}): ${placas.join(", ")}` : `• Placa: ${placas[0] ?? ""}`);
   if (String(d.localizacao ?? "").trim()) linhas.push(`• Localização: ${String(d.localizacao).trim()}`);
   if (precisaEquipamento(tipo)) {
     const ids = String(d.equipamentoId ?? "").trim();
@@ -128,3 +133,11 @@ export function linkDeMapa(texto: string): string | null {
 }
 
 export const linkGoogleMaps = (p: { lat: number; lng: number }) => `https://www.google.com/maps?q=${p.lat},${p.lng}`;
+
+
+const limparPlaca = (p: unknown) => String(p ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Placa principal e as extras, limpas e sem repetir. */
+export function todasPlacas(d: Pick<DadosSolicitacao, "placa" | "placasExtras">): string[] {
+  return [...new Set([d.placa, ...(d.placasExtras ?? [])].map(limparPlaca).filter(Boolean))];
+}

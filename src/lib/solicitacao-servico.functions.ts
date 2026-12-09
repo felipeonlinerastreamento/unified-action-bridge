@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { NOMES_SOLICITACAO, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
+import { NOMES_SOLICITACAO, todasPlacas, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
 export const MENSAGEM_ACEITE = "Só um momento, por favor, que estamos montando sua programação e já te retorno.";
@@ -16,6 +16,7 @@ const dadosSchema = z.object({
   contatoNome: z.string().max(200).default(""),
   contatoTelefone: z.string().max(40).default(""),
   placa: z.string().max(12).default(""),
+  placasExtras: z.array(z.string().max(12)).max(30).optional(),
   equipamentoId: z.string().max(100).optional(),
   localOcultacao: z.string().max(300).optional(),
   localizacao: z.string().max(500).optional(),
@@ -66,7 +67,9 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const admin = supabaseAdmin as any;
     const sb = context.supabase as any;
     const tipo = data.tipo as TipoSolicitacao;
-    const dados = { ...data.dados, placa: placaLimpa(data.dados.placa) } as DadosSolicitacao;
+    const principal = placaLimpa(data.dados.placa);
+    const extras = [...new Set((data.dados.placasExtras ?? []).map(placaLimpa).filter((p) => p && p !== principal))];
+    const dados = { ...data.dados, placa: principal, placasExtras: extras.length ? extras : undefined } as DadosSolicitacao;
     const faltam = validarSolicitacao(tipo, dados);
     if (faltam.length) throw new Error(`Preencha: ${faltam.join(", ")}.`);
     const nomeServico = NOMES_SOLICITACAO[tipo];
@@ -104,7 +107,7 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const { criarTermoTecnicoCore } = await import("./technical-terms.functions");
     const termo = await criarTermoTecnicoCore(context, {
       serviceType: tipo, termType, ticketId: ticket.id, companyId: data.companyId || null,
-      clientName: data.clientName, plate: dados.placa, equipmentId: dados.equipamentoId ?? "",
+      clientName: data.clientName, plate: todasPlacas(dados).join(", "), equipmentId: dados.equipamentoId ?? "",
       address: dados.endereco, responsibleName: dados.contatoNome, responsiblePhone: dados.contatoTelefone,
       responsibleEmail: "", description: "", checklist: [], sendWhatsapp: true, sendEmail: false,
     } as any, { checklistInterno: true });

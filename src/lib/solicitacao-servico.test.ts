@@ -61,3 +61,13 @@ test("coordenadasDoTexto lê links de mapa e coordenadas soltas", () => {
   expect(linkDeMapa("veja https://maps.app.goo.gl/abc123")).toBe("https://maps.app.goo.gl/abc123");
   expect(linkDeMapa("https://exemplo.com/x")).toBeNull();
 });
+
+import { textoChecklist as txtChk, validarSolicitacao as validar, todasPlacas } from "./solicitacao-servico";
+test("várias placas no agendamento", () => {
+  const d = { endereco: "Rua A, 100, Centro, BH", contatoNome: "João", contatoTelefone: "31999998888", placa: "abc-1d23", placasExtras: ["DEF4G56", "ABC1D23", "xx1"] };
+  expect(todasPlacas(d)).toEqual(["ABC1D23", "DEF4G56", "XX1"]);
+  expect(validar("instalacao", d)).toEqual(["placa válida (XX1)"]);
+  const ok = { ...d, placasExtras: ["DEF4G56"] };
+  expect(validar("instalacao", ok)).toEqual([]);
+  expect(txtChk("instalacao", ok)).toContain("• Placas (2): ABC1D23, DEF4G56");
+});
