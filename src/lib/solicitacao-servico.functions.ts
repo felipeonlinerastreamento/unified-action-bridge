@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { NOMES_SOLICITACAO, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
+import { NOMES_SOLICITACAO, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
 
@@ -17,6 +17,7 @@ const dadosSchema = z.object({
   placa: z.string().max(12).default(""),
   equipamentoId: z.string().max(100).optional(),
   localOcultacao: z.string().max(300).optional(),
+  localizacao: z.string().max(500).optional(),
   procedimentos: z.array(z.object({
     item: z.string().max(100),
     situacao: z.enum(["feito", "nao_foi_possivel", ""]),
@@ -195,3 +196,75 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
   }
   return true;
 }
+
+
+const UA = { "User-Agent": "GestaoOnline/1.0 (solicitacao-servico)", "Accept-Language": "pt-BR" };
+
+/** Abre um link curto de mapa (só hosts de mapa conhecidos) e devolve o endereço final, sem baixar a página. */
+async function abrirLinkCurto(link: string): Promise<string> {
+  let atual = link;
+  for (let i = 0; i < 4; i++) {
+    const res = await fetch(atual, { method: "GET", redirect: "manual", headers: UA, signal: AbortSignal.timeout(6000) });
+    const prox = res.headers.get("location");
+    if (!prox || res.status < 300 || res.status >= 400) break;
+    const url = new URL(prox, atual).toString();
+    if (!linkDeMapa(url)) return url; // saiu dos hosts de mapa: usa só o texto do endereço
+    atual = url;
+  }
+  return atual;
+}
+
+async function reverso(p: { lat: number; lng: number }): Promise<string | null> {
+  const url = new URL("https://nominatim.openstreetmap.org/reverse");
+  url.searchParams.set("lat", String(p.lat));
+  url.searchParams.set("lon", String(p.lng));
+  url.searchParams.set("format", "json");
+  url.searchParams.set("zoom", "18");
+  url.searchParams.set("addressdetails", "1");
+  const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+  const j: any = res.ok ? await res.json() : null;
+  const a = j?.address ?? {};
+  const rua = [a.road, a.house_number].filter(Boolean).join(", ");
+  const cidade = a.city || a.town || a.village || a.municipality || "";
+  const partes = [rua, a.suburb || a.neighbourhood, cidade && a.state ? `${cidade} - ${a.state}` : cidade || a.state, a.postcode].filter(Boolean);
+  return partes.length ? partes.join(", ") : (j?.display_name ? String(j.display_name) : null);
+}
+
+/**
+ * Valida o endereço do serviço: com link de localização (ou coordenadas), acha o endereço do ponto; só com o
+ * endereço, procura no mapa. Devolve o endereço como o mapa entende e o link do Google Maps do ponto.
+ */
+export const validarEnderecoServico = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ endereco: z.string().max(500).default(""), localizacao: z.string().max(500).default("") }).parse)
+  .handler(async ({ data }) => {
+    try {
+      const fonte = data.localizacao.trim() || (linkDeMapa(data.endereco) || coordenadasDoTexto(data.endereco) ? data.endereco.trim() : "");
+      if (fonte) {
+        let ponto = coordenadasDoTexto(fonte);
+        if (!ponto) {
+          const link = linkDeMapa(fonte);
+          if (link) ponto = coordenadasDoTexto(await abrirLinkCurto(link));
+        }
+        if (!ponto) return { ok: false as const, erro: "Não consegui ler a localização desse link. Abra o link no navegador e copie o endereço completo da barra (com as coordenadas)." };
+        const endereco = await reverso(ponto);
+        return { ok: true as const, endereco: endereco ?? data.endereco, lat: ponto.lat, lng: ponto.lng, link: linkGoogleMaps(ponto), pelaLocalizacao: true };
+      }
+      const texto = data.endereco.trim();
+      if (texto.length < 8) return { ok: false as const, erro: "Digite o endereço completo (rua, número, bairro e cidade) ou cole o link da localização." };
+      const url = new URL("https://nominatim.openstreetmap.org/search");
+      url.searchParams.set("q", texto);
+      url.searchParams.set("format", "json");
+      url.searchParams.set("limit", "1");
+      url.searchParams.set("countrycodes", "br");
+      url.searchParams.set("addressdetails", "1");
+      const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(8000) });
+      const j: any = res.ok ? await res.json() : [];
+      const p = Array.isArray(j) ? j[0] : null;
+      if (!p) return { ok: false as const, erro: "Endereço não encontrado no mapa. Confira rua, número, bairro e cidade, ou cole o link da localização." };
+      const ponto = { lat: Number(p.lat), lng: Number(p.lon) };
+      return { ok: true as const, endereco: String(p.display_name ?? texto), lat: ponto.lat, lng: ponto.lng, link: linkGoogleMaps(ponto), pelaLocalizacao: false };
+    } catch (e: any) {
+      return { ok: false as const, erro: `Não consegui validar agora (${e?.message ?? "erro"}). Tente de novo.` };
+    }
+  });

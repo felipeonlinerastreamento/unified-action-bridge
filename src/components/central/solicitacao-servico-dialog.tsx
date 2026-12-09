@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { consultarPlacaAcao } from "@/lib/acoes-equipamento.functions";
-import { registrarSolicitacaoServico } from "@/lib/solicitacao-servico.functions";
+import { registrarSolicitacaoServico, validarEnderecoServico } from "@/lib/solicitacao-servico.functions";
 import {
   NOMES_SOLICITACAO, precisaEquipamento, procedimentosIniciais, validarSolicitacao,
   type DadosSolicitacao, type Procedimento, type TipoSolicitacao,
@@ -22,6 +22,9 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
   contactName?: string | null; contactPhone?: string | null; placas: string[]; onClose: () => void; onDone: () => void;
 }) {
   const registrar = useServerFn(registrarSolicitacaoServico);
+  const validarEnd = useServerFn(validarEnderecoServico);
+  const [validandoEnd, setValidandoEnd] = useState(false);
+  const [avisoEnd, setAvisoEnd] = useState<{ ok: boolean; texto: string; link?: string } | null>(null);
   // Termo sem tipo de serviço definido (ex.: um termo novo): o operador escolhe o tipo aqui.
   const [tipo, setTipo] = useState<TipoSolicitacao>(tipoInicial ?? "instalacao");
   const [tipoEscolhido, setTipoEscolhido] = useState(!!tipoInicial);
@@ -191,7 +194,39 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
 
           <section className="space-y-1">
             <Label>Endereço do serviço</Label>
-            <Textarea value={d.endereco} onChange={(e) => set({ endereco: e.target.value })} placeholder="Rua, número, bairro, cidade e ponto de referência" rows={2} maxLength={500} />
+            <Textarea value={d.endereco} onChange={(e) => { set({ endereco: e.target.value }); setAvisoEnd(null); }} placeholder="Rua, número, bairro, cidade e ponto de referência" rows={2} maxLength={500} />
+            <Label className="pt-1 block">Link da localização (opcional)</Label>
+            <div className="flex gap-2">
+              <Input value={d.localizacao ?? ""} onChange={(e) => { set({ localizacao: e.target.value }); setAvisoEnd(null); }} placeholder="Cole o link do Google Maps ou da localização do WhatsApp" maxLength={500} />
+              <Button type="button" variant="outline" disabled={validandoEnd || (!d.endereco.trim() && !String(d.localizacao ?? "").trim())}
+                onClick={async () => {
+                  setValidandoEnd(true);
+                  try {
+                    const r: any = await validarEnd({ data: { endereco: d.endereco, localizacao: d.localizacao ?? "" } });
+                    if (!r.ok) { setAvisoEnd({ ok: false, texto: r.erro }); return; }
+                    // Pela localização: o endereço do ponto preenche o campo (mantém o que foi digitado como referência).
+                    if (r.pelaLocalizacao) {
+                      const antes = d.endereco.trim();
+                      set({ endereco: antes && !/https?:\/\//.test(antes) ? `${r.endereco} (ref.: ${antes})`.slice(0, 500) : r.endereco, localizacao: r.link });
+                    } else if (!String(d.localizacao ?? "").trim()) {
+                      set({ localizacao: r.link });
+                    }
+                    setAvisoEnd({ ok: true, texto: r.endereco, link: r.link });
+                  } catch (e: any) {
+                    setAvisoEnd({ ok: false, texto: e?.message ?? "Falha ao validar." });
+                  } finally {
+                    setValidandoEnd(false);
+                  }
+                }}>
+                {validandoEnd ? <Loader2 className="h-4 w-4 animate-spin" /> : "Validar endereço"}
+              </Button>
+            </div>
+            {avisoEnd && (
+              <p className={`text-xs ${avisoEnd.ok ? "text-muted-foreground" : "text-destructive"}`}>
+                {avisoEnd.ok ? "Encontrado no mapa: " : ""}{avisoEnd.texto}
+                {avisoEnd.link && <> · <a href={avisoEnd.link} target="_blank" rel="noreferrer" className="underline">ver no mapa</a></>}
+              </p>
+            )}
           </section>
 
           <section className="grid gap-3 sm:grid-cols-2">

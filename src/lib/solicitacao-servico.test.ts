@@ -50,3 +50,14 @@ test("tipoDoTermo: padrão do termo ou pelo nome", () => {
   expect(tipoDoTermo({ key: "manutencao_externa", label: "Manutenção Externa" })).toBe("manutencao");
   expect(tipoDoTermo({ key: "termo_teste", label: "Termo teste" })).toBeNull();
 });
+
+import { coordenadasDoTexto, linkDeMapa } from "./solicitacao-servico";
+test("coordenadasDoTexto lê links de mapa e coordenadas soltas", () => {
+  expect(coordenadasDoTexto("https://www.google.com/maps/place/X/@-19.9191,-43.9386,17z")).toEqual({ lat: -19.9191, lng: -43.9386 });
+  expect(coordenadasDoTexto("https://maps.google.com/?q=-19.9191,-43.9386")).toEqual({ lat: -19.9191, lng: -43.9386 });
+  expect(coordenadasDoTexto("https://www.google.com/maps/place/X/data=!3d-19.92!4d-43.94")).toEqual({ lat: -19.92, lng: -43.94 });
+  expect(coordenadasDoTexto("-19.919100, -43.938600")).toEqual({ lat: -19.9191, lng: -43.9386 });
+  expect(coordenadasDoTexto("Rua das Flores, 100")).toBeNull();
+  expect(linkDeMapa("veja https://maps.app.goo.gl/abc123")).toBe("https://maps.app.goo.gl/abc123");
+  expect(linkDeMapa("https://exemplo.com/x")).toBeNull();
+});

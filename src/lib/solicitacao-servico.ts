@@ -23,6 +23,8 @@ export type DadosSolicitacao = {
   placa: string;
   /** Manutenção e retirada: equipamento instalado na placa (vem do GSystem/estoque). */
   equipamentoId?: string;
+  /** Link de localização (Google Maps, WhatsApp etc.), opcional. */
+  localizacao?: string;
   localOcultacao?: string;
   procedimentos?: Procedimento[];
 };
@@ -82,6 +84,7 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
   linhas.push(`• Endereço: ${String(d.endereco).trim()}`);
   linhas.push(`• Contato responsável: ${String(d.contatoNome).trim()} — ${String(d.contatoTelefone).trim()}`);
   linhas.push(`• Placa: ${String(d.placa).toUpperCase().replace(/[^A-Z0-9]/g, "")}`);
+  if (String(d.localizacao ?? "").trim()) linhas.push(`• Localização: ${String(d.localizacao).trim()}`);
   if (precisaEquipamento(tipo)) {
     const ids = String(d.equipamentoId ?? "").trim();
     linhas.push(`• ${ids.includes(",") ? "IDs dos equipamentos" : "ID do equipamento"}: ${ids}`);
@@ -89,3 +92,39 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
   }
   return linhas.join("\n");
 }
+
+/** Coordenadas num texto ou link de mapa (Google Maps, "lat,lng" solto). Null se não achar. */
+export function coordenadasDoTexto(texto: string): { lat: number; lng: number } | null {
+  const t = decodeURIComponent(String(texto ?? "").replace(/\+/g, " "));
+  const padroes = [
+    /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+    /@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/,
+    /[?&](?:q|query|ll|destination|daddr|center)=(?:loc:)?(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/,
+    /(?:^|[^\d.])(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/,
+  ];
+  for (const r of padroes) {
+    const m = r.exec(t);
+    if (m) {
+      const lat = Number(m[1]);
+      const lng = Number(m[2]);
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+    }
+  }
+  return null;
+}
+
+/** Link curto de mapa que precisa ser aberto para achar as coordenadas (só hosts de mapa conhecidos). */
+export function linkDeMapa(texto: string): string | null {
+  const m = /https?:\/\/[^\s]+/i.exec(String(texto ?? ""));
+  if (!m) return null;
+  try {
+    const u = new URL(m[0]);
+    const host = u.hostname.toLowerCase();
+    const ok = /(^|\.)goo\.gl$/.test(host) || /(^|\.)google\.[a-z.]+$/.test(host) || host === "maps.apple.com" || /(^|\.)waze\.com$/.test(host);
+    return ok ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const linkGoogleMaps = (p: { lat: number; lng: number }) => `https://www.google.com/maps?q=${p.lat},${p.lng}`;
