@@ -25,19 +25,43 @@ function nomeCliente(c: any): string | null {
 export const consultarPlacaAcao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ placa: z.string().min(5).max(12) }).parse)
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
     const { findVeiculoByPlaca, equipId } = await import("@/lib/estoque-vinculos.server");
     if (!placaValida(data.placa)) throw new Error("Placa inválida.");
-    const v = await findVeiculoByPlaca(data.placa);
+    let v = await findVeiculoByPlaca(data.placa);
     if (!v) return { existe: false as const, placa: placaNormal(data.placa) };
+    // A lista do GSystem pode vir sem o equipamento: busca o detalhe do veículo pelo código.
+    const cod = v.Codigo ?? v.Key ?? v.Id;
+    if (!v.Equipamento && cod != null) {
+      try {
+        const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+        const det: any = await gsystemApiFetch(`/veiculos/${encodeURIComponent(String(cod))}`);
+        const d = Array.isArray(det) ? det[0] : det?.Data ?? det?.data ?? det;
+        if (d && typeof d === "object") v = { ...v, ...d };
+      } catch { /* fica com o que a lista trouxe */ }
+    }
+    // O equipamento pode vir como código interno, série ou objeto: acha a série no espelho do Estoque.
+    const resolver = async (e: any): Promise<string | null> => {
+      if (e == null || e === "") return null;
+      const ids = (typeof e === "object" ? [e.Equipamento, e.Serie, e.DisplayName, e.Codigo] : [e])
+        .map((x) => String(x ?? "").trim()).filter(Boolean);
+      const limpos = ids.map((x) => x.replace(/[^0-9A-Za-z-]/g, "")).filter(Boolean);
+      const ors = limpos.flatMap((x) => [`equipamento.eq.${x}`, `serie.eq.${x}`, ...(/^\d{1,12}$/.test(x) ? [`codigo.eq.${x}`] : [])]);
+      if (ors.length) {
+        const { data: r } = await (context.supabase as any).from("gsystem_equipamentos").select("equipamento, serie").or(ors.join(",")).limit(1);
+        const achado = r?.[0];
+        if (achado) return String(achado.equipamento ?? achado.serie ?? "") || null;
+      }
+      return equipId(e) || null;
+    };
     return {
       existe: true as const,
       placa: placaNormal(v.Placa ?? data.placa),
-      codigo: String(v.Codigo ?? v.Key ?? v.Id ?? ""),
+      codigo: String(cod ?? ""),
       cliente: nomeCliente(v.Cliente),
-      equipamento: equipId(v.Equipamento) || null,
-      secundario: equipId(v.EquipamentoSecundario) || null,
-      modelo: [v.Marca, v.Modelo].filter(Boolean).join(" ") || null,
+      equipamento: await resolver(v.Equipamento),
+      secundario: await resolver(v.EquipamentoSecundario),
+      modelo: [v.Marca, v.Modelo].filter(Boolean).map((x: any) => (typeof x === "object" ? x.DisplayName ?? x.Nome ?? "" : x)).filter(Boolean).join(" ") || null,
     };
   });
 
@@ -49,7 +73,7 @@ export const buscarEquipamentosAcao = createServerFn({ method: "POST" })
     const sb = context.supabase as any;
     let q = sb.from("gsystem_equipamentos").select("codigo, serie, equipamento, raw").limit(20);
     if (data.series?.length) {
-      const ors = data.series.flatMap((s) => { const v = s.replace(/[^0-9A-Za-z-]/g, ""); return v ? [`equipamento.eq.${v}`, `serie.eq.${v}`] : []; }).join(",");
+      const ors = data.series.flatMap((s) => { const v = s.replace(/[^0-9A-Za-z-]/g, ""); return v ? [`equipamento.eq.${v}`, `serie.eq.${v}`, ...(/^\d{1,12}$/.test(v) ? [`codigo.eq.${v}`] : [])] : []; }).join(",");
       if (!ors) return [];
       q = q.or(ors);
     } else {

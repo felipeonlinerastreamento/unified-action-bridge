@@ -294,6 +294,11 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
                     <option value="">Escolha…</option>
                     {antigos.map((a) => <option key={a.codigo} value={a.codigo}>{a.serie}{a.modelo ? ` · ${a.modelo}` : ""}{a.chip ? ` · chip ${a.chip}` : ""}</option>)}
                   </select>
+                ) : infoPlaca.equipamento ? (
+                  <p className="text-sm text-amber-700">
+                    O GSystem mostra o equipamento {infoPlaca.equipamento} nesta placa, mas ele não está no Estoque do Gestão. Sincronize em
+                    Estoque › Sincronizados e consulte a placa de novo.
+                  </p>
                 ) : <p className="text-sm text-muted-foreground">A placa não tem equipamento no GSystem.</p>}
                 <p className="text-xs text-muted-foreground">Só o equipamento sai da placa; o chip continua nele. No Estoque ele fica como "Com o técnico".</p>
               </section>
