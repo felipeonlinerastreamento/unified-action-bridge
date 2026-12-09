@@ -57,7 +57,7 @@ function formatTime(dateStr?: string): string {
   }
 }
 
-export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props) {
+export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar, camada }: Props & { camada?: number }) {
   const { closeChat, minimize, toggleMaximize, toggleExpand, bringToFront, updatePosition, updateMeta, setUnread } = useFloatingChats();
   const { user } = useAuth();
   const [input, setInput] = useState("");
@@ -69,7 +69,7 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   const isFocused = useRef(false);
   const queryClient = useQueryClient();
 
-  const { chatId, channelId, meta, position, size, maximized, zIndex } = state;
+  const { chatId, channelId, meta, position, size, maximized } = state;
   // Empresa do número (mesma consulta da Central): o robô é da Online; conversa do Seu Instalador não tem robô.
   const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
     queryKey: ["channels-empresa"],
@@ -330,11 +330,11 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   const largura = Math.min(size.w, vw);
   const altura = Math.min(size.h, vh);
   const windowStyle: React.CSSProperties = maximized
-    ? { top: 0, left: 0, width: "100vw", height: "100vh", zIndex }
+    ? { top: 0, left: 0, width: "100vw", height: "100vh", zIndex: camada ?? 48 }
     : {
         top: Math.max(0, Math.min(position.y, vh - 48)),
         left: Math.max(0, Math.min(position.x, vw - largura)),
-        width: largura, height: altura, zIndex,
+        width: largura, height: altura, zIndex: camada ?? 41,
       };
 
   return (
