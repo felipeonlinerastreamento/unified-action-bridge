@@ -1,5 +1,6 @@
 // Estoque › Chips: cadastro dos chips (planilha exportada do GSystem), com vínculo a equipamento gravado no GSystem.
 import { useMemo, useRef, useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -71,6 +72,7 @@ export function ChipsEstoqueTab() {
   const [page, setPage] = useState(0);
   const [importar, setImportar] = useState(false);
   const [editar, setEditar] = useState<ChipEstoque | null>(null);
+  const mov = useMovimentacoesItem();
   const [vincular, setVincular] = useState<ChipEstoque | null>(null);
 
   const [incluirGsystem, setIncluirGsystem] = useState(true);
@@ -174,7 +176,7 @@ export function ChipsEstoqueTab() {
                     </TableCell>
                   ),
                 };
-                return <TableRow key={c.soGsystem ? `gs-${c.equipamento_codigo}` : c.iccid}>{table.visibleColumns.map((col) => cel[col.id])}</TableRow>;
+                return <TableRow key={c.soGsystem ? `gs-${c.equipamento_codigo}` : c.iccid} {...mov.linha({ titulo: `Chip ${c.iccid ?? c.numero ?? ""}`, subtitulo: c.numero ? `Linha ${c.numero}` : null, chip: [c.iccid, c.numero], codigo: c.equipamento_codigo })}>{table.visibleColumns.map((col) => cel[col.id])}</TableRow>;
               })}
             </TableBody>
           </Table>
@@ -211,6 +213,7 @@ export function ChipsEstoqueTab() {
           }}
         />
       )}
+      {mov.dialog}
     </div>
   );
 }
