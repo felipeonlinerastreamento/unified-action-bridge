@@ -225,6 +225,8 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   // Drag
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (maximized) return;
+    // Clique nos botões da barra (fechar, minimizar...) não começa a arrastar a janela.
+    if ((e.target as HTMLElement).closest("button")) return;
     bringToFront(chatId);
     setIsDragging(true);
     const rect = windowRef.current?.getBoundingClientRect();
@@ -400,8 +402,8 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
           <button onClick={(e) => { e.stopPropagation(); toggleMaximize(chatId); }} className="rounded p-1 hover:bg-muted" title={maximized ? "Sair da tela toda" : "Tela toda"}>
             {maximized ? <Minimize2 className="h-3 w-3 text-muted-foreground" /> : <Maximize2 className="h-3 w-3 text-muted-foreground" />}
           </button>
-          <button onClick={(e) => { e.stopPropagation(); closeChat(chatId); }} className="rounded p-1 hover:bg-destructive/20" title="Fechar">
-            <X className="h-3 w-3 text-muted-foreground" />
+          <button onClick={(e) => { e.stopPropagation(); closeChat(chatId); }} className="rounded p-1.5 hover:bg-destructive/20" title="Fechar (Esc)">
+            <X className="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
       </div>
