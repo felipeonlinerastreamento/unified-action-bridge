@@ -1,6 +1,8 @@
 import { Outlet, Link, createRootRouteWithContext, HeadContent, Scripts, useLocation } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { AuthProvider } from "@/hooks/use-auth";
+import { AuthProvider, useAuth } from "@/hooks/use-auth";
+import { useEffect } from "react";
+import { CHAVE_VOLTAR, rotaPublica } from "@/lib/rotas-publicas";
 import { Toaster } from "@/components/ui/sonner";
 import { AiFloatingAssistant } from "@/components/ai-floating-assistant";
 import { useDailyReviewReminder } from "@/hooks/use-attendance-events";
@@ -71,6 +73,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <GuardaLogin />
         {!isPublicPage && <GlobalEventsRunner />}
         <Outlet />
         <Toaster />
@@ -78,6 +81,21 @@ function RootComponent() {
       </AuthProvider>
     </QueryClientProvider>
   );
+}
+
+/**
+ * Sem login (ou com a sessão vencida), uma página interna aberta direto (ex.: /empresas) ficava em branco.
+ * Leva para o login e, depois de entrar, volta para a página que foi aberta.
+ */
+function GuardaLogin() {
+  const { isAuthenticated, isLoading } = useAuth();
+  const loc = useLocation({ select: (l) => ({ pathname: l.pathname, href: l.href }) });
+  useEffect(() => {
+    if (isLoading || isAuthenticated || rotaPublica(loc.pathname)) return;
+    try { sessionStorage.setItem(CHAVE_VOLTAR, loc.href); } catch { /* sem armazenamento */ }
+    window.location.replace("/");
+  }, [isLoading, isAuthenticated, loc.pathname, loc.href]);
+  return null;
 }
 
 function GlobalEventsRunner() {

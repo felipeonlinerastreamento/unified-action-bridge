@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { AuthForm } from "@/components/auth-form";
+import { CHAVE_VOLTAR, destinoSeguro } from "@/lib/rotas-publicas";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [
@@ -59,6 +60,10 @@ function MetaRedirect() {
           return;
         }
       }
+      // Voltar para a página que foi aberta antes do login.
+      let voltar: string | null = null;
+      try { voltar = destinoSeguro(sessionStorage.getItem(CHAVE_VOLTAR)); sessionStorage.removeItem(CHAVE_VOLTAR); } catch { /* sem armazenamento */ }
+      if (!cancelled && voltar) { window.location.replace(voltar); return; }
       if (!cancelled) navigate({ to: "/central" });
     })();
     return () => {
