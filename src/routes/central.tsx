@@ -170,6 +170,8 @@ import {
   type TesteEquipamentoData,
 } from "@/hooks/use-teste-equipamento-settings";
 import { TesteEquipamentoFields } from "@/components/atendimentos/teste-equipamento-fields";
+import { ProtocoloTesteCampo, type ProtocoloTeste, type ResultadoTeste } from "@/components/central/protocolo-teste-campo";
+import { recordTechTestResult } from "@/lib/technical-terms.functions";
 import {
   LiberacaoEquipamentoFields,
   validateLiberacaoItems,
@@ -491,6 +493,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
   const [showTeDialog, setShowTeDialog] = useState(false);
   const [teData, setTeData] = useState<TesteEquipamentoData>(EMPTY_TESTE_EQUIPAMENTO);
+  const [teProtocolo, setTeProtocolo] = useState<ProtocoloTeste | null>(null);
+  const [teResultado, setTeResultado] = useState<ResultadoTeste>("");
   const [showLiberacaoDialog, setShowLiberacaoDialog] = useState(false);
   const [liberacaoItems, setLiberacaoItems] = useState<LiberacaoLineItem[]>([]);
   const [liberacaoDate, setLiberacaoDate] = useState<string>("");
@@ -3243,6 +3247,17 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         }
       }
 
+      // Teste de equipamento finalizado com o técnico: liga ao protocolo de abertura e grava o resultado
+      // (o Administrativo finaliza depois sem pedir o protocolo).
+      if (teProtocolo && teResultado && ticketRef?.id && isTesteEquipamentoCategory((ticketRef as any).category, teSettings)) {
+        try {
+          const r = await recordTechTestResult({ data: { testTicketId: ticketRef.id, protocolId: teProtocolo.id, result: teResultado } });
+          if (r.finalized) toast.success(`Protocolo #${teProtocolo.protocol_number} finalizado (serviço concluído).`);
+        } catch (e: any) {
+          toast.error(`Teste encaminhado, mas não liguei ao protocolo #${teProtocolo.protocol_number}: ${e?.message ?? "erro"}. Ligue no chamado.`);
+        }
+      }
+
       if (result?.pendingResolve) {
         const proto = ticketRef ? formatTicketProtocol(ticketRef as any, chatDetail?.protocol || selectedChatId) : null;
         toast.success(proto ? `Marcado como "A resolver" — protocolo #${proto} continua aberto` : 'Marcado como "A resolver" — protocolo continua aberto');
@@ -3267,6 +3282,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setVariosChamados(false);
 
       setTeData(EMPTY_TESTE_EQUIPAMENTO);
+      setTeProtocolo(null);
+      setTeResultado("");
       setLiberacaoItems([]);
       setLiberacaoDate("");
       setSkipClosingMessage(false);
@@ -6376,6 +6393,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 let notesToSend = finalizeNotes || "";
                 if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
                   notesToSend = buildTesteEquipamentoNotes(teData, notesToSend);
+                  if (teProtocolo) notesToSend = `${notesToSend}\nProtocolo de abertura: #${teProtocolo.protocol_number}${teResultado ? ` (${teResultado === "concluido" ? "serviço concluído" : "teste parcial"})` : ""}`.trim();
                 }
                 // Várias placas num chamado só: todas vão na observação.
                 const abrirVarios = !linkedTicketId && variosChamados && placasFinalizar.length > 1;
@@ -6430,6 +6448,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               onChange={setTeData}
               settings={teSettings}
             />
+            <ProtocoloTesteCampo protocolo={teProtocolo} resultado={teResultado} onChange={(p, r) => { setTeProtocolo(p); setTeResultado(r); }} />
           </div>
           <div className="flex justify-end gap-2 mt-2">
             <Button variant="outline" onClick={() => setShowTeDialog(false)}>
@@ -6442,6 +6461,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   toast.error(err);
                   return;
                 }
+                if (!teProtocolo) { toast.error("Informe o protocolo de abertura do serviço."); return; }
+                if (!teResultado) { toast.error("Escolha o resultado do teste: Teste parcial ou Serviço concluído."); return; }
                 setShowTeDialog(false);
                 setShowFinalizeConfirm(true);
               }}

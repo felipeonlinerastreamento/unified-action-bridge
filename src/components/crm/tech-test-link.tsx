@@ -69,7 +69,7 @@ export function TechTestLink({ ticket }: { ticket: { id: string; tech_protocol_i
             <Button size="sm" variant="outline" disabled={busy} onClick={() => record("parcial")}>Teste parcial</Button>
             <Button size="sm" disabled={busy} onClick={() => record("concluido")}>Serviço concluído</Button>
           </div>
-          <p className="text-xs text-muted-foreground">Para finalizar, informe o número do protocolo de serviço técnico (o mesmo da abertura da solicitação) e o resultado do teste.</p>
+          <p className="text-xs text-muted-foreground">O protocolo de abertura é pedido quando a equipe finaliza o teste na conversa com o técnico. Aqui dá para ligar um teste que ficou sem protocolo; para finalizar no Administrativo não é obrigatório.</p>
         </>
       )}
     </div>
