@@ -1,7 +1,13 @@
 // Checklist da solicitação de serviço técnico (menu Ações › Serviço técnico). Interno: o cliente só recebe
 // o termo de aceite, enviado sozinho ao contato responsável quando o checklist é gravado.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useTiposServicoSi } from "@/hooks/use-tipos-servico-si";
+import { escolherTipoServico } from "@/lib/solicitacao-si";
+import { textoDoPadrao } from "@/lib/padrao-servicos";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -76,6 +82,40 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
   const [enviando, setEnviando] = useState(false);
   const [tentou, setTentou] = useState(false);
   const set = (p: Partial<DadosSolicitacao>) => setD((x) => ({ ...x, ...p }));
+
+  // Tipo de serviço do Seu Instalador (lista sincronizada) — já sugerido pelo tipo da solicitação.
+  const tiposSi = useTiposServicoSi();
+  const listaSi = tiposSi.data?.tipos ?? [];
+  useEffect(() => {
+    if (d.servicoSiId || !listaSi.length || !tipoEscolhido) return;
+    const t = escolherTipoServico(listaSi, termo?.label || tipo, (x) => x.nome) ?? escolherTipoServico(listaSi, tipo, (x) => x.nome);
+    if (t) set({ servicoSiId: t.id, servicoSiNome: t.nome });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listaSi.length, tipo, tipoEscolhido]);
+
+  // Padrão de serviços do cliente (Contatos › Empresas): os equipamentos dele, todos marcados de início.
+  const padrao = useQuery({
+    queryKey: ["padrao-servicos-empresa", companyId],
+    enabled: !!companyId,
+    queryFn: async () => {
+      const { data } = await supabase.from("company_service_templates" as any)
+        .select("id, name, description, position, liberacao_item_id").eq("company_id", companyId!).order("position");
+      return ((data as any[]) ?? []).map((t) => ({ id: String(t.id), texto: textoDoPadrao(t) })).filter((t) => t.texto);
+    },
+  });
+  const itensPadrao = padrao.data ?? [];
+  const [padraoIniciado, setPadraoIniciado] = useState(false);
+  useEffect(() => {
+    if (padraoIniciado || !itensPadrao.length) return;
+    setPadraoIniciado(true);
+    set({ equipamentosPadrao: itensPadrao.map((t) => t.texto) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itensPadrao.length]);
+  const marcarPadrao = (texto: string) => {
+    const atual = d.equipamentosPadrao ?? [];
+    const novo = atual.includes(texto) ? atual.filter((x) => x !== texto) : [...atual, texto];
+    set({ equipamentosPadrao: itensPadrao.map((t) => t.texto).filter((x) => novo.includes(x)) });
+  };
   const faltam = validarSolicitacao(tipo, d);
   const comEquipamento = precisaEquipamento(tipo);
 
@@ -174,6 +214,33 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
                 </div>
               ))}
             </section>
+          )}
+
+          <section className="space-y-1">
+            <Label>Tipo de serviço no Seu Instalador</Label>
+            <Select value={d.servicoSiId ?? ""} onValueChange={(v) => { const t = listaSi.find((x) => x.id === v); set({ servicoSiId: v, servicoSiNome: t?.nome ?? "" }); }}>
+              <SelectTrigger><SelectValue placeholder={tiposSi.isLoading ? "Carregando os serviços do Seu Instalador…" : tiposSi.isError ? "Não consegui carregar do Seu Instalador" : "Escolha o serviço"} /></SelectTrigger>
+              <SelectContent>
+                {listaSi.map((t) => <SelectItem key={t.id} value={t.id}>{t.nome}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Vai com a solicitação e já vem escolhido no envio ao Seu Instalador.</p>
+          </section>
+
+          {tipo !== "retirada" && itensPadrao.length > 0 && (
+            <section className="space-y-1">
+              <Label>Equipamentos do padrão do cliente</Label>
+              {itensPadrao.map((t) => (
+                <label key={t.id} className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={(d.equipamentosPadrao ?? []).includes(t.texto)} onChange={() => marcarPadrao(t.texto)} />
+                  <span>{t.texto}</span>
+                </label>
+              ))}
+              <p className="text-xs text-muted-foreground">Do cadastro da empresa (Contatos › Empresas › Padrão de serviços). Os marcados vão no checklist e na solicitação ao Seu Instalador.</p>
+            </section>
+          )}
+          {tipo !== "retirada" && companyId && !padrao.isLoading && itensPadrao.length === 0 && (
+            <p className="text-xs text-muted-foreground">Este cliente não tem padrão de serviços cadastrado (Contatos › Empresas › Padrão de serviços).</p>
           )}
 
           <section className="space-y-2">

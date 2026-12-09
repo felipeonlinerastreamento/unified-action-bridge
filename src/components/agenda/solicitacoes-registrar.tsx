@@ -34,6 +34,8 @@ export type TermPrefill = {
   description?: string | null;
   /** Serviço da solicitação (instalacao, manutencao, retirada ou o nome do serviço) para escolher o tipo no SI. */
   servico?: string | null;
+  /** Tipo de serviço já escolhido na solicitação (id do Seu Instalador). */
+  servicoSiId?: string | null;
   /** Cliente no Seu Instalador (padrão: Online Rastreamento; o cliente final vai na descrição). */
   clienteSi?: string | null;
 };
@@ -154,7 +156,8 @@ export function SolicitacoesRegistrar({
 
   useEffect(() => {
     if (!term || !autoTipo.current || !clientId || serviceTypeId || !serviceTypes.length) return;
-    const t = escolherTipoServico(serviceTypes, term.servico, (x: any) => pick(x, ["name", "nome", "title", "label"], String(x.id)));
+    const t = (term.servicoSiId && serviceTypes.find((x: any) => String(x.id) === String(term.servicoSiId)))
+      || escolherTipoServico(serviceTypes, term.servico, (x: any) => pick(x, ["name", "nome", "title", "label"], String(x.id)));
     autoTipo.current = false;
     if (t) setServiceTypeId(String((t as any).id));
   }, [term, clientId, serviceTypes, serviceTypeId]);

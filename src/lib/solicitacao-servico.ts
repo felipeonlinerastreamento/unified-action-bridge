@@ -21,6 +21,11 @@ export type DadosSolicitacao = {
   contatoNome: string;
   contatoTelefone: string;
   placa: string;
+  /** Tipo de serviço escolhido no Seu Instalador (lista sincronizada com o SI). */
+  servicoSiId?: string;
+  servicoSiNome?: string;
+  /** Itens do padrão de serviços do cliente (Liberação de Equipamento) marcados para este serviço. */
+  equipamentosPadrao?: string[];
   /** Outras placas do mesmo agendamento (a principal fica em `placa`). */
   placasExtras?: string[];
   /** Manutenção e retirada: equipamento instalado na placa (vem do GSystem/estoque). */
@@ -90,6 +95,9 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
   const placas = todasPlacas(d);
   linhas.push(placas.length > 1 ? `• Placas (${placas.length}): ${placas.join(", ")}` : `• Placa: ${placas[0] ?? ""}`);
   if (String(d.localizacao ?? "").trim()) linhas.push(`• Localização: ${String(d.localizacao).trim()}`);
+  if (String(d.servicoSiNome ?? "").trim()) linhas.push(`• Tipo de serviço (Seu Instalador): ${String(d.servicoSiNome).trim()}`);
+  const padrao = (d.equipamentosPadrao ?? []).map((x) => String(x).trim()).filter(Boolean);
+  if (padrao.length) linhas.push(`• Equipamentos (padrão do cliente):\n${padrao.map((x) => `   - ${x}`).join("\n")}`);
   if (precisaEquipamento(tipo)) {
     const ids = String(d.equipamentoId ?? "").trim();
     linhas.push(`• ${ids.includes(",") ? "IDs dos equipamentos" : "ID do equipamento"}: ${ids}`);

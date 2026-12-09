@@ -71,3 +71,10 @@ test("várias placas no agendamento", () => {
   expect(validar("instalacao", ok)).toEqual([]);
   expect(txtChk("instalacao", ok)).toContain("• Placas (2): ABC1D23, DEF4G56");
 });
+
+test("checklist com tipo do Seu Instalador e padrão do cliente", () => {
+  const d = { endereco: "Rua A, 100, Centro, BH", contatoNome: "João", contatoTelefone: "31999998888", placa: "ABC1D23", servicoSiNome: "Instalação câmera", equipamentosPadrao: ["JC450 — gravar 1 h", "Simples"] };
+  const t = txtChk("instalacao", d);
+  expect(t).toContain("• Tipo de serviço (Seu Instalador): Instalação câmera");
+  expect(t).toContain("   - JC450 — gravar 1 h\n   - Simples");
+});
