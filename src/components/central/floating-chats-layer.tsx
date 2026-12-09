@@ -14,17 +14,20 @@ export function FloatingChatsLayer({ onOpenInPanel, onFinalizar }: Props) {
 
   const minimized = chats.filter((c) => c.minimized);
   const visible = chats.filter((c) => !c.minimized);
+  // Camada dos balões: acima da página (cabeçalho z-40) e sempre ABAIXO de avisos, diálogos e menus (z-50).
+  // Antes o balão ficava em z 100+ e cobria o aviso de notificação, que trava a tela até ser respondido.
+  const ordem = [...visible].sort((a, b) => a.zIndex - b.zIndex).map((c) => c.chatId);
 
   return (
     <>
       {/* Floating windows */}
       {visible.map((c) => (
-        <FloatingChatWindow key={c.chatId} state={c} onOpenInPanel={onOpenInPanel} onFinalizar={onFinalizar} />
+        <FloatingChatWindow key={c.chatId} state={c} camada={41 + Math.min(7, ordem.indexOf(c.chatId))} onOpenInPanel={onOpenInPanel} onFinalizar={onFinalizar} />
       ))}
 
       {/* Dock of minimized chats */}
       {minimized.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-[90] flex flex-row-reverse flex-wrap gap-2 max-w-[calc(100vw-32px)] justify-end">
+        <div className="fixed bottom-4 right-4 z-[49] flex flex-row-reverse flex-wrap gap-2 max-w-[calc(100vw-32px)] justify-end">
           {minimized.map((c) => {
             const name = c.meta.name || `Chat ${c.chatId.slice(0, 6)}`;
             const initials = name.substring(0, 2).toUpperCase();
