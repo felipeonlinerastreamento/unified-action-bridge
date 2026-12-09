@@ -1753,7 +1753,8 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
                         openedBy: userId,
                       });
                       if (res.success) {
-                        toast.success(`Chamado aberto para o setor ${res.sectorName}`);
+                        if (res.jaExistia) toast.info(`Já existe um chamado aberto no setor ${res.sectorName} para este atendimento.`);
+                                else toast.success(`Chamado aberto para o setor ${res.sectorName}`);
                         queryClient.invalidateQueries({ queryKey: ["service-tickets"] });
                         onRefetch();
                       } else {
