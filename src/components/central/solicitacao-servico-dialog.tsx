@@ -240,7 +240,9 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
             </section>
           )}
           {tipo !== "retirada" && companyId && !padrao.isLoading && itensPadrao.length === 0 && (
-            <p className="text-xs text-muted-foreground">Este cliente não tem padrão de serviços cadastrado (Contatos › Empresas › Padrão de serviços).</p>
+            <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs font-semibold text-destructive">
+              Este cliente não tem padrão de serviços cadastrado (Contatos › Empresas › Padrão de serviços). CADASTRE POR FAVOR.
+            </p>
           )}
 
           <section className="space-y-2">
