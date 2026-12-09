@@ -166,6 +166,24 @@ export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
  * Depois da resposta do cliente ao termo: aviso na conversa e roteamento. Devolve true quando o termo é
  * de uma solicitação feita pela conversa (aí o aviso genérico ao criador do termo não é necessário).
  */
+/** Operador do setor para receber a conversa: primeiro quem está online (menos ocupado), senão o menos ocupado do setor. */
+async function escolherOperadorDoSetor(admin: any, setor: string): Promise<{ id: string | null; online: boolean }> {
+  try {
+    const { data: online } = await admin.rpc("pick_least_loaded_agent", { _sector: setor });
+    if (online) return { id: online as string, online: true };
+    const { data: qualquer } = await admin.rpc("pick_least_loaded_agent_any", { _sector: setor });
+    return { id: (qualquer as string | null) || null, online: false };
+  } catch (e) {
+    console.warn("[solicitacao] escolher operador falhou:", (e as Error)?.message ?? e);
+    return { id: null, online: false };
+  }
+}
+
+async function nomeDoUsuario(admin: any, userId: string): Promise<string | null> {
+  const { data } = await admin.from("profiles").select("full_name").eq("user_id", userId).maybeSingle();
+  return (data?.full_name as string | null) || null;
+}
+
 export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: "accept" | "reject", resumo: string): Promise<boolean> {
   const { data: sol } = await admin.from("solicitacoes_servico").select("id, chat_id, ticket_id, tipo, setor_origem, criado_por")
     .eq("term_id", termoId).maybeSingle();
@@ -174,14 +192,20 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
   const meta = { chat_id: sol.chat_id, channel_id: chat?.channel_id ?? null, ticket_id: sol.ticket_id, technical_term_id: termoId };
   const nome = NOMES_SOLICITACAO[sol.tipo as TipoSolicitacao] ?? "serviço";
   if (decisao === "accept") {
-    // Conversa e chamado vão para o Agendamento; a conversa fica aberta (volta para a fila se estava finalizada).
-    await admin.from("service_tickets").update({ sector: SETOR_AGENDAMENTO, assigned_to: null }).eq("id", sol.ticket_id);
+    // Conversa e chamado vão para o Agendamento e para um operador do setor que esteja online
+    // (o menos ocupado, igual à distribuição das conversas novas). Ninguém online: o menos ocupado do setor.
+    const operador = await escolherOperadorDoSetor(admin, SETOR_AGENDAMENTO);
+    await admin.from("service_tickets").update({ sector: SETOR_AGENDAMENTO, assigned_to: operador.id }).eq("id", sol.ticket_id);
     if (chat) {
-      const upd: Record<string, unknown> = { sector_name: SETOR_AGENDAMENTO, assigned_to: null };
-      if (chat.status === "finalizado") upd.status = "aguardando";
+      const upd: Record<string, unknown> = { sector_name: SETOR_AGENDAMENTO, assigned_to: operador.id };
+      upd.status = operador.id ? "em_atendimento" : "aguardando";
       await admin.from("zapi_chats").update(upd).eq("id", chat.id);
     }
-    await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\nConversa transferida para o setor Agendamento. Ao finalizar a conversa, o Gestão oferece o envio da solicitação ao Seu Instalador.`, null);
+    const nomeOperador = operador.id ? await nomeDoUsuario(admin, operador.id) : null;
+    const destinoTxt = operador.id
+      ? `Conversa transferida para o setor Agendamento, com ${nomeOperador ?? "um operador"}${operador.online ? "" : " (ninguém do setor estava online)"}.`
+      : "Conversa transferida para a fila do setor Agendamento (nenhum operador do setor encontrado).";
+    await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\n${destinoTxt} Ao finalizar a conversa, o Gestão oferece o envio da solicitação ao Seu Instalador.`, null);
     // Mensagem ao cliente.
     if (chat?.channel_id && chat?.phone) {
       try {
@@ -200,7 +224,7 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
     if (destinos.length) {
       await admin.from("notifications").insert(destinos.map((user_id) => ({
         user_id, type: "technical_term", title: `✅ Termo de ${nome} aceito${chat?.contact_name ? `: ${chat.contact_name}` : ""}`,
-        message: `${resumo}\nJá pode enviar a solicitação ao Seu Instalador.`, show_as_popup: true, metadata: meta,
+        message: `${resumo}\n${nomeOperador ? `Conversa com ${nomeOperador}. ` : ""}Já pode enviar a solicitação ao Seu Instalador.`, show_as_popup: true, metadata: meta,
       })));
     }
   } else {
