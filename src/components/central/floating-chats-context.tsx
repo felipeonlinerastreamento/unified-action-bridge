@@ -51,10 +51,11 @@ interface FloatingChatsContextValue {
 
 const FloatingChatsContext = createContext<FloatingChatsContextValue | null>(null);
 
+// A janela inteira fica na tela: o botão de fechar fica na ponta direita da barra de título.
 function clampPosition(x: number, y: number, w = DEFAULT_WIDTH, h = 60) {
   if (typeof window === "undefined") return { x, y };
-  const maxX = Math.max(0, window.innerWidth - 100);
-  const maxY = Math.max(0, window.innerHeight - 50);
+  const maxX = Math.max(0, window.innerWidth - Math.min(w, window.innerWidth));
+  const maxY = Math.max(0, window.innerHeight - Math.max(50, Math.min(h, 60)));
   return {
     x: Math.max(0, Math.min(x, maxX)),
     y: Math.max(0, Math.min(y, maxY)),
@@ -74,7 +75,7 @@ export function FloatingChatsProvider({ children }: { children: ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as FloatingChatState[];
         if (Array.isArray(parsed)) {
-          const restored = parsed.map((c) => ({ ...c, unread: 0 }));
+          const restored = parsed.map((c) => ({ ...c, unread: 0, position: clampPosition(c.position?.x ?? 0, c.position?.y ?? 0, c.size?.w ?? DEFAULT_WIDTH) }));
           setChats(restored);
           zCounter.current = Math.max(100, ...restored.map((c) => c.zIndex || 100));
         }
