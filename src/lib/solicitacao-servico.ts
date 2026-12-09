@@ -27,6 +27,17 @@ export type DadosSolicitacao = {
   procedimentos?: Procedimento[];
 };
 
+/** Tipo de serviço de um termo cadastrado: o padrão dele ou, sem padrão, pelo nome (Instalação Externas → instalação). */
+export function tipoDoTermo(t: { key: string; label?: string | null; default_service_type?: string | null }): TipoSolicitacao | null {
+  const d = String(t.default_service_type ?? "");
+  if (d === "instalacao" || d === "manutencao" || d === "retirada") return d;
+  const txt = `${t.key} ${t.label ?? ""}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/instala/.test(txt)) return "instalacao";
+  if (/manuten/.test(txt)) return "manutencao";
+  if (/retira/.test(txt)) return "retirada";
+  return null;
+}
+
 export function precisaEquipamento(tipo: TipoSolicitacao): boolean {
   return tipo === "manutencao" || tipo === "retirada";
 }

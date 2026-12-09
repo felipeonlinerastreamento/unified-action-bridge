@@ -55,6 +55,8 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     contactPhone: z.string().max(40).default(""),
     contactName: z.string().max(200).default(""),
     tipo: z.enum(["instalacao", "manutencao", "retirada"]),
+    /** Termo escolhido no menu (Configurações › CRM › Termos); vazio = o padrão do tipo. */
+    termType: z.string().max(40).optional(),
     dados: dadosSchema,
   }).parse)
   .handler(async ({ data, context }) => {
@@ -70,7 +72,11 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     // Termo padrão do tipo de serviço (Configurações › CRM › Termos de serviço técnico).
     const { data: tipos } = await admin.from("technical_term_types").select("key, is_active, default_service_type");
     const { defaultTermFor } = await import("./technical-terms");
-    const termType = defaultTermFor(tipo, tipos ?? []) || ((tipos ?? []).find((t: any) => t.key === tipo && t.is_active)?.key ?? "");
+    let termType = defaultTermFor(tipo, tipos ?? []) || ((tipos ?? []).find((t: any) => t.key === tipo && t.is_active)?.key ?? "");
+    if (data.termType) {
+      if (!(tipos ?? []).some((t: any) => t.key === data.termType && t.is_active)) throw new Error("Este termo não existe ou está inativo.");
+      termType = data.termType;
+    }
     if (!termType) throw new Error(`Não há termo de ${nomeServico} ativo. Cadastre em Configurações › CRM › Termos de serviço técnico.`);
 
     // Chamado aberto da conversa (fora o de teste de equipamento) ou um novo.

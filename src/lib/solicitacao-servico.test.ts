@@ -42,3 +42,11 @@ test("textoChecklist com dois equipamentos", () => {
   const t = textoChecklist("retirada", { ...base, equipamentoId: "120023, 124720", localOcultacao: "painel" });
   expect(t).toContain("• IDs dos equipamentos: 120023, 124720");
 });
+
+import { tipoDoTermo } from "./solicitacao-servico";
+test("tipoDoTermo: padrão do termo ou pelo nome", () => {
+  expect(tipoDoTermo({ key: "retirada", default_service_type: "retirada" })).toBe("retirada");
+  expect(tipoDoTermo({ key: "instalacao_externas", label: "Instalação Externas" })).toBe("instalacao");
+  expect(tipoDoTermo({ key: "manutencao_externa", label: "Manutenção Externa" })).toBe("manutencao");
+  expect(tipoDoTermo({ key: "termo_teste", label: "Termo teste" })).toBeNull();
+});

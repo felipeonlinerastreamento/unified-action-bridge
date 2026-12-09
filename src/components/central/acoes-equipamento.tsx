@@ -23,7 +23,8 @@ import {
 
 import { SolicitacaoServicoDialog } from "./solicitacao-servico-dialog";
 import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
-import type { TipoSolicitacao } from "@/lib/solicitacao-servico";
+import { tipoDoTermo, type TipoSolicitacao } from "@/lib/solicitacao-servico";
+import { useTechnicalTermTypes } from "@/hooks/use-technical-term-types";
 import { SolicitarServicoDialog } from "@/components/agenda/solicitar-servico-dialog";
 import type { TermPrefill } from "@/components/agenda/solicitacoes-registrar";
 import { listarTecnicos } from "@/lib/seu-instalador.functions";
@@ -39,7 +40,8 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
   channelId?: string | null; companyId?: string | null; contactName?: string | null; contactPhone?: string | null;
 }) {
   const [tipo, setTipo] = useState<TipoAcao | null>(null);
-  const [servico, setServico] = useState<TipoSolicitacao | null>(null);
+  const [servico, setServico] = useState<{ tipo: TipoSolicitacao | null; termo: { key: string; label: string } | null } | null>(null);
+  const { active: termosAtivos } = useTechnicalTermTypes();
   const [enviarSi, setEnviarSi] = useState(false);
   const qc = useQueryClient();
   const situacaoFn = useServerFn(situacaoServicoDaConversa);
@@ -68,9 +70,13 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
         <DropdownMenuContent align="end" className="max-w-xs">
           <DropdownMenuLabel>Serviço técnico</DropdownMenuLabel>
           {textoSituacao && <p className="px-2 pb-1 text-xs text-muted-foreground">{textoSituacao}</p>}
-          <DropdownMenuItem onClick={() => setServico("instalacao")}>Solicitar instalação</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setServico("manutencao")}>Solicitar manutenção</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setServico("retirada")}>Solicitar retirada</DropdownMenuItem>
+          {termosAtivos.length ? termosAtivos.map((t) => (
+            <DropdownMenuItem key={t.key} onClick={() => setServico({ tipo: tipoDoTermo(t), termo: { key: t.key, label: t.label } })}>
+              Solicitar {t.label}
+            </DropdownMenuItem>
+          )) : (["instalacao", "manutencao", "retirada"] as const).map((t) => (
+            <DropdownMenuItem key={t} onClick={() => setServico({ tipo: t, termo: null })}>Solicitar {t === "instalacao" ? "instalação" : t === "manutencao" ? "manutenção" : "retirada"}</DropdownMenuItem>
+          ))}
           <DropdownMenuItem disabled={!podeEnviarSi} onClick={() => setEnviarSi(true)}>
             Enviar ao Seu Instalador{!podeEnviarSi ? " (depois do aceite)" : ""}
           </DropdownMenuItem>
@@ -86,7 +92,7 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
       {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} clienteNome={clienteNome ?? ""} placas={placas} textos={textos} onClose={() => setTipo(null)} />}
       {servico && chatId && (
         <SolicitacaoServicoDialog
-          tipo={servico} chatId={chatId} channelId={channelId} companyId={companyId} clientName={clienteNome}
+          tipo={servico.tipo} termo={servico.termo} chatId={chatId} channelId={channelId} companyId={companyId} clientName={clienteNome}
           contactName={contactName} contactPhone={contactPhone} placas={placas}
           onClose={() => setServico(null)}
           onDone={() => { setServico(null); void situacao.refetch(); qc.invalidateQueries({ queryKey: ["service-tickets"] }); }}

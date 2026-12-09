@@ -17,15 +17,18 @@ import {
   type DadosSolicitacao, type Procedimento, type TipoSolicitacao,
 } from "@/lib/solicitacao-servico";
 
-export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, clientName, contactName, contactPhone, placas, onClose, onDone }: {
-  tipo: TipoSolicitacao; chatId: string; channelId?: string | null; companyId?: string | null; clientName?: string | null;
+export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, channelId, companyId, clientName, contactName, contactPhone, placas, onClose, onDone }: {
+  tipo: TipoSolicitacao | null; termo?: { key: string; label: string } | null; chatId: string; channelId?: string | null; companyId?: string | null; clientName?: string | null;
   contactName?: string | null; contactPhone?: string | null; placas: string[]; onClose: () => void; onDone: () => void;
 }) {
   const registrar = useServerFn(registrarSolicitacaoServico);
+  // Termo sem tipo de serviço definido (ex.: um termo novo): o operador escolhe o tipo aqui.
+  const [tipo, setTipo] = useState<TipoSolicitacao>(tipoInicial ?? "instalacao");
+  const [tipoEscolhido, setTipoEscolhido] = useState(!!tipoInicial);
   const consultar = useServerFn(consultarPlacaAcao);
   const [d, setD] = useState<DadosSolicitacao>({
     endereco: "", contatoNome: contactName ?? "", contatoTelefone: contactPhone ?? "", placa: "",
-    equipamentoId: "", localOcultacao: "", procedimentos: tipo === "manutencao" ? procedimentosIniciais() : undefined,
+    equipamentoId: "", localOcultacao: "", procedimentos: tipoInicial === "manutencao" ? procedimentosIniciais() : undefined,
   });
   const [buscando, setBuscando] = useState(false);
   const [avisoPlaca, setAvisoPlaca] = useState("");
@@ -75,12 +78,13 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
 
   const enviar = async () => {
     setTentou(true);
+    if (!tipoEscolhido) { toast.error("Escolha o tipo de serviço."); return; }
     if (faltam.length) return;
     setEnviando(true);
     try {
       const r = await registrar({ data: {
         chatId, channelId: channelId ?? null, companyId: companyId ?? null, clientName: clientName ?? "",
-        contactName: contactName ?? "", contactPhone: contactPhone ?? "", tipo, dados: d as any,
+        contactName: contactName ?? "", contactPhone: contactPhone ?? "", tipo, termType: termo?.key, dados: d as any,
       } });
       if (r.enviado.length) toast.success(`Protocolo #${String(r.protocolo).padStart(5, "0")}: termo enviado ao cliente e chamado no Agendamento.`);
       else toast.warning(`Protocolo #${String(r.protocolo).padStart(5, "0")} registrado, mas o termo não foi enviado. Veja o sussurro na conversa.`);
@@ -96,7 +100,7 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
     <Dialog open onOpenChange={(v) => !v && !enviando && onClose()}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Solicitar {NOMES_SOLICITACAO[tipo].toLowerCase()}</DialogTitle>
+          <DialogTitle>Solicitar {termo ? termo.label : NOMES_SOLICITACAO[tipo].toLowerCase()}</DialogTitle>
           <DialogDescription>
             Checklist interno: vai como observação no chamado e sussurro na conversa. O cliente recebe só o termo de aceite, enviado
             sozinho ao contato responsável. O chamado e a conversa passam para o setor Agendamento.
@@ -104,6 +108,19 @@ export function SolicitacaoServicoDialog({ tipo, chatId, channelId, companyId, c
         </DialogHeader>
 
         <div className="space-y-4">
+          {!tipoInicial && (
+            <section className="space-y-2">
+              <Label>Tipo de serviço</Label>
+              <div className="flex gap-2">
+                {(["instalacao", "manutencao", "retirada"] as const).map((t) => (
+                  <Button key={t} type="button" size="sm" variant={tipoEscolhido && tipo === t ? "default" : "outline"}
+                    onClick={() => { setTipo(t); setTipoEscolhido(true); setD((x) => ({ ...x, procedimentos: t === "manutencao" ? (x.procedimentos ?? procedimentosIniciais()) : undefined })); }}>
+                    {NOMES_SOLICITACAO[t]}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
           {tipo === "manutencao" && (
             <section className="space-y-2">
               <Label>Procedimentos remotos</Label>
