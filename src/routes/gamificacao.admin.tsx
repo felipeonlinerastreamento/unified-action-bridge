@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { signedLaunch, launchRecipients } from "@/lib/gamif-rules";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useMetrics, useRanking, useSectors, fmtDate, useMyUserId } from "@/components/gamificacao/gamif-data";
@@ -167,13 +168,27 @@ function Lancamentos() {
           </div>
         </CardContent>
       </Card>
-      <Card><CardContent className="pt-4 divide-y text-sm">
-        {recent.map((e) => (
-          <div key={e.id} className="flex justify-between gap-2 py-2">
-            <span>{fmtDate(e.entry_date)} · {name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id)} · {e.metric_name} <Badge variant="outline">{e.source}</Badge></span>
-            <span className="flex items-center gap-2"><span className={e.coins < 0 || e.xp < 0 ? "text-destructive" : "text-green-600"}>{e.coins > 0 ? "+" : ""}{e.coins} / {e.xp > 0 ? "+" : ""}{e.xp} XP</span><Button size="sm" variant="ghost" onClick={() => remove(e.id)}>Excluir</Button></span>
-          </div>
-        ))}
+      <Card><CardContent className="pt-4 text-sm">
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead>Data</TableHead><TableHead>Colaborador</TableHead><TableHead>Métrica</TableHead><TableHead>Origem</TableHead>
+            <TableHead className="text-right">Moedas / XP</TableHead><TableHead>Observação</TableHead><TableHead />
+          </TableRow></TableHeader>
+          <TableBody>
+            {recent.length === 0 && <TableRow><TableCell colSpan={7} className="text-muted-foreground">Nenhum lançamento.</TableCell></TableRow>}
+            {recent.map((e) => (
+              <TableRow key={e.id}>
+                <TableCell className="whitespace-nowrap">{fmtDate(e.entry_date)}</TableCell>
+                <TableCell>{name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id)}</TableCell>
+                <TableCell>{e.metric_name}</TableCell>
+                <TableCell><Badge variant="outline">{e.source}</Badge></TableCell>
+                <TableCell className={`text-right whitespace-nowrap ${e.coins < 0 || e.xp < 0 ? "text-destructive" : "text-green-600"}`}>{e.coins > 0 ? "+" : ""}{e.coins} / {e.xp > 0 ? "+" : ""}{e.xp} XP</TableCell>
+                <TableCell className="max-w-[320px] whitespace-pre-wrap break-words text-muted-foreground">{e.notes || "—"}</TableCell>
+                <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => remove(e.id)}>Excluir</Button></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </CardContent></Card>
     </div>
   );
