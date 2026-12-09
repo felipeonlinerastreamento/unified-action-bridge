@@ -178,11 +178,12 @@ export const Route = createFileRoute("/api/public/zapi-webhook/$channelId")({
           const raw = await request.text();
           body = raw ? JSON.parse(raw) : {};
           // Cópia do aviso para outro sistema (ex.: Seu Instalador no Lovable), sem esperar a resposta.
-          const destinoCopia = String((channel as any).encaminhar_webhook_url || "").trim();
+          // Aviso que já veio repassado pelo outro sistema (x-repasse) não volta para ele.
+          const destinoCopia = request.headers.get("x-repasse") ? "" : String((channel as any).encaminhar_webhook_url || "").trim();
           if (destinoCopia && /^https:\/\//i.test(destinoCopia)) {
             fetch(destinoCopia, {
               method: "POST",
-              headers: { "content-type": "application/json" },
+              headers: { "content-type": "application/json", "x-repasse": "gestao" },
               body: raw,
               signal: AbortSignal.timeout(8000),
             }).then((r) => {
