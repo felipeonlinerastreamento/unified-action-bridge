@@ -161,7 +161,7 @@ const createTermSchema = z.object({
     ticketId: z.string().uuid().nullable().optional(),
     companyId: z.string().uuid().nullable().optional(),
     clientName: z.string().trim().max(200).optional().default(""),
-    plate: z.string().trim().max(20).optional().default(""),
+    plate: z.string().trim().max(400).optional().default(""),
     equipmentId: z.string().trim().max(100).optional().default(""),
     address: z.string().trim().max(500).optional().default(""),
     responsibleName: z.string().trim().min(2, "Informe o nome do responsável pela frota.").max(200),

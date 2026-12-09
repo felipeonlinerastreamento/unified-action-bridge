@@ -491,6 +491,34 @@ export const listarSolicitacoes = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(_listarSolicitacoes.validate)
   .handler(_listarSolicitacoes.handle as any);
+/**
+ * Todas as solicitações da Online Rastreamento no Seu Instalador (todas as páginas). A lista da API vem por data
+ * desejada, da mais antiga; uma página só (100) deixava as recentes de fora.
+ */
+export const listarSolicitacoesOnline = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ status: z.enum(["pendente", "aprovada", "rejeitada", "cancelada"]).optional() }).parse(d ?? {}))
+  .handler(async ({ data, context }) => {
+    const userName = await resolveUserName(context);
+    const { CLIENTE_SI_PADRAO, escolherClienteSi } = await import("./solicitacao-si");
+    const lista = (x: any): any[] => (Array.isArray(x) ? x : Array.isArray(x?.data) ? x.data : Array.isArray(x?.items) ? x.items : []);
+    const clientes = lista(await callApi<any>({ path: "/clients", query: { search: CLIENTE_SI_PADRAO }, userName }));
+    const cli: any = escolherClienteSi(clientes, CLIENTE_SI_PADRAO, (c: any) => String(c?.name ?? c?.nome ?? ""));
+    const todas: any[] = [];
+    for (let page = 1; page <= 30; page++) {
+      const r: any = await callApi<any>({
+        path: "/requests",
+        query: { page, pageSize: 100, ...(cli?.id ? { clientId: String(cli.id) } : {}), ...(data.status ? { status: data.status } : {}) },
+        userName,
+      });
+      const itens = lista(r);
+      todas.push(...itens);
+      const total = Number(r?.pagination?.total ?? r?.meta?.total ?? 0);
+      if (itens.length < 100 || (total && todas.length >= total)) break;
+    }
+    return { data: todas, clienteId: cli?.id ? String(cli.id) : null, clienteNome: cli ? String(cli.name ?? cli.nome ?? "") : null };
+  });
+
 const _obterSolicitacao = queryDef(z.object({ requestId: idStr }), (d) => ({ path: `/requests/${enc(d.requestId)}` }));
 export const obterSolicitacao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

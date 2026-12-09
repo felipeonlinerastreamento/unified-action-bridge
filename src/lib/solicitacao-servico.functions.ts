@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { NOMES_SOLICITACAO, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
+import { NOMES_SOLICITACAO, todasPlacas, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
 export const MENSAGEM_ACEITE = "Só um momento, por favor, que estamos montando sua programação e já te retorno.";
@@ -16,6 +16,10 @@ const dadosSchema = z.object({
   contatoNome: z.string().max(200).default(""),
   contatoTelefone: z.string().max(40).default(""),
   placa: z.string().max(12).default(""),
+  placasExtras: z.array(z.string().max(12)).max(30).optional(),
+  servicoSiId: z.string().max(60).optional(),
+  servicoSiNome: z.string().max(200).optional(),
+  equipamentosPadrao: z.array(z.string().max(1200)).max(40).optional(),
   equipamentoId: z.string().max(100).optional(),
   localOcultacao: z.string().max(300).optional(),
   localizacao: z.string().max(500).optional(),
@@ -66,7 +70,9 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const admin = supabaseAdmin as any;
     const sb = context.supabase as any;
     const tipo = data.tipo as TipoSolicitacao;
-    const dados = { ...data.dados, placa: placaLimpa(data.dados.placa) } as DadosSolicitacao;
+    const principal = placaLimpa(data.dados.placa);
+    const extras = [...new Set((data.dados.placasExtras ?? []).map(placaLimpa).filter((p) => p && p !== principal))];
+    const dados = { ...data.dados, placa: principal, placasExtras: extras.length ? extras : undefined } as DadosSolicitacao;
     const faltam = validarSolicitacao(tipo, dados);
     if (faltam.length) throw new Error(`Preencha: ${faltam.join(", ")}.`);
     const nomeServico = NOMES_SOLICITACAO[tipo];
@@ -104,7 +110,7 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const { criarTermoTecnicoCore } = await import("./technical-terms.functions");
     const termo = await criarTermoTecnicoCore(context, {
       serviceType: tipo, termType, ticketId: ticket.id, companyId: data.companyId || null,
-      clientName: data.clientName, plate: dados.placa, equipmentId: dados.equipamentoId ?? "",
+      clientName: data.clientName, plate: todasPlacas(dados).join(", "), equipmentId: dados.equipamentoId ?? "",
       address: dados.endereco, responsibleName: dados.contatoNome, responsiblePhone: dados.contatoTelefone,
       responsibleEmail: "", description: "", checklist: [], sendWhatsapp: true, sendEmail: false,
     } as any, { checklistInterno: true });
@@ -157,6 +163,9 @@ export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
         contactName: termo.responsible_name,
         contactPhone: termo.responsible_phone,
         contactEmail: null,
+        servico: sol.tipo as string,
+        servicoSiId: (sol.dados as any)?.servicoSiId ?? null,
+        clienteSi: null,
         description: `${protocolPrefix({ protocol: protocolo, clientName: termo.client_name })}\n${textoChecklist(sol.tipo, sol.dados)}`,
       } : null,
     };
@@ -166,6 +175,25 @@ export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
  * Depois da resposta do cliente ao termo: aviso na conversa e roteamento. Devolve true quando o termo é
  * de uma solicitação feita pela conversa (aí o aviso genérico ao criador do termo não é necessário).
  */
+/**
+ * Operador do setor para receber a conversa: quem está online (o menos ocupado). Ninguém online: fica na fila
+ * do setor, sem atendente, para quem entrar primeiro (não vai para quem está offline).
+ */
+async function escolherOperadorDoSetor(admin: any, setor: string): Promise<{ id: string | null; online: boolean }> {
+  try {
+    const { data: online } = await admin.rpc("pick_least_loaded_agent", { _sector: setor });
+    return { id: (online as string | null) || null, online: !!online };
+  } catch (e) {
+    console.warn("[solicitacao] escolher operador falhou:", (e as Error)?.message ?? e);
+    return { id: null, online: false };
+  }
+}
+
+async function nomeDoUsuario(admin: any, userId: string): Promise<string | null> {
+  const { data } = await admin.from("profiles").select("name").eq("user_id", userId).maybeSingle();
+  return (data?.name as string | null) || null;
+}
+
 export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: "accept" | "reject", resumo: string): Promise<boolean> {
   const { data: sol } = await admin.from("solicitacoes_servico").select("id, chat_id, ticket_id, tipo, setor_origem, criado_por")
     .eq("term_id", termoId).maybeSingle();
@@ -174,14 +202,20 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
   const meta = { chat_id: sol.chat_id, channel_id: chat?.channel_id ?? null, ticket_id: sol.ticket_id, technical_term_id: termoId };
   const nome = NOMES_SOLICITACAO[sol.tipo as TipoSolicitacao] ?? "serviço";
   if (decisao === "accept") {
-    // Conversa e chamado vão para o Agendamento; a conversa fica aberta (volta para a fila se estava finalizada).
-    await admin.from("service_tickets").update({ sector: SETOR_AGENDAMENTO, assigned_to: null }).eq("id", sol.ticket_id);
+    // Conversa e chamado vão para o Agendamento e para um operador do setor que esteja online
+    // (o menos ocupado, igual à distribuição das conversas novas). Ninguém online: o menos ocupado do setor.
+    const operador = await escolherOperadorDoSetor(admin, SETOR_AGENDAMENTO);
+    await admin.from("service_tickets").update({ sector: SETOR_AGENDAMENTO, assigned_to: operador.id }).eq("id", sol.ticket_id);
     if (chat) {
-      const upd: Record<string, unknown> = { sector_name: SETOR_AGENDAMENTO, assigned_to: null };
-      if (chat.status === "finalizado") upd.status = "aguardando";
+      const upd: Record<string, unknown> = { sector_name: SETOR_AGENDAMENTO, assigned_to: operador.id };
+      upd.status = operador.id ? "em_atendimento" : "aguardando";
       await admin.from("zapi_chats").update(upd).eq("id", chat.id);
     }
-    await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\nConversa transferida para o setor Agendamento. Ao finalizar a conversa, o Gestão oferece o envio da solicitação ao Seu Instalador.`, null);
+    const nomeOperador = operador.id ? await nomeDoUsuario(admin, operador.id) : null;
+    const destinoTxt = operador.id
+      ? `Conversa transferida para o setor Agendamento, com ${nomeOperador ?? "um operador"}.`
+      : "Conversa transferida para a fila do setor Agendamento (ninguém do setor estava online; fica para quem entrar primeiro).";
+    await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\n${destinoTxt} Ao finalizar a conversa, o Gestão oferece o envio da solicitação ao Seu Instalador.`, null);
     // Mensagem ao cliente.
     if (chat?.channel_id && chat?.phone) {
       try {
@@ -200,7 +234,7 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
     if (destinos.length) {
       await admin.from("notifications").insert(destinos.map((user_id) => ({
         user_id, type: "technical_term", title: `✅ Termo de ${nome} aceito${chat?.contact_name ? `: ${chat.contact_name}` : ""}`,
-        message: `${resumo}\nJá pode enviar a solicitação ao Seu Instalador.`, show_as_popup: true, metadata: meta,
+        message: `${resumo}\n${nomeOperador ? `Conversa com ${nomeOperador}. ` : ""}Já pode enviar a solicitação ao Seu Instalador.`, show_as_popup: true, metadata: meta,
       })));
     }
   } else {

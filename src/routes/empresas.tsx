@@ -1,5 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ContatosTabela } from "@/components/empresas/contatos-tabela";
+import { PadraoServicosEmpresa } from "@/components/empresas/padrao-servicos";
+import { useServerFn } from "@tanstack/react-start";
+import { sincronizarSituacaoEmpresas } from "@/lib/empresas-situacao.functions";
 import { notificacoesDoContato, type NotificacaoContato } from "@/lib/contato-notificacoes";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -69,6 +72,9 @@ interface Company {
   maintenance_script: string;
   installation_script: string;
   created_at: string;
+  is_active?: boolean;
+  situacao_gsystem?: string | null;
+  situacao_gsystem_em?: string | null;
 }
 
 interface CompanyPhone {
@@ -80,6 +86,8 @@ interface CompanyPhone {
 
 interface ServiceTemplate {
   id: string; // local id (uuid from db or temp-)
+  /** Item de Configurações › Encaminhamento › Liberação de Equipamento (null = texto antigo). */
+  liberacao_item_id?: string | null;
   name: string;
   description: string;
   position: number;
@@ -92,6 +100,9 @@ function EmpresasPage() {
   const [salvandoObs, setSalvandoObs] = useState<number | null>(null);
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
+  const [aba, setAba] = useState<"ativas" | "inativas">("ativas");
+  const sincronizar = useServerFn(sincronizarSituacaoEmpresas);
+  const [sincronizando, setSincronizando] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [observationsCompany, setObservationsCompany] = useState<Company | null>(null);
@@ -237,6 +248,7 @@ function EmpresasPage() {
     setFormServiceTemplates(
       ((tpls as any[]) || []).map((t) => ({
         id: t.id,
+        liberacao_item_id: t.liberacao_item_id ?? null,
         name: t.name || "",
         description: t.description || "",
         position: t.position ?? 0,
@@ -410,6 +422,7 @@ function EmpresasPage() {
             name: t.name.trim(),
             description: t.description,
             position: idx,
+            liberacao_item_id: t.liberacao_item_id ?? null,
           })
           .eq("id", t.id);
       }
@@ -421,6 +434,7 @@ function EmpresasPage() {
             name: t.name.trim(),
             description: t.description,
             position: baseIdx + i,
+            liberacao_item_id: t.liberacao_item_id ?? null,
           }))
         );
       }
@@ -532,8 +546,12 @@ function EmpresasPage() {
       .map((p) => p[0]?.toUpperCase() || "")
       .join("") || "?";
 
-  const hasSearch = searchTerm.trim().length > 0;
-  const filtered = !hasSearch ? [] : companies.filter((c) => {
+  const ativas = companies.filter((c) => c.is_active !== false);
+  const inativas = companies.filter((c) => c.is_active === false);
+  const daAba = aba === "ativas" ? ativas : inativas;
+  // Inativas aparecem todas; Ativas pedem a busca (são muitas).
+  const hasSearch = searchTerm.trim().length > 0 || aba === "inativas";
+  const filtered = !hasSearch ? [] : daAba.filter((c) => {
     const s = searchTerm.toLowerCase();
     return (
       c.name.toLowerCase().includes(s) ||
@@ -557,10 +575,34 @@ function EmpresasPage() {
               {companies.length} empresa(s) cadastrada(s)
             </p>
           </div>
-          <Button onClick={openNew}>
-            <Plus className="h-4 w-4 mr-2" /> Nova Empresa
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={sincronizando} title="Lê a situação dos clientes no GSystem e passa os inativos para a aba Inativos"
+              onClick={async () => {
+                setSincronizando(true);
+                try {
+                  const r = await sincronizar();
+                  toast.success(`Situação atualizada pelo GSystem: ${r.empresasInativas} empresa(s) inativa(s).`);
+                  queryClient.invalidateQueries({ queryKey: ["companies"] });
+                } catch (e: any) {
+                  toast.error(e?.message ?? "Falha ao sincronizar com o GSystem.");
+                } finally {
+                  setSincronizando(false);
+                }
+              }}>
+              {sincronizando ? "Sincronizando…" : "Sincronizar com GSystem"}
+            </Button>
+            <Button onClick={openNew}>
+              <Plus className="h-4 w-4 mr-2" /> Nova Empresa
+            </Button>
+          </div>
         </div>
+
+        <Tabs value={aba} onValueChange={(v) => setAba(v as "ativas" | "inativas")}>
+          <TabsList>
+            <TabsTrigger value="ativas">Ativas ({ativas.length})</TabsTrigger>
+            <TabsTrigger value="inativas">Inativos ({inativas.length})</TabsTrigger>
+          </TabsList>
+        </Tabs>
 
         <div className="relative max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -611,6 +653,11 @@ function EmpresasPage() {
                           <MessageSquare className="h-3.5 w-3.5 opacity-60" />
                           {company.name}
                         </button>
+                        {company.is_active === false && (
+                          <span className="ml-2 text-xs text-muted-foreground" title={company.situacao_gsystem_em ? `Lido do GSystem em ${new Date(company.situacao_gsystem_em).toLocaleString("pt-BR")}` : undefined}>
+                            {company.situacao_gsystem || "Inativo"} no GSystem
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
@@ -820,92 +867,7 @@ function EmpresasPage() {
             </TabsContent>
 
             <TabsContent value="padrao-servicos" className="space-y-3 mt-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <Label>Padrão de Serviços</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Itens que poderão ser inseridos automaticamente na descrição do chamado
-                    quando a categoria for "Liberação de Equipamento".
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setFormServiceTemplates((prev) => [
-                      ...prev,
-                      {
-                        id: `tmp-${Date.now()}-${prev.length}`,
-                        name: "",
-                        description: "",
-                        position: prev.length,
-                        _isNew: true,
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="h-3 w-3 mr-1" /> Novo item
-                </Button>
-              </div>
-
-              {formServiceTemplates.filter((t) => !t._deleted).length === 0 ? (
-                <div className="text-sm text-muted-foreground italic border border-dashed rounded p-4 text-center">
-                  Nenhum item cadastrado. Clique em "Novo item".
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {formServiceTemplates.map((tpl, idx) =>
-                    tpl._deleted ? null : (
-                      <Card key={tpl.id} className="p-3 space-y-2">
-                        <div className="flex gap-2">
-                          <Input
-                            value={tpl.name}
-                            onChange={(e) =>
-                              setFormServiceTemplates((prev) => {
-                                const next = [...prev];
-                                next[idx] = { ...next[idx], name: e.target.value };
-                                return next;
-                              })
-                            }
-                            placeholder="Nome do item (ex: Instalação padrão)"
-                            className="flex-1"
-                          />
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                              setFormServiceTemplates((prev) => {
-                                const next = [...prev];
-                                // If new (never persisted), drop entirely
-                                if (next[idx]._isNew) {
-                                  next.splice(idx, 1);
-                                } else {
-                                  next[idx] = { ...next[idx], _deleted: true };
-                                }
-                                return next;
-                              })
-                            }
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </div>
-                        <Textarea
-                          value={tpl.description}
-                          onChange={(e) =>
-                            setFormServiceTemplates((prev) => {
-                              const next = [...prev];
-                              next[idx] = { ...next[idx], description: e.target.value };
-                              return next;
-                            })
-                          }
-                          placeholder="Descrição do serviço (será inserida no campo de descrição do ticket)..."
-                          rows={4}
-                        />
-                      </Card>
-                    )
-                  )}
-                </div>
-              )}
+              <PadraoServicosEmpresa itens={formServiceTemplates} onChange={setFormServiceTemplates} />
             </TabsContent>
 
             <TabsContent value="plataformas" className="space-y-3 mt-4">

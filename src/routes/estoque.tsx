@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useState, useMemo, useCallback } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -664,6 +665,7 @@ function CadastrosTable({
 }) {
   const columns = useMemo(() => cadastroColumns(identifierLabel), [identifierLabel]);
   const table = useTableColumns(`estoque-${kind}`, columns, items);
+  const mov = useMovimentacoesItem();
   const rows = table.filteredRows;
 
   if (error) {
@@ -800,12 +802,13 @@ function CadastrosTable({
                     </TableCell>
                   ),
                 };
-                return <TableRow key={it.key}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                return <TableRow key={it.key} {...mov.linha(kind === "chip" ? { titulo: `Chip ${it.identificador || it.descricao || it.key}`, chip: [it.identificador, it.descricao, it.key] } : { titulo: it.identificador || it.key, subtitulo: it.modelo, codigo: it.key, serie: it.identificador, placa: typeof it.vinculo === "string" ? it.vinculo : null })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
               })
             )}
           </TableBody>
         </Table>
       </CardContent>
+      {mov.dialog}
     </Card>
   );
 }
@@ -842,6 +845,7 @@ const VEICULO_COLUMNS: TableColumn<any>[] = [
 
 function VeiculosTable({ rows: input, loading }: { rows: any[]; loading: boolean }) {
   const table = useTableColumns("estoque-veiculos", VEICULO_COLUMNS, input);
+  const mov = useMovimentacoesItem();
   const rows = table.filteredRows;
   return (
     <Card>
@@ -896,12 +900,13 @@ function VeiculosTable({ rows: input, loading }: { rows: any[]; loading: boolean
                     );
                   }
                 }
-                return <TableRow key={v.Key || v.key || v.Id || v.id || i}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                return <TableRow key={v.Key || v.key || v.Id || v.id || i} {...mov.linha({ titulo: `Veículo ${v.Placa || v.placa || ""}`, subtitulo: v.Descricao || v.descricao || v.Modelo || null, placa: v.Placa || v.placa })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
               })
             )}
           </TableBody>
         </Table>
       </CardContent>
+      {mov.dialog}
     </Card>
   );
 }

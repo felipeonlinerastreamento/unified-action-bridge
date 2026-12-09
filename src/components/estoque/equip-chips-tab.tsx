@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { ChipFornecedoresDialog, useFornecedoresChip } from "@/components/estoque/chip-fornecedores-dialog";
 import { fornecedorDoChip, iccidDe, separarChip } from "@/lib/chip-fornecedor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -145,6 +146,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
     return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
   }), [mirror, placaMap, mapaFornecedor, fornecedorPorIccid, kitPorEquip]);
+  const mov = useMovimentacoesItem();
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
   const [fModelo, setFModelo] = useState("all");
@@ -293,7 +295,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
                     </TableCell>
                   ),
                 };
-                return <TableRow key={r.codigo}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                return <TableRow key={r.codigo} {...mov.linha({ titulo: String(r.equipamento ?? r.serie ?? r.codigo), subtitulo: r.raw?.Modelo ?? null, codigo: r.codigo, serie: r.equipamento ?? r.serie, chip: [r.raw?.Chip, r.serie], placa: r.placa ?? r.raw?.Placa })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
               })}
             </TableBody>
           </Table>
@@ -309,6 +311,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
       </div>
 
       </>)}
+      {mov.dialog}
     </div>
   );
 }

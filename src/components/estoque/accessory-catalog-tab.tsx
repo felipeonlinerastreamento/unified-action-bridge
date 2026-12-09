@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -23,6 +24,7 @@ export function AccessoryCatalogTab({ canEdit }: { canEdit: boolean }) {
     queryFn: async () => (await supabase.from("accessory_catalog").select("*").order("name")).data ?? [],
   });
   const [edit, setEdit] = useState<Acc | null>(null);
+  const mov = useMovimentacoesItem();
   const [entrada, setEntrada] = useState<AcessorioResumo | null>(null);
   const [aba, setAba] = useState<"cadastro" | "entradas">("cadastro");
   const save = async () => {
@@ -60,7 +62,7 @@ export function AccessoryCatalogTab({ canEdit }: { canEdit: boolean }) {
             {data.length === 0 ? (
               <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">Nenhum acessório cadastrado.</TableCell></TableRow>
             ) : data.map((a) => (
-              <TableRow key={a.id}>
+              <TableRow key={a.id} {...mov.linha({ titulo: a.name, acessorioId: a.id, acessorioNome: a.name })}>
                 <TableCell className="font-medium">{a.name}</TableCell>
                 <TableCell>{a.tipo ?? "—"}</TableCell>
                 <TableCell>{a.modelo ?? "—"}</TableCell>
@@ -98,6 +100,7 @@ export function AccessoryCatalogTab({ canEdit }: { canEdit: boolean }) {
           </DialogContent>
         </Dialog>
       )}
+      {mov.dialog}
     </div>
   );
 }

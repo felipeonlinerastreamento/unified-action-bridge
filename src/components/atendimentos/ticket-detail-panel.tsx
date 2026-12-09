@@ -1,3 +1,4 @@
+import { textoDoPadrao } from "@/lib/padrao-servicos";
 import { useState, useCallback, useEffect } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -329,7 +330,7 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
       if (!ticket?.company_id) return [] as any[];
       const { data } = await supabase
         .from("company_service_templates" as any)
-        .select("id, name, description, position")
+        .select("id, name, description, position, liberacao_item_id")
         .eq("company_id", ticket.company_id)
         .order("position");
       return (data as any[]) || [];
@@ -1548,12 +1549,12 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
                         <p className="text-xs font-semibold uppercase tracking-wide text-amber-900 dark:text-amber-200">
                           {tpl.name || "Padrão"}
                         </p>
-                        {tpl.description && ticket.status !== "finalizado" && (
+                        {(tpl.description || tpl.liberacao_item_id) && ticket.status !== "finalizado" && (
                           <Button
                             size="sm"
                             variant="ghost"
                             className="h-7 text-xs"
-                            onClick={() => appendTemplateToNotes(tpl.description)}
+                            onClick={() => appendTemplateToNotes(textoDoPadrao(tpl))}
                           >
                             Inserir nas observações
                           </Button>

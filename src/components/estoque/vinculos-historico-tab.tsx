@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,6 +39,7 @@ const COLUMNS: TableColumn<H>[] = [
 
 export function VinculosHistoricoTab() {
   const [q, setQ] = useState("");
+  const mov = useMovimentacoesItem();
   const { data = [] } = useQuery({
     queryKey: ["estoque-historico"],
     queryFn: async () => ((await supabase.from("gsystem_vinculos_historico").select("*").order("created_at", { ascending: false }).limit(500)).data ?? []) as H[],
@@ -72,11 +74,12 @@ export function VinculosHistoricoTab() {
                 resultado: <TableCell key="resultado">{r.sucesso ? <Badge variant="outline">OK</Badge> : <Badge variant="destructive" title={r.erro ?? ""}>Falhou</Badge>}</TableCell>,
                 erro: <TableCell key="erro" className="text-xs max-w-[220px] truncate" title={r.erro ?? ""}>{r.erro ?? "—"}</TableCell>,
               };
-              return <TableRow key={r.id}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+              return <TableRow key={r.id} {...mov.linha({ titulo: String(r.equipamento_serie ?? r.equipamento_codigo ?? r.placa ?? r.chip ?? "Item"), subtitulo: r.equipamento_modelo, codigo: r.equipamento_codigo, serie: r.equipamento_serie, chip: r.chip })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
             })}
           </TableBody>
         </Table>
       </CardContent></Card>
+      {mov.dialog}
     </div>
   );
 }

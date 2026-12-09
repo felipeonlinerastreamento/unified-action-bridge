@@ -67,11 +67,8 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
         { id: "si", rotulo: `Enviar ao Seu Instalador${!podeEnviarSi ? " (depois do aceite)" : ""}`, acao: () => setEnviarSi(true), desativado: !podeEnviarSi },
       ],
     },
-    {
-      titulo: "Equipamento (estoque e GSystem)",
-      itens: ([["instalacao", "Instalação"], ["retirada", "Retirada"], ["troca_equipamento", "Troca de equipamento"], ["troca_chip", "Troca de chip"], ["reparo", "Reparo sem troca"]] as const)
-        .map(([id, rotulo]) => ({ id: `e-${id}`, rotulo, acao: () => setTipo(id) })),
-    },
+    // Grupo "Equipamento (estoque e GSystem)" retirado do menu a pedido do Felipe (09/12); o diálogo
+    // AcaoEquipamentoDialog continua no código, sem entrada no menu.
   ];
   const termoBusca = busca.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
   const grupos = todosGrupos
@@ -86,7 +83,7 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
     <>
       <DropdownMenu onOpenChange={(v) => { if (v) { setBusca(""); void situacao.refetch(); } }}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1 h-8" title="Serviço técnico e equipamento">
+          <Button variant="outline" size="sm" className="gap-1 h-8" title="Serviço técnico">
             <Wrench className="h-4 w-4" />
             <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Ações</span>
           </Button>

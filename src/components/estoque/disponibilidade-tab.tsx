@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChevronDown, History, Loader2, PackageCheck, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { fetchAll, type Row as EquipRow } from "@/components/estoque/equip-chips-tab";
 import { SITUACOES, TRANSICOES, bloqueioLiberacao, chaveSerie, diasDesde, resumoPorModelo, rotuloSituacao, type Situacao } from "@/lib/disponibilidade";
 import { hasChip } from "@/lib/estoque-kpis";
@@ -77,6 +78,7 @@ export function DisponibilidadeTab() {
   const [q, setQ] = useState("");
   const [mudar, setMudar] = useState<{ item: ItemDisponibilidade; para: Situacao } | null>(null);
   const [historico, setHistorico] = useState<ItemDisponibilidade | null>(null);
+  const mov = useMovimentacoesItem();
   const [liberarNovo, setLiberarNovo] = useState(false);
   const recarregar = () => qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
   // Devoluções para a base feitas no Seu Instalador entram como "Entregue na base" (ao abrir e pelo botão).
@@ -215,7 +217,7 @@ export function DisponibilidadeTab() {
               ) : filtrados.slice(0, 500).map((i) => {
                 const chip = chipDe(i);
                 return (
-                  <TableRow key={i.serie}>
+                  <TableRow key={i.serie} {...mov.linha({ titulo: i.serie, subtitulo: i.modelo, serie: i.serie, codigo: i.equipamento_codigo, chip: i.chip })}>
                     <TableCell className="font-mono text-xs">{i.serie}</TableCell>
                     <TableCell className="text-xs">{i.modelo ?? "—"}</TableCell>
                     <TableCell className="text-xs max-w-[160px] truncate" title={chip}>{chip || <span className="text-rose-600">Sem chip</span>}</TableCell>
@@ -249,6 +251,7 @@ export function DisponibilidadeTab() {
       <p className="text-xs text-muted-foreground">Reserva para chamado é feita no painel de Liberação do Laboratório (Atendimentos). O que volta do campo passa obrigatoriamente por Em manutenção antes de ficar Disponível.</p>
 
       {mudar && <MudarSituacaoDialog item={mudar.item} para={mudar.para} chip={chipDe(mudar.item)} onClose={() => setMudar(null)} onDone={recarregar} />}
+      {mov.dialog}
       {historico && <HistoricoDialog item={historico} onClose={() => setHistorico(null)} />}
       {liberarNovo && <LiberarNovoDialog equips={equips} itens={itens} onClose={() => setLiberarNovo(false)} onDone={recarregar} />}
     </div>
