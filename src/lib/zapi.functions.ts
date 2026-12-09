@@ -138,6 +138,7 @@ export const listAllOpenChats = createServerFn({ method: "POST" })
           timeInAutomatic: 0,
           timeInOutOfHour: 0,
           kanbanColunaId: r.kanban_coluna_id ?? null,
+          kanbanChatColunaId: r.kanban_chat_coluna_id ?? null,
         };
       });
 

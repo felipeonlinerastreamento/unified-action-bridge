@@ -459,18 +459,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
   const [finalizarOutraEmpresa, setFinalizarOutraEmpresa] = useState(false);
   const [painelAgendar, setPainelAgendar] = useState(false);
-  // Central de Agendamento: Lista (chat) ou Kanban; lembrado no navegador.
+  // Lista (chat) ou Kanban, no Chat e na Central de Agendamento; cada um lembrado no navegador.
+  const chaveVisao = modoAgendamento ? "agendamento.visao" : "chat.visao";
   const [visaoAgendamento, setVisaoAgendamento] = useState<"lista" | "kanban">("lista");
   useEffect(() => {
-    try { if (localStorage.getItem("agendamento.visao") === "kanban") setVisaoAgendamento("kanban"); } catch { /* sem armazenamento */ }
-  }, []);
+    try { setVisaoAgendamento(localStorage.getItem(chaveVisao) === "kanban" ? "kanban" : "lista"); } catch { /* sem armazenamento */ }
+  }, [chaveVisao]);
   const { openChat: abrirFlutuante, closeChat: fecharFlutuante } = useFloatingChats();
   // Finalizar pelo Kanban ou pelo balão: seleciona a conversa (sem trocar de visão) e, quando os dados
   // dela carregam, abre a mesma finalização da Central.
   const [finalizarPendente, setFinalizarPendente] = useState<string | null>(null);
   const trocarVisao = (v: "lista" | "kanban") => {
     setVisaoAgendamento(v);
-    try { localStorage.setItem("agendamento.visao", v); } catch { /* sem armazenamento */ }
+    try { localStorage.setItem(chaveVisao, v); } catch { /* sem armazenamento */ }
   };
   const [showFinalizeReview, setShowFinalizeReview] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
@@ -3598,7 +3599,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 <WifiOff className="h-3 w-3" /> Desconectado
               </Badge>
             ) : null}
-            {modoAgendamento && (
+            {(
               <div className="inline-flex rounded-md border bg-muted/40 p-0.5" role="tablist" aria-label="Visão">
                 {(["lista", "kanban"] as const).map((v) => (
                   <button
@@ -3652,9 +3653,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               </Button>
             </CardContent>
           </Card>
-        ) : modoAgendamento && visaoAgendamento === "kanban" ? (
+        ) : visaoAgendamento === "kanban" ? (
           <div className="flex h-[calc(100vh-10rem)]">
             <AgendamentoKanban
+              quadro={modoAgendamento ? "agendamento" : "chat"}
               chats={allChats}
               onAbrir={(id) => {
                 // Kanban: a conversa abre em balão flutuante (dá para abrir várias, ampliar ou tela toda)
@@ -6979,7 +6981,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         onFinalizar={(id) => pedirFinalizar(id)}
         onOpenInPanel={(id) => {
           // Na Central de Agendamento em Kanban, "abrir no painel" mostra a Lista só agora (o Kanban continua salvo).
-          if (modoAgendamento) {
+          if (modoAgendamento || visaoAgendamento === "kanban") {
             selecionarConversa(id);
             setVisaoAgendamento("lista");
           } else {
