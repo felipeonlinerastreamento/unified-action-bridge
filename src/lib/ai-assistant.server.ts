@@ -3,7 +3,7 @@
 // resposta em SSE no formato data: {"choices":[{"delta":{"content":"..."}}]} ... data: [DONE].
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildAiGuidelines } from "@/lib/ai-guidelines";
-import { modeloAnthropic } from "@/lib/ia-anthropic";
+import { modeloAnthropic, motivoErroIa } from "@/lib/ia-anthropic";
 
 function json(status: number, obj: unknown) {
   return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
@@ -147,6 +147,11 @@ ${previousTicketsContext}`;
       }
     }
 
+    // Sem nada para analisar (conversa vazia e sem pergunta), a Anthropic recusa o pedido (400).
+    if (!messages.some((m) => m.role === "user" && String(m.content ?? "").trim())) {
+      return json(400, { error: "Não há mensagens nesta conversa para a IA analisar ainda." });
+    }
+
     const modelo = modeloAnthropic("rapido", process.env);
     const uso: Uso = { entrada: 0, saida: 0 };
     const registrar = () => {
@@ -166,8 +171,7 @@ ${previousTicketsContext}`;
     if (!resp.ok) {
       const texto = await resp.text().catch(() => "");
       console.error("[ai-assistant] Anthropic", resp.status, texto.slice(0, 300));
-      if (resp.status === 429) return json(429, { error: "Limite de uso da IA atingido. Tente de novo em alguns instantes." });
-      return json(502, { error: `Erro no serviço de IA (${resp.status}).` });
+      return json(resp.status === 429 ? 429 : 502, { error: motivoErroIa(resp.status, texto) });
     }
     return resp;
   } catch (e: any) {
@@ -175,3 +179,4 @@ ${previousTicketsContext}`;
     return json(500, { error: e?.message || "Erro desconhecido" });
   }
 }
+

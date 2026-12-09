@@ -143,3 +143,16 @@ export function temperaturaLovable(t: number | undefined): number | undefined {
   if (t == null || !Number.isFinite(t)) return undefined;
   return Math.max(0, Math.min(2, t));
 }
+
+/** Mensagem clara para o erro devolvido pela Anthropic (sem expor detalhes internos). */
+export function motivoErroIa(status: number, corpo: string): string {
+  let msg = "";
+  try { msg = String(JSON.parse(corpo)?.error?.message ?? ""); } catch { /* corpo não é JSON */ }
+  const m = msg.toLowerCase();
+  if (/credit balance|billing|credits/.test(m)) return "Créditos da IA esgotados na conta da Anthropic. Avise o administrador para recarregar.";
+  if (status === 401 || /api key|x-api-key|authentication/.test(m)) return "Chave da IA inválida ou expirada (ANTHROPIC_API_KEY). Avise o administrador.";
+  if (status === 429 || /rate limit/.test(m)) return "Limite de uso da IA atingido. Tente de novo em alguns instantes.";
+  if (status === 529 || /overloaded/.test(m)) return "A IA está sobrecarregada agora. Tente de novo em alguns instantes.";
+  if (/model/.test(m) && /not.?found|does not exist|invalid/.test(m)) return "Modelo de IA configurado não existe (IA_MODELO_RAPIDO). Avise o administrador.";
+  return `Erro no serviço de IA (${status})${msg ? `: ${msg.slice(0, 160)}` : ""}.`;
+}
