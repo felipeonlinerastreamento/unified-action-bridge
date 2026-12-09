@@ -1147,7 +1147,23 @@ async function processWebhookPayload({
                 const eligibleStatus =
                   currentStatus !== "finalizado" && currentStatus !== "bot";
                 const shouldAutoAssign = !currentAssigned && eligibleStatus;
-                if (shouldAutoAssign) {
+                // Conversa na fila de outro setor (ex.: Agendamento depois do aceite do termo): fica no setor.
+                // Vai para quem do setor estiver online; ninguém online, continua na fila do setor.
+                const setorAtual = String((baseUpdate.sector_name ?? (existing as any).sector_name) || "").trim();
+                const emOutroSetor = !!setorAtual && setorAtual.toLowerCase() !== String(SETOR_ENTRADA).toLowerCase() && !isGroupMessage && !hasOsvaldoTag;
+                if (shouldAutoAssign && emOutroSetor) {
+                  const doSetor = await pickLeastLoadedAgent(setorAtual);
+                  if (doSetor) {
+                    await supabaseAdmin.from("zapi_chats").update({ assigned_to: doSetor, status: "em_atendimento" } as any).eq("id", chatId);
+                    try {
+                      await supabaseAdmin.from("attendance_event_logs").insert({
+                        event_type: "auto_assigned_by_rule", chat_id: chatId,
+                        message: `Chat atribuído automaticamente ao operador online menos carregado do setor ${setorAtual} (a conversa estava na fila do setor).`,
+                        metadata: { reason: "inbound_fila_do_setor", sector: setorAtual, assigned_to: doSetor } as any,
+                      } as any);
+                    } catch { /* ignore audit failure */ }
+                  }
+                } else if (shouldAutoAssign) {
                   let picked = await pickLeastLoadedAgent(SETOR_ENTRADA);
                   if (!picked) picked = await pickLeastLoadedAgentAny(SETOR_ENTRADA);
                   if (picked) {
