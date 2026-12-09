@@ -53,6 +53,30 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
   });
   const s = situacao.data;
   const podeEnviarSi = !!s && s.chamadoAberto && s.termoStatus === "aceito";
+  // Itens do menu numa lista só, para o campo de pesquisa filtrar.
+  const [busca, setBusca] = useState("");
+  const todosGrupos: { titulo: string; itens: { id: string; rotulo: string; acao: () => void; desativado?: boolean }[] }[] = [
+    {
+      titulo: "Serviço técnico",
+      itens: [
+        ...(termosAtivos.length
+          ? termosAtivos.map((t) => ({ id: `t-${t.key}`, rotulo: `Solicitar ${t.label}`, acao: () => setServico({ tipo: tipoDoTermo(t), termo: { key: t.key, label: t.label } }) }))
+          : (["instalacao", "manutencao", "retirada"] as const).map((t) => ({
+              id: `t-${t}`, rotulo: `Solicitar ${t === "instalacao" ? "instalação" : t === "manutencao" ? "manutenção" : "retirada"}`, acao: () => setServico({ tipo: t, termo: null }),
+            }))),
+        { id: "si", rotulo: `Enviar ao Seu Instalador${!podeEnviarSi ? " (depois do aceite)" : ""}`, acao: () => setEnviarSi(true), desativado: !podeEnviarSi },
+      ],
+    },
+    {
+      titulo: "Equipamento (estoque e GSystem)",
+      itens: ([["instalacao", "Instalação"], ["retirada", "Retirada"], ["troca_equipamento", "Troca de equipamento"], ["troca_chip", "Troca de chip"], ["reparo", "Reparo sem troca"]] as const)
+        .map(([id, rotulo]) => ({ id: `e-${id}`, rotulo, acao: () => setTipo(id) })),
+    },
+  ];
+  const termoBusca = busca.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const grupos = todosGrupos
+    .map((g) => ({ ...g, itens: termoBusca ? g.itens.filter((i) => `${g.titulo} ${i.rotulo}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(termoBusca)) : g.itens }))
+    .filter((g) => g.itens.length);
   const textoSituacao = !s || !s.chamadoAberto ? null
     : s.termoStatus === "pendente" ? `#${s.protocolo}: aguardando aceite do cliente`
     : s.termoStatus === "aceito" ? `#${s.protocolo}: termo aceito`
@@ -60,33 +84,35 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
     : s.termoStatus === "enviada" ? `#${s.protocolo}: enviado ao Seu Instalador` : null;
   return (
     <>
-      <DropdownMenu onOpenChange={(v) => v && void situacao.refetch()}>
+      <DropdownMenu onOpenChange={(v) => { if (v) { setBusca(""); void situacao.refetch(); } }}>
         <DropdownMenuTrigger asChild>
           <Button variant="outline" size="sm" className="gap-1 h-8" title="Serviço técnico e equipamento">
             <Wrench className="h-4 w-4" />
             <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Ações</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-w-xs">
-          <DropdownMenuLabel>Serviço técnico</DropdownMenuLabel>
+        <DropdownMenuContent align="end" className="w-72 max-h-[70vh] overflow-y-auto">
+          <div className="p-1">
+            <Input
+              autoFocus
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder="Pesquisar ação…"
+              className="h-8"
+            />
+          </div>
           {textoSituacao && <p className="px-2 pb-1 text-xs text-muted-foreground">{textoSituacao}</p>}
-          {termosAtivos.length ? termosAtivos.map((t) => (
-            <DropdownMenuItem key={t.key} onClick={() => setServico({ tipo: tipoDoTermo(t), termo: { key: t.key, label: t.label } })}>
-              Solicitar {t.label}
-            </DropdownMenuItem>
-          )) : (["instalacao", "manutencao", "retirada"] as const).map((t) => (
-            <DropdownMenuItem key={t} onClick={() => setServico({ tipo: t, termo: null })}>Solicitar {t === "instalacao" ? "instalação" : t === "manutencao" ? "manutenção" : "retirada"}</DropdownMenuItem>
+          {grupos.map((g, gi) => (
+            <div key={g.titulo}>
+              {gi > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel>{g.titulo}</DropdownMenuLabel>
+              {g.itens.map((it) => (
+                <DropdownMenuItem key={it.id} disabled={it.desativado} onClick={it.acao}>{it.rotulo}</DropdownMenuItem>
+              ))}
+            </div>
           ))}
-          <DropdownMenuItem disabled={!podeEnviarSi} onClick={() => setEnviarSi(true)}>
-            Enviar ao Seu Instalador{!podeEnviarSi ? " (depois do aceite)" : ""}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Equipamento (estoque e GSystem)</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => setTipo("instalacao")}>Instalação</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("retirada")}>Retirada</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("troca_equipamento")}>Troca de equipamento</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("troca_chip")}>Troca de chip</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("reparo")}>Reparo sem troca</DropdownMenuItem>
+          {!grupos.length && <p className="px-2 py-2 text-sm text-muted-foreground">Nenhuma ação encontrada.</p>}
         </DropdownMenuContent>
       </DropdownMenu>
       {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} clienteNome={clienteNome ?? ""} placas={placas} textos={textos} onClose={() => setTipo(null)} />}
