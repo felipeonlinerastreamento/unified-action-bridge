@@ -46,16 +46,18 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
   const faltam = validarSolicitacao(tipo, d);
   const comEquipamento = precisaEquipamento(tipo);
 
-  const usarPlaca = async (placa: string) => {
+  const usarPlaca = async (placa: string, validar = false) => {
     set({ placa });
     setAvisoPlaca("");
     setEquipsDaPlaca([]);
     setMarcados([]);
-    if (!comEquipamento || placa.replace(/[^A-Za-z0-9]/g, "").length < 7) return;
+    if (placa.replace(/[^A-Za-z0-9]/g, "").length < 7) { if (validar) setAvisoPlaca("Placa incompleta."); return; }
+    if (!comEquipamento && !validar) return;
     setBuscando(true);
     try {
       const r: any = await consultar({ data: { placa } });
-      if (!r.existe) setAvisoPlaca("Placa não encontrada no GSystem: informe o ID do equipamento.");
+      if (!r.existe) setAvisoPlaca(comEquipamento ? "Placa não encontrada no GSystem: informe o ID do equipamento." : "Placa não encontrada no GSystem (veículo novo).");
+      else if (!comEquipamento) { set({ placa: r.placa }); setAvisoPlaca(`Placa encontrada no GSystem${r.cliente ? `: ${r.cliente}` : ""}${r.modelo ? ` · ${r.modelo}` : ""}${r.equipamento ? ` · equipamento ${r.equipamento}` : ""}.`); }
       else if (r.equipamento) {
         const equips = [r.equipamento, r.secundario].filter(Boolean) as string[];
         setEquipsDaPlaca(equips);
@@ -151,8 +153,12 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
               </div>
             )}
             <div className="flex gap-2">
-              <Input value={d.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })} onBlur={() => comEquipamento && d.placa && void usarPlaca(d.placa)} placeholder="ABC1D23" maxLength={8} className="font-mono" />
-              {buscando && <Loader2 className="h-4 w-4 animate-spin self-center" />}
+              <Input value={d.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })}
+                onKeyDown={(e) => { if (e.key === "Enter" && d.placa) { e.preventDefault(); void usarPlaca(d.placa, true); } }}
+                placeholder="ABC1D23" maxLength={8} className="font-mono" />
+              <Button type="button" variant="outline" onClick={() => void usarPlaca(d.placa, true)} disabled={buscando || !d.placa.trim()}>
+                {buscando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Validar placa"}
+              </Button>
             </div>
             {avisoPlaca && <p className="text-xs text-muted-foreground">{avisoPlaca}</p>}
           </section>
