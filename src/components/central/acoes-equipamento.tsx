@@ -160,6 +160,11 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, 
     try {
       const r = await consultar({ data: { placa: alvo } });
       setInfoPlaca(r);
+      // O GSystem pode ter a placa no outro padrão (antigo ↔ Mercosul): segue com a placa como está lá.
+      if (r.existe && r.placa && r.placa !== placaNormal(alvo)) {
+        setPlaca(r.placa);
+        toast.info(`No GSystem a placa está como ${r.placa}.`);
+      }
       if (r.existe) {
         const series = [r.equipamento, r.secundario].filter(Boolean) as string[];
         if (series.length) {

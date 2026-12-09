@@ -2,7 +2,7 @@
 // Gravam no GSystem, atualizam o espelho (gsystem_equipamentos) e registram em gsystem_vinculos_historico.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { normalizePlate } from "@/lib/estoque-kpis";
+import { normalizePlate, variantesPlaca } from "@/lib/estoque-kpis";
 
 export function listFrom(res: any): any[] {
   if (Array.isArray(res)) return res;
@@ -11,14 +11,19 @@ export function listFrom(res: any): any[] {
 
 export async function findVeiculoByPlaca(placa: string) {
   const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
-  const target = normalizePlate(placa);
-  const res = await gsystemApiFetch(`/veiculos?Placa=${encodeURIComponent(target)}`);
-  let list = listFrom(res);
-  let v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === target);
-  if (!v) {
-    list = listFrom(await gsystemApiFetch("/veiculos"));
-    v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === target);
-  }
+  // Procura a placa como digitada e na outra forma (antiga ↔ Mercosul); a digitada tem preferência.
+  const alvos = variantesPlaca(placa);
+  if (!alvos.length) return null;
+  const achar = (list: any[]) => {
+    for (const alvo of alvos) {
+      const v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === alvo);
+      if (v) return v;
+    }
+    return null;
+  };
+  let v = achar(listFrom(await gsystemApiFetch(`/veiculos?Placa=${alvos.map(encodeURIComponent).join("+")}`)));
+  if (!v) v = achar(listFrom(await gsystemApiFetch(`/veiculos?Busca=${encodeURIComponent(alvos[0])}`)));
+  if (!v) v = achar(listFrom(await gsystemApiFetch("/veiculos")));
   return v ?? null;
 }
 
