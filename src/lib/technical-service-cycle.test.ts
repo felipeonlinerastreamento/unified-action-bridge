@@ -4,10 +4,10 @@ import { canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcc
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
-    assert.equal(protocolPrefix({ protocol: "11071", clientName: "Raja Aluguel" }), "Protocolo: #11071\nCliente: Raja Aluguel");
+    assert.equal(protocolPrefix({ protocol: "11071", clientName: "Raja Aluguel" }), "Número do protocolo: #11071\nCliente: Raja Aluguel");
   });
   it("cabeçalho não pode ser removido nem duplicado", () => {
-    const p = "Protocolo: #11071\nCliente: Raja Aluguel";
+    const p = "Número do protocolo: #11071\nCliente: Raja Aluguel";
     assert.equal(ensureProtocolPrefix("trocar chip", p), `${p}\ntrocar chip`);
     assert.equal(ensureProtocolPrefix(`Protocolo: #1\nCliente: X\ntrocar chip`, p), `${p}\ntrocar chip`);
     assert.equal(ensureProtocolPrefix(`Protocolo #1 – antigo\ntrocar chip`, p), `${p}\ntrocar chip`);
@@ -41,5 +41,14 @@ describe("ciclo do serviço técnico", () => {
     assert.equal(canFinalizeProtocol({ isManager: false, reason: "justificativa longa" }), false);
     assert.equal(canFinalizeProtocol({ isManager: true, reason: "curta" }), false);
     assert.equal(canFinalizeProtocol({ isManager: true, reason: "cliente pediu por telefone" }), true);
+  });
+});
+
+import { separarCabecalho } from "./technical-service-cycle";
+describe("cabeçalho do Seu Instalador", () => {
+  it("separa e repõe o cabeçalho mesmo depois de outra linha", () => {
+    const p = "Número do protocolo: #00012\nCliente: ACME";
+    assert.equal(ensureProtocolPrefix(`Técnico sugerido: João\n${p}\n• Placa: ABC1D23`, p), `${p}\nTécnico sugerido: João\n• Placa: ABC1D23`);
+    assert.deepEqual(separarCabecalho(`${p}\n• Placa: ABC1D23`), { cabecalho: p, resto: "• Placa: ABC1D23" });
   });
 });

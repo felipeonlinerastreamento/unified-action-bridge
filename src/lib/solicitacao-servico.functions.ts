@@ -1,7 +1,7 @@
 // Solicitação de serviço técnico pela conversa (menu Ações): checklist interno → observação do chamado,
-// termo de aceite enviado sozinho ao contato responsável, chamado e conversa no setor Agendamento com
-// sussurro do checklist. Na resposta do termo, aviso na própria conversa (aceite → Agendamento; recusa →
-// volta para quem abriu). Regras puras em ./solicitacao-servico.ts.
+// termo de aceite enviado sozinho ao contato responsável e sussurro do checklist; a conversa fica com quem
+// abriu até a resposta. Aceite → chamado e conversa vão para o Agendamento (conversa aberta) com mensagem
+// ao cliente; recusa → aviso a quem abriu. Regras puras em ./solicitacao-servico.ts.
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
@@ -9,6 +9,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { NOMES_SOLICITACAO, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
+export const MENSAGEM_ACEITE = "Só um momento, por favor, que estamos montando sua programação e já te retorno.";
 
 const dadosSchema = z.object({
   endereco: z.string().max(500).default(""),
@@ -110,10 +111,9 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
 
     await admin.from("service_tickets").update({
       notes: [String(ticket.notes ?? "").trim(), texto].filter(Boolean).join("\n\n"),
-      sector: SETOR_AGENDAMENTO, assigned_to: null, plate: ticket.plate || dados.placa,
+      plate: ticket.plate || dados.placa,
     }).eq("id", ticket.id);
     await admin.from("ticket_comments").insert({ ticket_id: ticket.id, user_id: context.userId, comment_type: "comentario", content: texto });
-    await admin.from("zapi_chats").update({ sector_name: SETOR_AGENDAMENTO, assigned_to: null }).eq("id", data.chatId);
     await admin.from("solicitacoes_servico").insert({
       chat_id: data.chatId, ticket_id: ticket.id, term_id: termo.id, tipo, dados, setor_origem: setorOrigem, criado_por: context.userId,
     });
@@ -122,7 +122,7 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const enviado = termo.sent.length ? `Termo enviado por ${termo.sent.join(" e ")} para ${dados.contatoNome}.` : `Termo criado, mas não foi enviado${Object.values(termo.errors ?? {}).length ? `: ${Object.values(termo.errors).join("; ")}` : ""}.`;
     await sussurro(admin, data.chatId, [
       `📋 Solicitação de ${nomeServico} — protocolo #${String(ticket.protocol_number ?? "").padStart(5, "0")} (por ${prof?.name ?? "equipe"})`,
-      texto, "", enviado, "Chamado e conversa passaram para o setor Agendamento. Aguardando o aceite do cliente.",
+      texto, "", enviado, "Aguardando o aceite do cliente. No aceite, a conversa e o chamado vão sozinhos para o setor Agendamento.",
     ].join("\n"), context.userId);
 
     return { ok: true, protocolo: ticket.protocol_number as number, termoId: termo.id, enviado: termo.sent, erros: termo.errors };
@@ -170,11 +170,32 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
   const { data: sol } = await admin.from("solicitacoes_servico").select("id, chat_id, ticket_id, tipo, setor_origem, criado_por")
     .eq("term_id", termoId).maybeSingle();
   if (!sol) return false;
-  const { data: chat } = sol.chat_id ? await admin.from("zapi_chats").select("id, channel_id, contact_name").eq("id", sol.chat_id).maybeSingle() : { data: null };
+  const { data: chat } = sol.chat_id ? await admin.from("zapi_chats").select("id, channel_id, contact_name, phone, status").eq("id", sol.chat_id).maybeSingle() : { data: null };
   const meta = { chat_id: sol.chat_id, channel_id: chat?.channel_id ?? null, ticket_id: sol.ticket_id, technical_term_id: termoId };
   const nome = NOMES_SOLICITACAO[sol.tipo as TipoSolicitacao] ?? "serviço";
   if (decisao === "accept") {
-    await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\nAgendamento: envie a solicitação ao Seu Instalador em Ações › Enviar ao Seu Instalador.`, null);
+    // Conversa e chamado vão para o Agendamento; a conversa fica aberta (volta para a fila se estava finalizada).
+    await admin.from("service_tickets").update({ sector: SETOR_AGENDAMENTO, assigned_to: null }).eq("id", sol.ticket_id);
+    if (chat) {
+      const upd: Record<string, unknown> = { sector_name: SETOR_AGENDAMENTO, assigned_to: null };
+      if (chat.status === "finalizado") upd.status = "aguardando";
+      await admin.from("zapi_chats").update(upd).eq("id", chat.id);
+    }
+    await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\nConversa transferida para o setor Agendamento. Ao finalizar a conversa, o Gestão oferece o envio da solicitação ao Seu Instalador.`, null);
+    // Mensagem ao cliente.
+    if (chat?.channel_id && chat?.phone) {
+      try {
+        const { loadZapiChannel, zapiSendText } = await import("./zapi.server");
+        const creds = await loadZapiChannel(admin, chat.channel_id);
+        const res: any = await zapiSendText(creds, chat.phone, MENSAGEM_ACEITE);
+        await admin.from("zapi_messages").insert({
+          chat_id: chat.id, zapi_message_id: res?.messageId || res?.id || null, from_me: true, text: MENSAGEM_ACEITE, status: "sent",
+        });
+      } catch (e) {
+        console.warn("[solicitacao] mensagem de aceite ao cliente falhou:", (e as Error)?.message ?? e);
+        await sussurro(admin, sol.chat_id, "⚠️ Não consegui mandar ao cliente a mensagem de que a programação está sendo montada. Mande pela conversa.", null);
+      }
+    }
     const destinos = await usuariosDoSetor(admin, SETOR_AGENDAMENTO);
     if (destinos.length) {
       await admin.from("notifications").insert(destinos.map((user_id) => ({

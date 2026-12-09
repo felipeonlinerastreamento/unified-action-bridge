@@ -129,7 +129,7 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
   );
 }
 
-function EnviarAoSeuInstalador({ term, onClose, onDone }: { term: TermPrefill; onClose: () => void; onDone: () => void }) {
+export function EnviarAoSeuInstalador({ term, onClose, onDone }: { term: TermPrefill; onClose: () => void; onDone: () => void }) {
   const fetchTecnicos = useServerFn(listarTecnicos);
   const tecnicos = useQuery({ queryKey: ["si-technicians"], queryFn: () => fetchTecnicos({ data: {} }), staleTime: 10 * 60_000 });
   return (

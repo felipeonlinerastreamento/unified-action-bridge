@@ -172,6 +172,10 @@ import {
 import { TesteEquipamentoFields } from "@/components/atendimentos/teste-equipamento-fields";
 import { ProtocoloTesteCampo, type ProtocoloTeste, type ResultadoTeste } from "@/components/central/protocolo-teste-campo";
 import { recordTechTestResult } from "@/lib/technical-terms.functions";
+import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
+import { EnviarAoSeuInstalador } from "@/components/central/acoes-equipamento";
+import type { TermPrefill } from "@/components/agenda/solicitacoes-registrar";
+import { useServerFn as useServerFnSi } from "@tanstack/react-start";
 import {
   LiberacaoEquipamentoFields,
   validateLiberacaoItems,
@@ -494,6 +498,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [showTeDialog, setShowTeDialog] = useState(false);
   const [teData, setTeData] = useState<TesteEquipamentoData>(EMPTY_TESTE_EQUIPAMENTO);
   const [teProtocolo, setTeProtocolo] = useState<ProtocoloTeste | null>(null);
+  // Termo aceito e conversa finalizada: oferece o envio ao Seu Instalador ali mesmo.
+  const situacaoServicoFn = useServerFnSi(situacaoServicoDaConversa);
+  const [siOferta, setSiOferta] = useState<{ prefill: TermPrefill; protocolo: string | null } | null>(null);
+  const [siAberto, setSiAberto] = useState(false);
   const [teResultado, setTeResultado] = useState<ResultadoTeste>("");
   const [showLiberacaoDialog, setShowLiberacaoDialog] = useState(false);
   const [liberacaoItems, setLiberacaoItems] = useState<LiberacaoLineItem[]>([]);
@@ -3267,6 +3275,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             ? `Atendimento finalizado — também foram abertos os protocolos ${result.protocolosExtras.map((p: string) => `#${p}`).join(", ")}`
             : "Atendimento finalizado",
         );
+      }
+      if (selectedChatId) {
+        const chatFinalizado = selectedChatId;
+        void situacaoServicoFn({ data: { chatId: chatFinalizado } })
+          .then((sit: any) => {
+            if (sit?.termoStatus === "aceito" && sit?.chamadoAberto && sit?.prefill) setSiOferta({ prefill: sit.prefill as TermPrefill, protocolo: sit.protocolo ?? null });
+          })
+          .catch(() => {});
       }
       if (selectedChatId) fecharFlutuante(selectedChatId);
       setSelectedChatId("");
@@ -6472,6 +6488,28 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!siOferta && !siAberto} onOpenChange={(o) => { if (!o && !siAberto) setSiOferta(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Enviar a solicitação ao Seu Instalador?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O cliente aceitou o termo{siOferta?.protocolo ? ` do protocolo #${siOferta.protocolo}` : ""}. A descrição já vai com o número do protocolo e o cliente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setSiOferta(null)}>Depois</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); setSiAberto(true); }}>Enviar ao Seu Instalador</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {siOferta && siAberto && (
+        <EnviarAoSeuInstalador
+          term={siOferta.prefill}
+          onClose={() => { setSiAberto(false); setSiOferta(null); }}
+          onDone={() => { setSiAberto(false); setSiOferta(null); }}
+        />
+      )}
 
       {/* Liberação de Equipamento Dialog (gate before finalize) */}
       <Dialog

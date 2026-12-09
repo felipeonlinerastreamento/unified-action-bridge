@@ -17,6 +17,7 @@ import {
 } from "@/lib/seu-instalador.functions";
 import { asList, errorMessage, minutesOfDaySP, pick } from "./shared";
 import { useAuth } from "@/hooks/use-auth";
+import { separarCabecalho } from "@/lib/technical-service-cycle";
 
 export type Prefill = { technicianId?: string; time?: string; region?: string } | null;
 
@@ -84,6 +85,8 @@ export function SolicitacoesRegistrar({
   const [address, setAddress] = useState("");
   const [noAddress, setNoAddress] = useState(false);
   const [description, setDescription] = useState("");
+  // Cabeçalho automático e obrigatório quando vem de um termo (Número do protocolo / Cliente); o servidor repõe também.
+  const [cabecalho, setCabecalho] = useState("");
   const [created, setCreated] = useState<any | null>(null);
   const idempotencyKey = useRef<string>(crypto.randomUUID());
 
@@ -95,7 +98,11 @@ export function SolicitacoesRegistrar({
     setContactEmail(term.contactEmail || "");
     setIdentifier(term.plate || "");
     setAddress(term.address || "");
-    setDescription(term.description || "");
+    {
+      const { cabecalho: cab, resto } = separarCabecalho(term.description || "");
+      setCabecalho(cab);
+      setDescription(resto);
+    }
     if (term.clientName) setSearch(term.clientName);
   }, [term]);
 
@@ -154,7 +161,7 @@ export function SolicitacoesRegistrar({
           durationMinutes: Number(duration) || 60,
           address: noAddress ? "Sem endereço" : address.trim(),
           description:
-            [technicianId ? `Técnico sugerido: ${technicians.find((t: any) => String(t.id) === technicianId)?.name ?? technicianId}` : "", description]
+            [cabecalho, technicianId ? `Técnico sugerido: ${technicians.find((t: any) => String(t.id) === technicianId)?.name ?? technicianId}` : "", description]
               .filter(Boolean)
               .join("\n") || undefined,
           contactName: contactName.trim(),
@@ -372,6 +379,11 @@ export function SolicitacoesRegistrar({
             Avisar o contato sobre a solicitação
           </label>
           <Label>Observações</Label>
+          {cabecalho && (
+            <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm whitespace-pre-line" title="Preenchido automaticamente e obrigatório">
+              {cabecalho}
+            </div>
+          )}
           <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
         </div>
 

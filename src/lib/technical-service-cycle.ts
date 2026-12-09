@@ -18,16 +18,22 @@ export function techStageLabel(stage?: string | null): string | null {
 /** Cabeçalho fixo da solicitação ao Seu Instalador: "Protocolo: #N" e, abaixo, "Cliente: nome". */
 export function protocolPrefix(p: { protocol?: string | null; clientName?: string | null }): string {
   const num = (p.protocol || "").trim().replace(/^#/, "");
-  const lines = [`Protocolo: #${num || "-"}`];
-  if (p.clientName?.trim()) lines.push(`Cliente: ${p.clientName.trim()}`);
-  return lines.join("\n");
+  return [`Número do protocolo: #${num || "-"}`, `Cliente: ${p.clientName?.trim() || "-"}`].join("\n");
 }
 
 /** Garante o cabeçalho no início da descrição, mesmo se o usuário o apagou ou editou. */
+const LINHA_CABECALHO = /^(N[uú]mero do protocolo:|Protocolo[: ]|Cliente:)/i;
+
+/** Separa o cabeçalho automático (Número do protocolo / Cliente) do resto da descrição. */
+export function separarCabecalho(description: string | null | undefined): { cabecalho: string; resto: string } {
+  const linhas = (description || "").split("\n");
+  const cab = linhas.filter((l) => LINHA_CABECALHO.test(l.trim()));
+  return { cabecalho: cab.join("\n"), resto: linhas.filter((l) => !LINHA_CABECALHO.test(l.trim())).join("\n").trim() };
+}
+
 export function ensureProtocolPrefix(description: string | null | undefined, prefix: string): string {
-  const lines = (description || "").split("\n");
-  while (lines.length && /^(Protocolo[: ]|Cliente:)/.test(lines[0] ?? "")) lines.shift();
-  const body = lines.join("\n").trim();
+  // Tira o cabeçalho de onde estiver (o operador pode ter editado ou outra linha ter vindo antes).
+  const body = (description || "").split("\n").filter((l) => !LINHA_CABECALHO.test(l.trim())).join("\n").trim();
   return body ? `${prefix}\n${body}` : prefix;
 }
 
