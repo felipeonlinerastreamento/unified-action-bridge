@@ -171,13 +171,14 @@ export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
  * Depois da resposta do cliente ao termo: aviso na conversa e roteamento. Devolve true quando o termo é
  * de uma solicitação feita pela conversa (aí o aviso genérico ao criador do termo não é necessário).
  */
-/** Operador do setor para receber a conversa: primeiro quem está online (menos ocupado), senão o menos ocupado do setor. */
+/**
+ * Operador do setor para receber a conversa: quem está online (o menos ocupado). Ninguém online: fica na fila
+ * do setor, sem atendente, para quem entrar primeiro (não vai para quem está offline).
+ */
 async function escolherOperadorDoSetor(admin: any, setor: string): Promise<{ id: string | null; online: boolean }> {
   try {
     const { data: online } = await admin.rpc("pick_least_loaded_agent", { _sector: setor });
-    if (online) return { id: online as string, online: true };
-    const { data: qualquer } = await admin.rpc("pick_least_loaded_agent_any", { _sector: setor });
-    return { id: (qualquer as string | null) || null, online: false };
+    return { id: (online as string | null) || null, online: !!online };
   } catch (e) {
     console.warn("[solicitacao] escolher operador falhou:", (e as Error)?.message ?? e);
     return { id: null, online: false };
@@ -208,8 +209,8 @@ export async function aposRespostaDoTermo(admin: any, termoId: string, decisao: 
     }
     const nomeOperador = operador.id ? await nomeDoUsuario(admin, operador.id) : null;
     const destinoTxt = operador.id
-      ? `Conversa transferida para o setor Agendamento, com ${nomeOperador ?? "um operador"}${operador.online ? "" : " (ninguém do setor estava online)"}.`
-      : "Conversa transferida para a fila do setor Agendamento (nenhum operador do setor encontrado).";
+      ? `Conversa transferida para o setor Agendamento, com ${nomeOperador ?? "um operador"}.`
+      : "Conversa transferida para a fila do setor Agendamento (ninguém do setor estava online; fica para quem entrar primeiro).";
     await sussurro(admin, sol.chat_id, `✅ Termo de ${nome} ACEITO.\n${resumo}\n${destinoTxt} Ao finalizar a conversa, o Gestão oferece o envio da solicitação ao Seu Instalador.`, null);
     // Mensagem ao cliente.
     if (chat?.channel_id && chat?.phone) {
