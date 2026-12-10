@@ -40,10 +40,12 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
   });
 
   const stats = useMemo(() => {
-    const total = rows.length;
+    // Com o CES primeiro, uma linha pode ter só o CES (cliente não respondeu o CSAT).
+    const comNota = rows.filter((r: any) => r.score != null);
+    const total = comNota.length;
     const counts = { 1: 0, 2: 0, 3: 0 } as Record<number, number>;
     let sum = 0;
-    for (const r of rows) {
+    for (const r of comNota) {
       counts[r.score] = (counts[r.score] || 0) + 1;
       sum += Number(r.score) || 0;
     }

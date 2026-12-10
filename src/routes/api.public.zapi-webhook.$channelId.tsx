@@ -7,6 +7,7 @@ import { shouldSendInactivityMessage } from "@/lib/inactivity-message";
 import { processIncomingForBot } from "@/lib/zapi-bot.server";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { lerNotaCes } from "@/lib/ces";
+import { applyQuickReplyVars } from "@/lib/quick-reply-vars";
 import {
   loadBusinessHoursSettings,
   isWithinBusinessHours,
@@ -696,32 +697,51 @@ async function processWebhookPayload({
               .order("created_at", { ascending: false })
               .limit(1)
               .maybeSingle();
-            if (cesPendente) {
-              // Callback repetido da mesma mensagem da nota do CSAT: ignora.
-              if (p.messageId) {
-                const { data: jaGravada } = await supabaseAdmin
-                  .from("zapi_messages").select("id").eq("zapi_message_id", p.messageId).limit(1).maybeSingle();
-                if (jaGravada) {
-                  console.log("[zapi-webhook] duplicate message during CES ignored", { phone });
-                  return;
-                }
+            // Callback repetido de uma resposta da pesquisa já gravada (CES ou CSAT): ignora.
+            if (p.messageId && /^(nota\s*)?[1-7](\s|[.,!]|$)/i.test(trimmed)) {
+              const { data: jaGravada } = await supabaseAdmin
+                .from("zapi_messages").select("id").eq("zapi_message_id", p.messageId).limit(1).maybeSingle();
+              if (jaGravada) {
+                console.log("[zapi-webhook] duplicate survey answer ignored", { phone });
+                return;
               }
+            }
+            if (cesPendente) {
               const nota = lerNotaCes(trimmed);
               if (nota) {
                 try {
-                  if ((cesPendente as any).csat_response_id) {
-                    await supabaseAdmin.from("csat_responses" as any)
-                      .update({ ces_score: nota, ces_em: new Date().toISOString() })
-                      .eq("id", (cesPendente as any).csat_response_id);
-                  }
-                  await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (cesPendente as any).id);
-                  if ((cesPendente as any).chat_id) {
+                  const pend = cesPendente as any;
+                  // CES vem primeiro: grava a resposta (o CSAT completa a mesma linha depois).
+                  const { data: resp } = await supabaseAdmin.from("csat_responses" as any).insert({
+                    channel_id: pend.channel_id, chat_id: pend.chat_id, phone: pend.phone,
+                    contact_name: pend.contact_name, ticket_id: pend.ticket_id, protocol: pend.protocol,
+                    operator_user_id: pend.operator_user_id, operator_name: pend.operator_name,
+                    ces_score: nota, ces_em: new Date().toISOString(),
+                  }).select("id").maybeSingle();
+                  if (pend.chat_id) {
                     await supabaseAdmin.from("zapi_messages").insert({
-                      chat_id: (cesPendente as any).chat_id, zapi_message_id: p.messageId || null,
+                      chat_id: pend.chat_id, zapi_message_id: p.messageId || null,
                       from_me: false, text, status: "delivered",
                     } as any);
                   }
-                  await enviarAgradecimentoCsat(supabaseAdmin, channelId, phone, (cesPendente as any).chat_id);
+                  const { data: cfgPesq } = await supabaseAdmin.from("csat_settings" as any).select("message").maybeSingle();
+                  const perguntaCsat = (cfgPesq as any)?.message as string | undefined;
+                  if (perguntaCsat && (resp as any)?.id) {
+                    await supabaseAdmin.from("csat_pending" as any).update({
+                      etapa: "csat", csat_response_id: (resp as any).id,
+                      expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(),
+                    }).eq("id", pend.id);
+                    const msg = applyQuickReplyVars(perguntaCsat, { operatorName: pend.operator_name, contactName: pend.contact_name, protocol: pend.protocol ?? undefined });
+                    const creds = await loadZapiChannel(supabaseAdmin, channelId);
+                    const sendRes: any = await zapiSendText(creds, phone, msg);
+                    const sentId = sendRes?.messageId || sendRes?.id || sendRes?.zaapId || null;
+                    if (pend.chat_id) {
+                      await supabaseAdmin.from("zapi_messages").insert({ chat_id: pend.chat_id, zapi_message_id: sentId, from_me: true, text: msg, status: "sent" } as any);
+                    }
+                  } else {
+                    await supabaseAdmin.from("csat_pending" as any).delete().eq("id", pend.id);
+                    await enviarAgradecimentoCsat(supabaseAdmin, channelId, phone, pend.chat_id);
+                  }
                 } catch (cesErr) {
                   console.warn("[zapi-webhook] ces capture failed:", cesErr);
                 }
@@ -735,6 +755,7 @@ async function processWebhookPayload({
                 .from("csat_responses" as any)
                 .select("id")
                 .eq("phone", phone)
+                .not("score", "is", null) // linha só com CES (CSAT ainda a responder) não conta
                 .gte("created_at", new Date(Date.now() - 60_000).toISOString())
                 .limit(1)
                 .maybeSingle();
@@ -762,7 +783,7 @@ async function processWebhookPayload({
                 const score = m ? Number(m[1]) : null;
                 if (score) {
                   const labelMap: Record<number, string> = { 1: "Ruim", 2: "Bom", 3: "Ótimo" };
-                  const { data: respostaCsat } = await supabaseAdmin.from("csat_responses" as any).insert({
+                  const dadosCsat = {
                     channel_id: (pending as any).channel_id,
                     chat_id: (pending as any).chat_id,
                     phone: (pending as any).phone,
@@ -774,19 +795,16 @@ async function processWebhookPayload({
                     score,
                     score_label: labelMap[score],
                     raw_response: String(text).slice(0, 500),
-                  }).select("id").maybeSingle();
-                  const { data: cfgPesquisa } = await supabaseAdmin
-                    .from("csat_settings" as any).select("ces_ativo, ces_message").maybeSingle();
-                  const perguntarCes = !!(cfgPesquisa as any)?.ces_ativo && !!(cfgPesquisa as any)?.ces_message && !!(respostaCsat as any)?.id;
-                  if (perguntarCes) {
-                    // Mantém a pesquisa aberta para a pergunta do CES (mais 24 h).
-                    await supabaseAdmin.from("csat_pending" as any).update({
-                      etapa: "ces", csat_response_id: (respostaCsat as any).id,
-                      expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(),
-                    }).eq("id", (pending as any).id);
+                  };
+                  if ((pending as any).csat_response_id) {
+                    // CES já respondido antes: completa a mesma linha.
+                    await supabaseAdmin.from("csat_responses" as any)
+                      .update({ score, score_label: labelMap[score], raw_response: dadosCsat.raw_response })
+                      .eq("id", (pending as any).csat_response_id);
                   } else {
-                    await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (pending as any).id);
+                    await supabaseAdmin.from("csat_responses" as any).insert(dadosCsat);
                   }
+                  await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (pending as any).id);
 
                   // Persist incoming message in the (already finalized) chat for history
                   if ((pending as any).chat_id) {
@@ -799,25 +817,8 @@ async function processWebhookPayload({
                     } as any);
                   }
 
-                  if (perguntarCes) {
-                    try {
-                      const pergunta = String((cfgPesquisa as any).ces_message);
-                      const creds = await loadZapiChannel(supabaseAdmin, channelId);
-                      const sendRes: any = await zapiSendText(creds, phone, pergunta);
-                      const sentId = sendRes?.messageId || sendRes?.id || sendRes?.zaapId || null;
-                      if ((pending as any).chat_id) {
-                        await supabaseAdmin.from("zapi_messages").insert({
-                          chat_id: (pending as any).chat_id, zapi_message_id: sentId,
-                          from_me: true, text: pergunta, status: "sent",
-                        } as any);
-                      }
-                    } catch (cesErr) {
-                      console.warn("[zapi-webhook] ces question send failed:", cesErr);
-                    }
-                  } else {
-                    // Send thanks (pesquisa de satisfação é independente do robô)
-                    await enviarAgradecimentoCsat(supabaseAdmin, channelId, phone, (pending as any).chat_id);
-                  }
+                  // Send thanks (pesquisa de satisfação é independente do robô)
+                  await enviarAgradecimentoCsat(supabaseAdmin, channelId, phone, (pending as any).chat_id);
                   return;
                 }
                 // Resposta não é 1/2/3 → trata como nova conversa.

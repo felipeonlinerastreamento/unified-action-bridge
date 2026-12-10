@@ -2950,14 +2950,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       // Carrega configuração de CSAT primeiro para decidir o que enviar.
       let csatEnabled = false;
       let csatMessage = "";
+      let cesPrimeiro = false; // CES ligado: pergunta o esforço primeiro, o CSAT vem depois (webhook)
       try {
         const { data: csat } = await supabase
           .from("csat_settings" as any)
-          .select("is_enabled, message")
+          .select("*")
           .maybeSingle();
         if (csat && (csat as any).is_enabled && (csat as any).message) {
           csatEnabled = true;
           csatMessage = (csat as any).message as string;
+          if ((csat as any).ces_ativo && (csat as any).ces_message) {
+            cesPrimeiro = true;
+            csatMessage = (csat as any).ces_message as string;
+          }
         }
       } catch (e) {
         console.warn("[Finalize] Failed to load CSAT settings", e);
@@ -2996,6 +3001,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             protocol: ticketForProtocol ? formatTicketProtocol(ticketForProtocol, chatDetail?.protocol || selectedChatId) : null,
             operator_user_id: user?.id || null,
             operator_name: profile?.name || null,
+            ...(cesPrimeiro ? { etapa: "ces" } : {}),
           });
         } catch (csatErr: any) {
           console.warn("[Finalize] CSAT step failed:", csatErr?.message);

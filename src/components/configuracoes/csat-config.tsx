@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { Star, Save } from "lucide-react";
 
 const DEFAULT_CES =
-  "Só mais uma pergunta: de 1 a 7, quão fácil foi resolver o que você precisava?\n\n1 = muito difícil\n7 = muito fácil\n\nResponda só com o número.";
+  "Seu atendimento foi finalizado, obrigado!\n\nDe 1 a 7, quão fácil foi resolver o que você precisava?\n\n1 = muito difícil\n7 = muito fácil\n\nResponda só com o número.";
 
 const DEFAULT_MESSAGE =
   "Seu atendimento foi finalizado, obrigado!\n\nDigite uma nota para atendimento:\n[ 1 ] - Ruim 😒\n\n[ 2 ] - Bom 😊\n\n[ 3 ] - Ótimo 😍";
@@ -105,7 +105,7 @@ export function CsatConfig() {
             <div>
               <Label className="text-sm font-semibold">CES — esforço do cliente</Label>
               <p className="text-xs text-muted-foreground">
-                Depois da nota do CSAT, pergunta de 1 a 7 quão fácil foi resolver (1 = muito difícil, 7 = muito fácil).
+                Ao finalizar, pergunta primeiro de 1 a 7 quão fácil foi resolver (1 = muito difícil, 7 = muito fácil); depois da resposta, envia a pesquisa do CSAT.
                 Média mais alta = menos esforço para o cliente. O resultado aparece no relatório de CSAT e no Meu Desempenho.
               </p>
             </div>
