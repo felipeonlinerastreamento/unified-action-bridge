@@ -80,3 +80,15 @@ export function liberadosPorOperador(eventos: EventoLiberacao[]) {
     .map(([operador, itens]) => ({ operador, itens: [...itens].sort((a, b) => a.created_at.localeCompare(b.created_at)) }))
     .sort((a, b) => b.itens.length - a.itens.length || a.operador.localeCompare(b.operador));
 }
+
+/** Situações em que o equipamento está fisicamente na base (não com técnico nem instalado). */
+export const SITUACOES_NA_BASE: Situacao[] = ["entregue_base", "em_manutencao", "disponivel", "reservado", "descarte"];
+
+/**
+ * Técnico a mostrar no estoque: o GSystem continua com o técnico depois que ele devolve o
+ * equipamento no Seu Instalador; se a Disponibilidade Física diz que está na base, não há técnico.
+ */
+export function tecnicoNoEstoque<T>(tecnicoGsystem: T | null | undefined, situacaoFisica: string | null | undefined): T | null {
+  if (situacaoFisica && (SITUACOES_NA_BASE as string[]).includes(situacaoFisica)) return null;
+  return tecnicoGsystem ?? null;
+}

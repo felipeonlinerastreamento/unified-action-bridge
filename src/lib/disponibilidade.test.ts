@@ -43,3 +43,15 @@ describe("liberados do dia", () => {
     expect(g[0].itens.map((i) => i.serie)).toEqual(["1", "2"]);
   });
 });
+
+import { tecnicoNoEstoque } from "./disponibilidade";
+
+describe("técnico no estoque", () => {
+  test("equipamento devolvido na base não aparece com o técnico do GSystem", () => {
+    expect(tecnicoNoEstoque("Kauã", "entregue_base")).toBeNull();
+    expect(tecnicoNoEstoque("Kauã", "disponivel")).toBeNull();
+    expect(tecnicoNoEstoque("Kauã", "com_tecnico")).toBe("Kauã");
+    expect(tecnicoNoEstoque("Kauã", null)).toBe("Kauã");
+    expect(tecnicoNoEstoque(null, "com_tecnico")).toBeNull();
+  });
+});

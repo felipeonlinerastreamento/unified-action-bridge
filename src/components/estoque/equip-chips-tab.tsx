@@ -19,6 +19,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import { chaveSerie, tecnicoNoEstoque } from "@/lib/disponibilidade";
+import { sincronizarDevolucoesSeuInstalador } from "@/lib/seu-instalador.functions";
 import { computeKpis, summaryByModel, isReady, hasTecnico, hasChip, normStatus } from "@/lib/estoque-kpis";
 import { vincularPlaca, desvincularChip, vincularChip, mapaPlacasEquipamentos } from "@/lib/estoque.functions";
 import type { TableColumn } from "@/lib/table-columns";
@@ -149,10 +151,35 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
   const fornecedorPorIccid = chipsPorIccid.fornecedor;
   const [editarFornecedores, setEditarFornecedores] = useState(false);
   const { data: kitPorEquip = {} } = useKitPorEquipamento();
+  // Situação física (Disponibilidade): devolvido na base = sem técnico, mesmo que o GSystem ainda mostre.
+  const { data: situacaoPorSerie = new Map<string, string>() } = useQuery({
+    queryKey: ["estoque-disponibilidade-situacao"],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const m = new Map<string, string>();
+      for (let de = 0; ; de += 1000) {
+        const { data } = await (supabase as any).from("estoque_disponibilidade").select("serie, situacao").range(de, de + 999);
+        for (const d of (data || []) as any[]) m.set(chaveSerie(d.serie), d.situacao);
+        if (!data || data.length < 1000) break;
+      }
+      return m;
+    },
+  });
+  // Ao abrir, traz as devoluções já aceitas no Seu Instalador (mesma rotina da Disponibilidade Física).
+  const sincronizarDevolucoes = useServerFn(sincronizarDevolucoesSeuInstalador);
+  useEffect(() => {
+    sincronizarDevolucoes()
+      .then((r) => { if (r?.novas) qc.invalidateQueries({ queryKey: ["estoque-disponibilidade-situacao"] }); })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const rows = useMemo<Row[]>(() => mirror.map((r) => {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
-    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), operadoraChip: chipsPorIccid.operadora[iccidDe(r.raw?.Chip)] || r.raw?.Operadora || "", acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
-  }), [mirror, placaMap, mapaFornecedor, chipsPorIccid, kitPorEquip]);
+    const situacao = situacaoPorSerie.get(chaveSerie(r.equipamento ?? r.serie)) ?? situacaoPorSerie.get(chaveSerie(r.serie));
+    const tecnico = tecnicoNoEstoque(r.raw?.Tecnico, situacao);
+    const raw = tecnico === (r.raw?.Tecnico ?? null) ? r.raw : { ...r.raw, Tecnico: null, TecnicoGsystem: r.raw?.Tecnico };
+    return { ...r, raw, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), operadoraChip: chipsPorIccid.operadora[iccidDe(r.raw?.Chip)] || r.raw?.Operadora || "", acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
+  }), [mirror, placaMap, mapaFornecedor, chipsPorIccid, kitPorEquip, situacaoPorSerie]);
   const mov = useMovimentacoesItem();
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
@@ -295,7 +322,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
                   status: <TableCell key="status"><Badge variant={linked ? "secondary" : "outline"}>{x.Status ?? "—"}</Badge></TableCell>,
                   placa: <TableCell key="placa" className="text-xs font-mono font-semibold">{r.placa ?? (placasLoading ? "…" : "—")}</TableCell>,
                   cliente: <TableCell key="cliente" className="text-xs max-w-[180px] truncate" title={x.Cliente ?? r.clienteVeiculo ?? ""}>{x.Cliente ?? r.clienteVeiculo ?? x.Empresa ?? "—"}</TableCell>,
-                  tecnico: <TableCell key="tecnico" className="text-xs">{tecName(x.Tecnico) || "—"}</TableCell>,
+                  tecnico: <TableCell key="tecnico" className="text-xs" title={x.TecnicoGsystem ? `Devolvido na base (o GSystem ainda mostra ${tecName(x.TecnicoGsystem)})` : undefined}>{tecName(x.Tecnico) || (x.TecnicoGsystem ? "Devolvido na base" : "—")}</TableCell>,
                   plataforma: <TableCell key="plataforma" className="text-xs">{x.Plataforma ?? "—"}</TableCell>,
                   acoes: (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
