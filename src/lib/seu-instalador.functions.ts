@@ -104,6 +104,32 @@ async function callApi<T>(opts: CallOptions): Promise<T> {
   throw new Error("Falha na comunicação com o Seu Instalador.");
 }
 
+/** Técnicos do Seu Instalador (nomes), para o conector do Claude achar o técnico falado. */
+export async function tecnicosDoSeuInstalador(userName: string, search?: string): Promise<string[]> {
+  const r = await callApi<any>({ path: "/technicians", query: { search }, userName });
+  const lista: any[] = Array.isArray(r) ? r : (["data", "items", "results", "technicians"].map((k) => r?.[k]).find(Array.isArray) ?? []);
+  return lista.map((t) => String(t?.name ?? t?.nome ?? t?.technicianName ?? t?.full_name ?? "").trim()).filter(Boolean);
+}
+
+/** Grava a situação no estoque da base do Seu Instalador (mesma chamada da tela; usada também pelo conector). */
+export async function statusEstoqueNoSeuInstalador(series: string[], status: string, observacao: string | null | undefined, userName: string) {
+  const resultados: { serie: string; ok: boolean; motivo?: string }[] = [];
+  for (const serie of series) {
+    try {
+      const r = await callApi<any>({
+        path: "/stock/status",
+        method: "POST",
+        body: { equipment: serie, status, ...(observacao ? { note: observacao } : {}) },
+        userName,
+      });
+      resultados.push({ serie, ok: !!r?.updated, motivo: r?.updated ? undefined : r?.reason });
+    } catch (e: any) {
+      resultados.push({ serie, ok: false, motivo: e?.message ?? "erro" });
+    }
+  }
+  return resultados;
+}
+
 /** Leitura na API do Seu Instalador fora de uma requisição de usuário (rotinas). */
 export async function lerSeuInstalador<T = any>(path: string): Promise<T> {
   return await callApi<T>({ path, userName: "Gestão Online (rotina)" });
@@ -798,19 +824,6 @@ export const atualizarStatusNoSeuInstalador = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const userName = await resolveUserName(context);
-    const resultados: { serie: string; ok: boolean; motivo?: string }[] = [];
-    for (const serie of data.series) {
-      try {
-        const r = await callApi<any>({
-          path: "/stock/status",
-          method: "POST",
-          body: { equipment: serie, status: data.status, ...(data.observacao ? { note: data.observacao } : {}) },
-          userName,
-        });
-        resultados.push({ serie, ok: !!r?.updated, motivo: r?.updated ? undefined : r?.reason });
-      } catch (e: any) {
-        resultados.push({ serie, ok: false, motivo: e?.message ?? "erro" });
-      }
-    }
+    const resultados = await statusEstoqueNoSeuInstalador(data.series, data.status, data.observacao, userName);
     return { resultados };
   });
