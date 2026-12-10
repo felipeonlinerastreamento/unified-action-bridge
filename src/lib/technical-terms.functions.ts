@@ -368,6 +368,11 @@ export async function markTermScheduled(termId: string, userId: string, kind: st
     const dia = /^\d{4}-\d{2}-\d{2}/.exec(String(dataServico ?? ""))?.[0];
     if (dia) {
       await supabaseAdmin.from("service_tickets").update({ liberacao_date: dia } as any).eq("id", term.ticket_id);
+      // Agendamento direto: a data já é a da OS (a rotina si-datas-servico só comenta se mudar depois).
+      if (kind === "agendamento") {
+        await supabaseAdmin.from("technical_service_terms")
+          .update({ si_data_servico: new Date(String(dataServico)).toISOString(), si_os_id: ref ? String(ref) : null } as any).eq("id", termId);
+      }
       await supabaseAdmin.from("ticket_comments").insert({
         ticket_id: term.ticket_id, user_id: userId, comment_type: "status_change",
         content: `Data de liberação no Laboratório: ${dia.split("-").reverse().join("/")} (data do serviço${kind === "agendamento" ? " programado na timeline" : " solicitado"}).`,

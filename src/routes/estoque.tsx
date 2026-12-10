@@ -13,13 +13,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { getVeiculos, getVeiculoTipos, getCadastrosByTipo, discoverEquipamentos, discoverChips, listEquipamentosFromVeiculos, probeEquipamentosDeep } from "@/lib/gsystem-api.functions";
-import { BarChart3, Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, DatabaseZap, PackageCheck } from "lucide-react";
+import { BarChart3, Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, PackageCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
-import { GsystemEquipamentosSyncTab } from "@/components/estoque/gsystem-equipamentos-sync-tab";
 import { ChipsEstoqueTab } from "@/components/estoque/chips-estoque-tab";
 import { DisponibilidadeTab } from "@/components/estoque/disponibilidade-tab";
+import { LiberadosDoDia } from "@/components/estoque/liberados-do-dia";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
 import { EquipChipsTab, type FiltroEquipChips, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
@@ -501,12 +501,6 @@ function EstoquePage() {
             <TabsTrigger value="chips">
               <Wifi className="h-4 w-4 mr-1" /> Chips
             </TabsTrigger>
-            <TabsTrigger value="veiculos">
-              <Car className="h-4 w-4 mr-1" /> Veículos
-            </TabsTrigger>
-            <TabsTrigger value="sync">
-              <DatabaseZap className="h-4 w-4 mr-1" /> Sincronizados
-            </TabsTrigger>
             <TabsTrigger value="acessorios">
               <Boxes className="h-4 w-4 mr-1" /> Catálogo de Acessórios
             </TabsTrigger>
@@ -515,9 +509,6 @@ function EstoquePage() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="sync">
-            <GsystemEquipamentosSyncTab canSync={hasRole("admin") || hasRole("gestor")} />
-          </TabsContent>
 
 
           {/* Filtros gerais: só as abas Equipamentos e Veículos usam; as outras têm busca própria. */}
@@ -590,24 +581,8 @@ function EstoquePage() {
             <ChipsEstoqueTab />
           </TabsContent>
 
-          {/* Veículos tab */}
-          <TabsContent value="veiculos">
-            {veiculosError ? (
-              <Card>
-                <CardContent className="flex items-center gap-3 p-6 text-destructive">
-                  <AlertCircle className="h-5 w-5" />
-                  <div>
-                    <p className="font-medium">Erro ao consultar veículos</p>
-                    <p className="text-sm text-muted-foreground">{String(veiculosError)}</p>
-                  </div>
-                </CardContent>
-              </Card>
-            ) : (
-              <VeiculosTable rows={filteredVeiculos} loading={veiculosLoading} />
-            )}
-          </TabsContent>
-
           <TabsContent value="resumo">
+            <LiberadosDoDia />
             <EquipChipsTab modo="resumo" onFiltro={(f) => { setFiltroEquipChips({ ...f, n: Date.now() }); setTab("equipchips"); }} />
           </TabsContent>
           <TabsContent value="equipchips"><EquipChipsTab filtro={filtroEquipChips} /></TabsContent>

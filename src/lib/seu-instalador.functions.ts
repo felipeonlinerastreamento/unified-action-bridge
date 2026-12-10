@@ -104,6 +104,11 @@ async function callApi<T>(opts: CallOptions): Promise<T> {
   throw new Error("Falha na comunicação com o Seu Instalador.");
 }
 
+/** Leitura na API do Seu Instalador fora de uma requisição de usuário (rotinas). */
+export async function lerSeuInstalador<T = any>(path: string): Promise<T> {
+  return await callApi<T>({ path, userName: "Gestão Online (rotina)" });
+}
+
 async function resolveUserName(context: any): Promise<string> {
   if (!context?.supabase) throw new Error("Sessão inválida. Faça login novamente.");
   const { data } = await context.supabase

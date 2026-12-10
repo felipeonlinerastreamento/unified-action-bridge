@@ -26,3 +26,20 @@ describe("disponibilidade física", () => {
     expect(r.length).toBe(2);
   });
 });
+
+import { liberadosPorOperador, limitesDiaSP, somarDias } from "./disponibilidade";
+describe("liberados do dia", () => {
+  test("dia de SP em UTC e navegação", () => {
+    expect(limitesDiaSP("2026-12-09")).toEqual({ de: "2026-12-09T03:00:00.000Z", ate: "2026-12-10T03:00:00.000Z" });
+    expect(somarDias("2026-12-01", -1)).toBe("2026-11-30");
+  });
+  test("agrupa por operador, mais liberações primeiro, por horário", () => {
+    const g = liberadosPorOperador([
+      { serie: "2", created_at: "2026-12-09T15:00:00Z", user_nome: "Ana" },
+      { serie: "1", created_at: "2026-12-09T13:00:00Z", user_nome: "Ana" },
+      { serie: "3", created_at: "2026-12-09T14:00:00Z", user_nome: "Bruno" },
+    ]);
+    expect(g.map((x) => x.operador)).toEqual(["Ana", "Bruno"]);
+    expect(g[0].itens.map((i) => i.serie)).toEqual(["1", "2"]);
+  });
+});

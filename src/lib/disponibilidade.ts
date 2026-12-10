@@ -53,3 +53,30 @@ export function resumoPorModelo(itens: { modelo: string | null; situacao: Situac
   }
   return [...m.entries()].map(([modelo, n]) => ({ modelo, ...n })).sort((a, b) => b.disponivel - a.disponivel || a.modelo.localeCompare(b.modelo));
 }
+
+/** Limites (UTC) de um dia de São Paulo, para consultar eventos daquele dia. */
+export function limitesDiaSP(dia: string): { de: string; ate: string } {
+  const ini = new Date(`${dia}T00:00:00-03:00`);
+  return { de: ini.toISOString(), ate: new Date(ini.getTime() + 86_400_000).toISOString() };
+}
+
+/** Dia (AAAA-MM-DD) somando dias, sem depender do fuso do navegador. */
+export function somarDias(dia: string, n: number): string {
+  const d = new Date(`${dia}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export type EventoLiberacao = { serie: string; created_at: string; user_nome: string | null; modelo?: string | null };
+
+/** Liberados no dia agrupados por operador (mais liberações primeiro; dentro, por horário). */
+export function liberadosPorOperador(eventos: EventoLiberacao[]) {
+  const m = new Map<string, EventoLiberacao[]>();
+  for (const e of eventos) {
+    const k = String(e.user_nome || "").trim() || "Sem operador";
+    m.set(k, [...(m.get(k) ?? []), e]);
+  }
+  return [...m.entries()]
+    .map(([operador, itens]) => ({ operador, itens: [...itens].sort((a, b) => a.created_at.localeCompare(b.created_at)) }))
+    .sort((a, b) => b.itens.length - a.itens.length || a.operador.localeCompare(b.operador));
+}
