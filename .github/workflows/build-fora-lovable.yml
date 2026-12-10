@@ -19,6 +19,8 @@ jobs:
       - name: Build Node (sem Lovable/Cloudflare)
         env:
           NITRO_PRESET: node-server
+          # O build chega perto de 4 GB de memória; com o limite padrão às vezes aborta (10/12/2026).
+          NODE_OPTIONS: --max-old-space-size=6144
           VITE_SUPABASE_URL: https://vxnjegqyrjpowgakzrsv.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: build-check
           VITE_SUPABASE_PROJECT_ID: vxnjegqyrjpowgakzrsv
