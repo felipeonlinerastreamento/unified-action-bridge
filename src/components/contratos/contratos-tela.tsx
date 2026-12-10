@@ -651,6 +651,13 @@ function AjusteImportado({ c, onSalvo }: { c: Contrato; onSalvo: () => void }) {
     vigencia_inicio: c.vigencia_inicio ?? (c.assinado_em ? c.assinado_em.slice(0, 10) : ""), vigencia_meses: String(c.vigencia_meses || 12), renovacao: c.renovacao_automatica,
   });
   const [salvando, setSalvando] = useState(false);
+  // Busca o cliente no cadastro de Empresas (preenche o CNPJ).
+  const [busca, setBusca] = useState("");
+  const { data: empresas = [] } = useQuery({
+    queryKey: ["contrato-empresas", busca.trim().toLowerCase()],
+    enabled: busca.trim().length >= 3,
+    queryFn: async () => ((await db.from("companies").select("id, name, cnpj").ilike("name", `%${busca.trim()}%`).order("name").limit(15)).data ?? []) as { id: string; name: string; cnpj: string | null }[],
+  });
   const salvar = async () => {
     setSalvando(true);
     try {
@@ -662,7 +669,17 @@ function AjusteImportado({ c, onSalvo }: { c: Contrato; onSalvo: () => void }) {
     <Card><CardContent className="p-3 space-y-2 text-sm">
       <div className="font-medium">Importado do Autentique — complete cliente e vigência para os alertas de renovação</div>
       <div className="grid gap-2 sm:grid-cols-5 items-end">
-        <div className="sm:col-span-2"><Label>Cliente</Label><Input value={f.cliente_nome} onChange={(e) => setF({ ...f, cliente_nome: e.target.value })} /></div>
+        <div className="sm:col-span-2">
+          <Label>Cliente</Label>
+          <Input list={`empresas-${c.id}`} value={f.cliente_nome} placeholder="Digite para buscar em Empresas"
+            onChange={(e) => {
+              const v = e.target.value;
+              const emp = empresas.find((x) => x.name === v);
+              setF({ ...f, cliente_nome: v, ...(emp?.cnpj ? { cliente_documento: emp.cnpj } : {}) });
+              setBusca(v);
+            }} />
+          <datalist id={`empresas-${c.id}`}>{empresas.map((x) => <option key={x.id} value={x.name}>{x.cnpj ?? ""}</option>)}</datalist>
+        </div>
         <div><Label>CPF/CNPJ</Label><Input value={f.cliente_documento} onChange={(e) => setF({ ...f, cliente_documento: e.target.value })} /></div>
         <div><Label>Início vigência</Label><Input type="date" value={f.vigencia_inicio} onChange={(e) => setF({ ...f, vigencia_inicio: e.target.value })} /></div>
         <div><Label>Meses</Label><Input inputMode="numeric" value={f.vigencia_meses} onChange={(e) => setF({ ...f, vigencia_meses: e.target.value.replace(/\D/g, "") })} /></div>

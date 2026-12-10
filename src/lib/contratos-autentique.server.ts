@@ -127,11 +127,6 @@ export async function sincronizarAutentique(contratoId: string): Promise<{ statu
     });
     for (const s of sit.clientes) novosEventos.push(["assinado_contratante", `${s.nome} assinou no Autentique`, doDoc.get(s.public_id)?.signed?.ip ?? null]);
   }
-  // Importado sem cliente cadastrado: mostra quem assina pelo cliente.
-  if (c.dados?.importado && !c.cliente_documento && sit.clientes.length && c.cliente_nome === doc.name) {
-    upd.cliente_nome = sit.clientes.map((s) => s.nome).filter(Boolean).join(", ");
-    upd.dados = { ...c.dados, titulo_documento: doc.name };
-  }
   if (doc.files?.signed && doc.files.signed !== c.arquivo_assinado_url) upd.arquivo_assinado_url = doc.files.signed;
   if (Object.keys(upd).length) {
     const { error } = await db.from("contratos").update(upd).eq("id", c.id);
