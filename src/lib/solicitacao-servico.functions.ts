@@ -152,14 +152,20 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     return { ok: true, protocolo: ticket.protocol_number as number, termoId: termo.id, enviado: termo.sent, erros: termo.errors };
   });
 
-/** Situação da última solicitação da conversa (menu Ações) e dados para a solicitação ao Seu Instalador. */
+/**
+ * Situação da última solicitação da conversa (menu Ações) e dados para a solicitação ao Seu Instalador.
+ * Também aceita o termo (`termId`), para o "Encaminhar ao Seu Instalador" do termo/chamado vir com o que o
+ * atendente preencheu na solicitação.
+ */
 export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(z.object({ chatId: z.string().uuid() }).parse)
+  .inputValidator(z.object({ chatId: z.string().uuid().optional(), termId: z.string().uuid().optional() })
+    .refine((x) => x.chatId || x.termId, "Informe a conversa ou o termo.").parse)
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
-    const { data: sol } = await sb.from("solicitacoes_servico").select("id, tipo, dados, ticket_id, term_id, criado_em")
-      .eq("chat_id", data.chatId).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+    let q = sb.from("solicitacoes_servico").select("id, tipo, dados, ticket_id, term_id, criado_em");
+    q = data.termId ? q.eq("term_id", data.termId) : q.eq("chat_id", data.chatId);
+    const { data: sol } = await q.order("criado_em", { ascending: false }).limit(1).maybeSingle();
     if (!sol) return null;
     const [{ data: termo }, { data: ticket }] = await Promise.all([
       sb.from("technical_service_terms").select("id, status, client_name, plate, address, responsible_name, responsible_phone, responder_note").eq("id", sol.term_id).maybeSingle(),
@@ -173,15 +179,16 @@ export const situacaoServicoDaConversa = createServerFn({ method: "POST" })
       motivoRecusa: termo?.responder_note ?? null,
       protocolo,
       chamadoAberto: ticket?.status !== "finalizado",
+      // Tudo o que o atendente preencheu na solicitação (antes do termo) já vem no envio ao Seu Instalador.
       prefill: termo ? {
         id: termo.id,
         clientName: termo.client_name,
-        plate: termo.plate,
-        address: termo.address,
-        contactName: termo.responsible_name,
-        contactPhone: termo.responsible_phone,
+        plate: todasPlacas(sol.dados as DadosSolicitacao).join(", ") || termo.plate,
+        address: String((sol.dados as any)?.endereco ?? "").trim() || termo.address,
+        contactName: String((sol.dados as any)?.contatoNome ?? "").trim() || termo.responsible_name,
+        contactPhone: String((sol.dados as any)?.contatoTelefone ?? "").trim() || termo.responsible_phone,
         contactEmail: null,
-        servico: sol.tipo as string,
+        servico: String((sol.dados as any)?.servicoSiNome ?? "").trim() || (sol.tipo as string),
         servicoSiId: (sol.dados as any)?.servicoSiId ?? null,
         clienteSi: null,
         description: `${protocolPrefix({ protocol: protocolo, clientName: termo.client_name })}\n${textoChecklist(sol.tipo, sol.dados)}`,
