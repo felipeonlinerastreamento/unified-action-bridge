@@ -14,6 +14,9 @@ import estoqueTecnicosTool from "./tools/estoque-tecnicos";
 import estoqueMovimentarTool from "./tools/estoque-movimentar";
 import estoqueAcessoriosTool from "./tools/estoque-acessorios";
 import estoqueEntradaAcessorioTool from "./tools/estoque-entrada-acessorio";
+import financeiroDreTool from "./tools/financeiro-dre";
+import financeiroTotaisTool from "./tools/financeiro-totais";
+import financeiroLancamentosTool from "./tools/financeiro-lancamentos";
 
 const projectRef = import.meta.env['VITE_SUPABASE_PROJECT_ID'] ?? "project-ref-unset";
 
@@ -25,12 +28,13 @@ export default defineMcp({
     "Ferramentas do Gestão Online. Use `whoami` para identificar o usuário conectado e ver quais módulos ele pode usar; não tente ferramentas de módulos bloqueados. " +
     "Atendimentos (menu Atendimentos): `list_tickets` e `get_ticket`. Conversas do WhatsApp (menu Central): `list_chats`. " +
     "Estoque (menu Estoque): `estoque_resumo`, `estoque_buscar`, `estoque_historico`, `estoque_tecnicos`, `estoque_movimentar`, `estoque_acessorios` e `estoque_entrada_acessorio`; o usuário costuma falar por áudio, então confirme série, situação e técnico antes de gravar. " +
-    "Financeiro (só quem tem acesso ao Financeiro): `financeiro_categorias`, `financeiro_documentos_registrados`, `financeiro_registrar_documento` e `financeiro_criar_categoria`. " +
+    "Financeiro (só quem tem acesso ao Financeiro): `financeiro_categorias`, `financeiro_documentos_registrados`, `financeiro_registrar_documento` e `financeiro_criar_categoria`; para análise (só leitura): `financeiro_dre` (DRE do período, resultado operacional separado de empréstimos/aportes/retiradas, com avisos de qualidade dos dados), `financeiro_totais` (por categoria, fornecedor ou centro de custo) e `financeiro_lancamentos` (lista filtrada). " +
     "Todos os dados respeitam as permissões do usuário conectado, as mesmas da tela.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
     acceptedAudiences: "authenticated",
   }),
   tools: [whoamiTool, listTicketsTool, getTicketTool, listChatsTool, financeiroCategoriasTool, financeiroRegistradosTool, financeiroRegistrarTool, financeiroCriarCategoriaTool,
+    financeiroDreTool, financeiroTotaisTool, financeiroLancamentosTool,
     estoqueResumoTool, estoqueBuscarTool, estoqueHistoricoTool, estoqueTecnicosTool, estoqueMovimentarTool, estoqueAcessoriosTool, estoqueEntradaAcessorioTool],
 });
