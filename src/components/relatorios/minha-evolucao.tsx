@@ -1,12 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis, Tooltip } from "recharts";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Lightbulb, Minus, Printer, ThumbsUp, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertTriangle, Wrench, ArrowDownRight, ArrowUpRight, Lightbulb, Minus, Printer, ThumbsUp, TrendingDown, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 import { InfoTip } from "@/components/ui/info-tip";
 import { formatDuration } from "@/lib/operator-metrics";
-import { METRICAS, formatarValor, sugestoesEvolucao, tendenciaPeriodo, type MetricaId, type Tendencia, type ValoresOperador } from "@/lib/operator-scorecard";
+import { METRICAS, formatarValor, periodoAnterior, sugestoesEvolucao, tendenciaPeriodo, type MetricaId, type Tendencia, type ValoresOperador } from "@/lib/operator-scorecard";
 import type { PorCategoria, PorHora, Semana } from "./operator-scorecard-views";
+import { TIPOS_CONTRIBUICAO, contarContribuicoes, sugestoesContribuicoes, type Contribuicao } from "@/lib/contribuicoes-operador";
 
 type Valores = ValoresOperador["valores"];
 
@@ -35,7 +38,8 @@ function nomeAnterior(de: string, ate: string) {
 
 const fmtRotulo = (k: string) => k.split("-").reverse().slice(0, 2).join("/");
 
-export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, dateFrom, dateTo, podeImprimir = false }: {
+export function MinhaEvolucao({ operadorId, valores, anterior, carregandoAnterior, detalhe, dateFrom, dateTo, podeImprimir = false }: {
+  operadorId: string;
   valores: Valores | null;
   anterior: Valores | null;
   carregandoAnterior: boolean;
@@ -53,7 +57,24 @@ export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, 
   const tendencias = metricas.map((m) => ({ m, t: tendenciaPeriodo(valores?.[m.id], anterior?.[m.id], m.sentido) }));
   const melhorando = tendencias.filter((x) => x.t.situacao === "melhorando");
   const piorando = tendencias.filter((x) => x.t.situacao === "piorando");
-  const sugestoes = sugestoesEvolucao(valores, anterior);
+  const ant = periodoAnterior(dateFrom, dateTo);
+  // Ajustes no robô, no cadastro de clientes e no assistente de IA (migração 0138).
+  const { data: contribuicoes = [], isLoading: carregandoContrib } = useQuery({
+    queryKey: ["minhas-contribuicoes", operadorId, ant.de, dateTo],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from("contribuicoes_operador")
+        .select("tipo, acao, descricao, dia, criado_em").eq("user_id", operadorId)
+        .gte("dia", ant.de).lte("dia", dateTo).order("criado_em", { ascending: false }).limit(2000);
+      if (error) return [] as Contribuicao[];
+      return (data ?? []) as Contribuicao[];
+    },
+  });
+  const contribAtual = contarContribuicoes(contribuicoes, dateFrom, dateTo);
+  const contribAnterior = contarContribuicoes(contribuicoes, ant.de, ant.ate);
+  const ordem = { foco: 0, atencao: 1, manter: 2 } as const;
+  const sugestoes = [...sugestoesEvolucao(valores, anterior), ...(carregandoContrib ? [] : sugestoesContribuicoes(contribAtual, contribAnterior))]
+    .sort((a, b) => ordem[a.tipo] - ordem[b.tipo]);
+  const recentes = contribuicoes.filter((c) => c.dia >= dateFrom && c.dia <= dateTo).slice(0, 8);
 
   if (!valores) {
     return <p className="text-sm text-muted-foreground">Ainda não há atendimentos seus {hoje ? "hoje" : "no período"} para montar o desempenho.</p>;
@@ -108,7 +129,37 @@ export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, 
       </div>
 
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Lightbulb className="h-4 w-4 text-amber-600" />Sugestões para sua evolução<InfoTip titulo="Sugestões para sua evolução">Primeiro o que piorou em relação ao período anterior, depois o que passou de um limite de qualidade (ex.: primeira resposta acima de 5 minutos) e, por fim, o que melhorou, para manter. Nada aqui compara você com outras pessoas.</InfoTip></CardTitle></CardHeader>
+        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Wrench className="h-4 w-4" />Suas contribuições para melhorar o atendimento<InfoTip titulo="Suas contribuições">Ajustes que você faz e que deixam o atendimento melhor para todos: no robô de atendimento, no cadastro dos clientes e no assistente de IA. Comparados com {hoje ? "ontem" : "o período anterior"}.</InfoTip></CardTitle></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid gap-3 md:grid-cols-3">
+            {TIPOS_CONTRIBUICAO.map((t) => {
+              const tend = tendenciaPeriodo(contribAtual[t.id], contribAnterior[t.id], "maior");
+              return (
+                <div key={t.id} className="rounded-md border p-3 space-y-1">
+                  <div className="flex items-start justify-between gap-1 text-[11px] text-muted-foreground leading-tight"><span>{t.rotulo}</span><InfoTip titulo={t.rotulo}>{t.legenda}</InfoTip></div>
+                  <div className="text-lg font-semibold">{carregandoContrib ? "…" : contribAtual[t.id]}</div>
+                  <div className="text-[11px] text-muted-foreground">{hoje ? "Ontem" : "Antes"}: {carregandoContrib ? "…" : contribAnterior[t.id]}</div>
+                  {!carregandoContrib && (contribAtual[t.id] > 0 || contribAnterior[t.id] > 0) && <Selo t={tend} />}
+                </div>
+              );
+            })}
+          </div>
+          {recentes.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-xs font-medium text-muted-foreground">Últimas</div>
+              {recentes.map((c, i) => (
+                <div key={i} className="flex justify-between gap-2 text-xs border-b py-1">
+                  <span><b>{c.acao}</b>{c.descricao ? ` · ${c.descricao.slice(0, 80)}` : ""}</span>
+                  <span className="text-muted-foreground whitespace-nowrap">{new Date(c.criado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Lightbulb className="h-4 w-4 text-amber-600" />Sugestões para sua evolução<InfoTip titulo="Sugestões para sua evolução">Primeiro o que piorou em relação ao período anterior, depois o que passou de um limite de qualidade (ex.: primeira resposta acima de 5 minutos) ou ficou sem nenhuma contribuição (robô, cadastro de clientes, assistente de IA) e, por fim, o que melhorou, para manter. Nada aqui compara você com outras pessoas.</InfoTip></CardTitle></CardHeader>
         <CardContent className="text-sm space-y-2">
           {carregandoAnterior ? <p className="text-xs text-muted-foreground">Preparando as sugestões…</p>
             : sugestoes.length === 0 ? <p className="text-xs text-muted-foreground">Nada a ajustar por enquanto: seus números estão estáveis e dentro dos limites. Continue assim.</p>

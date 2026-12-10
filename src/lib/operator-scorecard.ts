@@ -298,7 +298,7 @@ export function periodoAnterior(de: string, ate: string): { de: string; ate: str
   return { de: f(ini - n * dia), ate: f(ini - dia) };
 }
 
-export type SugestaoEvolucao = { id: MetricaId; tipo: "foco" | "atencao" | "manter"; titulo: string; texto: string };
+export type SugestaoEvolucao = { id: string; tipo: "foco" | "atencao" | "manter"; titulo: string; texto: string };
 
 /** Limites fixos (não dependem de outras pessoas) para sugerir atenção mesmo sem piora. */
 const LIMITES_ATENCAO: { id: MetricaId; passou: (v: number) => boolean; motivo: string }[] = [
