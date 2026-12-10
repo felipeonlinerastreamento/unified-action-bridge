@@ -26,7 +26,7 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 
-export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string; acessorios?: string };
+export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string; operadoraChip?: string; acessorios?: string };
 
 export type PlacaInfo = { placa: string; cliente: string | null; secundario: boolean };
 
@@ -75,6 +75,7 @@ const COLUMNS: TableColumn<Row>[] = [
   { id: "chip", label: "ICCID", value: (r) => separarChip(r.raw?.Chip).iccid },
   { id: "linha", label: "Número da linha", value: (r) => separarChip(r.raw?.Chip).numero },
   { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
+  { id: "operadora", label: "Operadora", value: (r) => r.operadoraChip || "" },
   { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
   { id: "acessorios", label: "Acessórios", value: (r) => r.acessorios || "" },
   { id: "plataforma", label: "Plataforma", value: (r) => r.raw?.Plataforma },
@@ -127,25 +128,31 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
   const { data: mapaFornecedor = {} } = useFornecedoresChip();
   // Fornecedor gravado no cadastro de chips (planilha) vale mais que a regra por faixa de ICCID.
-  const { data: fornecedorPorIccid = {} } = useQuery({
-    queryKey: ["estoque-chips-fornecedor"],
+  // Também traz a operadora do chip (Vivo, Claro…), gravada no cadastro de chips.
+  const { data: chipsPorIccid = { fornecedor: {}, operadora: {} } } = useQuery({
+    queryKey: ["estoque-chips-fornecedor-operadora"],
     staleTime: 60_000,
     queryFn: async () => {
-      const out: Record<string, string> = {};
+      const fornecedor: Record<string, string> = {};
+      const operadora: Record<string, string> = {};
       for (let de = 0; ; de += 1000) {
-        const { data } = await (supabase as any).from("estoque_chips").select("iccid, fornecedor").not("fornecedor", "is", null).range(de, de + 999);
-        for (const c of (data || []) as any[]) out[c.iccid] = c.fornecedor;
+        const { data } = await (supabase as any).from("estoque_chips").select("iccid, fornecedor, operadora").or("fornecedor.not.is.null,operadora.not.is.null").range(de, de + 999);
+        for (const c of (data || []) as any[]) {
+          if (c.fornecedor) fornecedor[c.iccid] = c.fornecedor;
+          if (c.operadora) operadora[c.iccid] = c.operadora;
+        }
         if (!data || data.length < 1000) break;
       }
-      return out;
+      return { fornecedor, operadora };
     },
   });
+  const fornecedorPorIccid = chipsPorIccid.fornecedor;
   const [editarFornecedores, setEditarFornecedores] = useState(false);
   const { data: kitPorEquip = {} } = useKitPorEquipamento();
   const rows = useMemo<Row[]>(() => mirror.map((r) => {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
-    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
-  }), [mirror, placaMap, mapaFornecedor, fornecedorPorIccid, kitPorEquip]);
+    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), operadoraChip: chipsPorIccid.operadora[iccidDe(r.raw?.Chip)] || r.raw?.Operadora || "", acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
+  }), [mirror, placaMap, mapaFornecedor, chipsPorIccid, kitPorEquip]);
   const mov = useMovimentacoesItem();
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
@@ -174,7 +181,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips-v4", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v5", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
@@ -284,6 +291,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
                   chip: <TableCell key="chip" className="text-xs font-mono whitespace-nowrap" title={x.Chip ?? ""}>{separarChip(x.Chip).iccid || "—"}</TableCell>,
                   linha: <TableCell key="linha" className="text-xs whitespace-nowrap">{separarChip(x.Chip).numero || "—"}</TableCell>,
                   fornecedor_chip: <TableCell key="fornecedor_chip" className="text-xs">{r.fornecedorChip || "—"}</TableCell>,
+                  operadora: <TableCell key="operadora" className="text-xs">{r.operadoraChip || "—"}</TableCell>,
                   status: <TableCell key="status"><Badge variant={linked ? "secondary" : "outline"}>{x.Status ?? "—"}</Badge></TableCell>,
                   placa: <TableCell key="placa" className="text-xs font-mono font-semibold">{r.placa ?? (placasLoading ? "…" : "—")}</TableCell>,
                   cliente: <TableCell key="cliente" className="text-xs max-w-[180px] truncate" title={x.Cliente ?? r.clienteVeiculo ?? ""}>{x.Cliente ?? r.clienteVeiculo ?? x.Empresa ?? "—"}</TableCell>,
