@@ -8,7 +8,7 @@ export type Formato = "duracao" | "numero" | "decimal" | "pct" | "nota";
 export type MetricaId =
   | "tmpr" | "inicio" | "tma"
   | "resolvidos" | "porHora" | "mensagens" | "horas"
-  | "csat" | "reabertura"
+  | "csat" | "ces" | "reabertura"
   | "ociosidade" | "silencio"
   | "oportunidades" | "posvenda";
 
@@ -27,7 +27,7 @@ export type DefMetrica = {
 export const DIMENSOES: { id: Dimensao; rotulo: string; legenda: string }[] = [
   { id: "velocidade", rotulo: "Velocidade", legenda: "Nota de 0 a 100 de quão rápido você responde e atende: média das notas de Primeira resposta, Tempo até começar e TMA." },
   { id: "produtividade", rotulo: "Produtividade", legenda: "Nota de 0 a 100 do volume de trabalho: média das notas de Finalizados, Finalizados por hora logada e Mensagens enviadas." },
-  { id: "qualidade", rotulo: "Qualidade", legenda: "Nota de 0 a 100 da qualidade do atendimento: média das notas de Satisfação (CSAT) e Reabertura." },
+  { id: "qualidade", rotulo: "Qualidade", legenda: "Nota de 0 a 100 da qualidade do atendimento: média das notas de Satisfação (CSAT), Esforço do cliente (CES) e Reabertura." },
   { id: "disciplina", rotulo: "Disciplina", legenda: "Nota de 0 a 100 de cuidado com a fila: média das notas de Chats ociosos e Abertos sem interação agora." },
   { id: "negocio", rotulo: "Negócio", legenda: "Nota de 0 a 100 da geração de negócio: média das notas de Oportunidades no CRM e Contatos de pós-venda." },
 ];
@@ -72,7 +72,10 @@ export const METRICAS: DefMetrica[] = [
     legenda: "Total de horas em que você ficou logado no sistema no período. Só informativo: não entra na nota." },
   { id: "csat", rotulo: "Satisfação (CSAT)", dimensao: "qualidade", sentido: "maior", formato: "nota",
     sugestao: "Ouvir os atendimentos com nota baixa e treinar linguagem e confirmação de solução.",
-    legenda: "Média das notas que os clientes deram na pesquisa de satisfação dos atendimentos feitos por você. Quanto maior, melhor." },
+    legenda: "Média das notas (1 a 3) que os clientes deram na pesquisa de satisfação dos atendimentos feitos por você. Quanto maior, melhor." },
+  { id: "ces", rotulo: "Esforço do cliente (CES)", dimensao: "qualidade", sentido: "maior", formato: "nota",
+    legenda: "Média da pergunta de 1 a 7 enviada depois do CSAT: quão fácil foi para o cliente resolver o que precisava (7 = muito fácil). Quanto maior, menos esforço para o cliente.",
+    sugestao: "Resolver no primeiro contato, evitar pedir a mesma informação duas vezes e explicar o próximo passo com clareza." },
   { id: "reabertura", rotulo: "Reabertura", dimensao: "qualidade", sentido: "menor", formato: "pct",
     sugestao: "Confirmar com o cliente que o problema foi resolvido antes de finalizar.",
     legenda: "Percentual dos seus atendimentos que voltaram a ser abertos depois de finalizados (reabertos ÷ finalizados + reabertos). Quanto menor, melhor." },
@@ -304,7 +307,8 @@ export type SugestaoEvolucao = { id: string; tipo: "foco" | "atencao" | "manter"
 const LIMITES_ATENCAO: { id: MetricaId; passou: (v: number) => boolean; motivo: string }[] = [
   { id: "tmpr", passou: (v) => v > 5 * 60_000, motivo: "sua primeira resposta passa de 5 minutos" },
   { id: "inicio", passou: (v) => v > 15 * 60_000, motivo: "você leva mais de 15 minutos para começar o atendimento" },
-  { id: "csat", passou: (v) => v < 4.5, motivo: "a satisfação está abaixo de 4,5" },
+  { id: "csat", passou: (v) => v < 2.5, motivo: "a satisfação está abaixo de 2,5 (escala de 1 a 3)" },
+  { id: "ces", passou: (v) => v < 5, motivo: "o esforço do cliente (CES) está abaixo de 5 (escala de 1 a 7)" },
   { id: "reabertura", passou: (v) => v > 0.1, motivo: "mais de 10% dos atendimentos voltaram a abrir" },
   { id: "ociosidade", passou: (v) => v > 0.2, motivo: "mais de 20% dos chats ficaram ociosos" },
   { id: "silencio", passou: (v) => v > 0, motivo: "há atendimentos abertos sem interação agora" },

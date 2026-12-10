@@ -9,6 +9,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { ReportKpiCard } from "@/components/relatorios/report-kpi-card";
+import { ROTULO_CES, resumoCes } from "@/lib/ces";
 import { exportToCSV } from "@/components/relatorios/export-utils";
 import { Loader2, Star, Download, MessageSquare, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -47,7 +48,7 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
       sum += Number(r.score) || 0;
     }
     const avg = total ? sum / total : 0;
-    return { total, counts, avg };
+    return { total, counts, avg, ces: resumoCes(rows) };
   }, [rows]);
 
   const filteredRows = useMemo(
@@ -65,6 +66,7 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
         Protocolo: r.protocol || "",
         Nota: r.score,
         Avaliação: r.score_label,
+        "CES (1 a 7)": r.ces_score ?? "",
       })),
       `csat_${dateFrom}_${dateTo}`,
     );
@@ -99,6 +101,13 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div><ReportKpiCard title="CES — esforço médio (1 a 7)" value={stats.ces.media != null ? stats.ces.media.toFixed(2) : "—"} icon={Star} subtitle="7 = muito fácil para o cliente" /></div>
+        <div><ReportKpiCard title="Respostas de CES" value={stats.ces.total} icon={Star} /></div>
+        <div><ReportKpiCard title="Acharam fácil (5 a 7)" value={stats.ces.pctFacil != null ? `${Math.round(stats.ces.pctFacil * 100)}%` : "—"} icon={Star} /></div>
+        <div><ReportKpiCard title="Acharam difícil (1 a 3)" value={stats.ces.pctDificil != null ? `${Math.round(stats.ces.pctDificil * 100)}%` : "—"} icon={Star} /></div>
+      </div>
+
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div><ReportKpiCard title="Total respostas" value={stats.total} icon={Star} /></div>
         <div><ReportKpiCard title="Nota média" value={stats.avg.toFixed(2)} icon={Star} /></div>
@@ -145,6 +154,7 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
                   <TableHead>Operador</TableHead>
                   <TableHead>Protocolo</TableHead>
                   <TableHead>Avaliação</TableHead>
+                  <TableHead>CES</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
@@ -157,6 +167,7 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
                     <TableCell>{r.operator_name || "—"}</TableCell>
                     <TableCell className="text-xs font-mono">{r.protocol || "—"}</TableCell>
                     <TableCell>{labelBadge(r.score)}</TableCell>
+                    <TableCell className="text-xs" title={r.ces_score ? ROTULO_CES[r.ces_score] : undefined}>{r.ces_score ? `${r.ces_score} · ${ROTULO_CES[r.ces_score]}` : "—"}</TableCell>
                     <TableCell className="text-right">
                       {r.chat_id ? (
                         <Button asChild size="sm" variant="ghost" title="Abrir conversa">

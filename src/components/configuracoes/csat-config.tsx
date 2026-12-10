@@ -9,6 +9,9 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Star, Save } from "lucide-react";
 
+const DEFAULT_CES =
+  "Só mais uma pergunta: de 1 a 7, quão fácil foi resolver o que você precisava?\n\n1 = muito difícil\n7 = muito fácil\n\nResponda só com o número.";
+
 const DEFAULT_MESSAGE =
   "Seu atendimento foi finalizado, obrigado!\n\nDigite uma nota para atendimento:\n[ 1 ] - Ruim 😒\n\n[ 2 ] - Bom 😊\n\n[ 3 ] - Ótimo 😍";
 
@@ -17,6 +20,8 @@ export function CsatConfig() {
   const [isEnabled, setIsEnabled] = useState(false);
   const [message, setMessage] = useState(DEFAULT_MESSAGE);
   const [thanksMessage, setThanksMessage] = useState("Obrigado pela sua avaliação!");
+  const [cesAtivo, setCesAtivo] = useState(false);
+  const [cesMessage, setCesMessage] = useState(DEFAULT_CES);
 
   const { data: settings } = useQuery({
     queryKey: ["csat-settings"],
@@ -31,6 +36,8 @@ export function CsatConfig() {
     setIsEnabled(!!settings.is_enabled);
     setMessage(settings.message || DEFAULT_MESSAGE);
     setThanksMessage(settings.thanks_message || "Obrigado pela sua avaliação!");
+    setCesAtivo(!!settings.ces_ativo);
+    setCesMessage(settings.ces_message || DEFAULT_CES);
   }, [settings]);
 
   const saveMutation = useMutation({
@@ -41,6 +48,8 @@ export function CsatConfig() {
         message,
         thanks_message: thanksMessage,
         updated_by: session?.user.id,
+        // CES só existe depois da migração 0140; sem as colunas, salva só o CSAT.
+        ...(settings && "ces_ativo" in settings ? { ces_ativo: cesAtivo, ces_message: cesMessage } : {}),
       };
       if (settings?.id) {
         const { error } = await supabase
@@ -89,6 +98,21 @@ export function CsatConfig() {
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
+        </div>
+
+        <div className="space-y-2 rounded border p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <Label className="text-sm font-semibold">CES — esforço do cliente</Label>
+              <p className="text-xs text-muted-foreground">
+                Depois da nota do CSAT, pergunta de 1 a 7 quão fácil foi resolver (1 = muito difícil, 7 = muito fácil).
+                Média mais alta = menos esforço para o cliente. O resultado aparece no relatório de CSAT e no Meu Desempenho.
+              </p>
+            </div>
+            <Switch checked={cesAtivo} onCheckedChange={setCesAtivo} disabled={!settings || !("ces_ativo" in settings)} />
+          </div>
+          {settings && !("ces_ativo" in settings) && <p className="text-xs text-amber-600">O CES entra com a próxima publicação (migração 0140).</p>}
+          <Textarea rows={6} value={cesMessage} onChange={(e) => setCesMessage(e.target.value)} disabled={!cesAtivo} />
         </div>
 
         <div className="space-y-2">

@@ -143,7 +143,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     queryFn: async () => {
       const { data, error } = await supabase
         .from("csat_responses")
-        .select("operator_user_id,score,created_at")
+        .select("*") // inclui ces_score (migração 0140) quando existir
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .limit(10000);
@@ -370,6 +370,14 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     for (const r of tmpr) if (r.chatsAnalyzed > 0) get(r.operatorId).tmpr = r.avgMs;
     for (const r of startDelay) if (r.itemsAnalyzed > 0) get(r.operatorId).inicio = r.avgMs;
     for (const r of idleness) if (r.totalChats > 0) get(r.operatorId).ociosidade = r.idleRate;
+    // CES (1 a 7), perguntado depois do CSAT.
+    const ces = new Map<string, { soma: number; n: number }>();
+    for (const c of csat as any[]) {
+      if (!c.operator_user_id || typeof c.ces_score !== "number") continue;
+      const x = ces.get(c.operator_user_id) ?? { soma: 0, n: 0 };
+      x.soma += c.ces_score; x.n++; ces.set(c.operator_user_id, x);
+    }
+    for (const [id, x] of ces) if (x.n > 0 && nomes.has(id)) get(id).ces = x.soma / x.n;
     for (const r of quality) {
       if (r.csatCount > 0) get(r.operatorId).csat = r.csatAvg;
       if (r.resolved + r.reopened > 0) get(r.operatorId).reabertura = r.reopenRate;
@@ -394,7 +402,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       if (h && h > 0.25) { x.horas = h; if (x.resolvidos != null) x.porHora = x.resolvidos / h; }
     }
     return [...ativos].filter((id) => nomes.has(id)).map((id) => ({ operatorId: id, operatorName: nomes.get(id)!, valores: v.get(id)! }));
-  }, [operators, productivity, tmpr, startDelay, idleness, quality, filteredMessages, silence, sessoes, oportunidades, contatosPosVenda]);
+  }, [operators, productivity, tmpr, startDelay, idleness, quality, filteredMessages, silence, sessoes, oportunidades, contatosPosVenda, csat]);
   const boletins = useMemo(() => montarBoletins(valoresOperadores, pesos), [valoresOperadores, pesos]);
   const setoresPorOperador = useMemo(() => {
     const m: Record<string, string[]> = {};

@@ -14,7 +14,7 @@ import { TIPOS_CONTRIBUICAO, contarContribuicoes, sugestoesContribuicoes, type C
 type Valores = ValoresOperador["valores"];
 
 /** Métricas que entram no "melhorando ou piorando" (as de foto do momento ficam de fora). */
-const NA_TENDENCIA: MetricaId[] = ["resolvidos", "tma", "tmpr", "inicio", "csat", "reabertura", "porHora", "mensagens", "ociosidade", "oportunidades", "posvenda", "horas"];
+const NA_TENDENCIA: MetricaId[] = ["resolvidos", "tma", "tmpr", "inicio", "csat", "ces", "reabertura", "porHora", "mensagens", "ociosidade", "oportunidades", "posvenda", "horas"];
 
 const COR = {
   melhorando: "text-green-600",

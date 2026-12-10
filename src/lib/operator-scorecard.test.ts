@@ -88,8 +88,8 @@ import { sugestoesEvolucao } from "./operator-scorecard.ts";
 
 test("Meu Desempenho: sugestões para evoluir sem comparar com outras pessoas", () => {
   const s = sugestoesEvolucao(
-    { resolvidos: 20, tma: 3_600_000, tmpr: 10 * 60_000, csat: 4.8, reabertura: 0.02 },
-    { resolvidos: 30, tma: 3_600_000, tmpr: 9_800 * 60, csat: 4.0, reabertura: 0.02 },
+    { resolvidos: 20, tma: 3_600_000, tmpr: 10 * 60_000, csat: 2.9, reabertura: 0.02 },
+    { resolvidos: 30, tma: 3_600_000, tmpr: 9_800 * 60, csat: 2.4, reabertura: 0.02 },
   );
   const porId = Object.fromEntries(s.map((x) => [x.id, x.tipo]));
   assert.equal(porId.resolvidos, "foco");   // piorou
@@ -97,5 +97,6 @@ test("Meu Desempenho: sugestões para evoluir sem comparar com outras pessoas", 
   assert.equal(porId.csat, "manter");       // melhorou
   assert.equal(porId.tma, undefined);       // estável e dentro do limite
   assert.deepEqual(sugestoesEvolucao(null, null), []);
-  assert.equal(sugestoesEvolucao({ csat: 4.0 }, null)[0].tipo, "atencao"); // sem período anterior, só limites
+  assert.equal(sugestoesEvolucao({ csat: 2.0 }, null)[0].tipo, "atencao"); // sem período anterior, só limites (CSAT de 1 a 3)
+  assert.equal(sugestoesEvolucao({ ces: 4 }, null)[0].id, "ces");          // CES de 1 a 7 abaixo de 5
 });

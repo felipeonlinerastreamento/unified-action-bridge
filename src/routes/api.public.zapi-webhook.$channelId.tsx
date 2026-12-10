@@ -6,6 +6,7 @@ import { isGroupPhoneIdentifier } from "@/lib/chat-utils";
 import { shouldSendInactivityMessage } from "@/lib/inactivity-message";
 import { processIncomingForBot } from "@/lib/zapi-bot.server";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
+import { lerNotaCes } from "@/lib/ces";
 import {
   loadBusinessHoursSettings,
   isWithinBusinessHours,
@@ -684,6 +685,51 @@ async function processWebhookPayload({
             // recorded a CSAT response for this phone in the last 60s and the
             // incoming text is just a single digit 1/2/3, ignore it.
             const trimmed = String(text).trim();
+            // Pergunta do CES (esforço do cliente) pendente para este telefone?
+            const { data: cesPendente } = await supabaseAdmin
+              .from("csat_pending" as any)
+              .select("*")
+              .eq("channel_id", channelId)
+              .eq("phone", phone)
+              .eq("etapa", "ces")
+              .gte("expires_at", new Date().toISOString())
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            if (cesPendente) {
+              // Callback repetido da mesma mensagem da nota do CSAT: ignora.
+              if (p.messageId) {
+                const { data: jaGravada } = await supabaseAdmin
+                  .from("zapi_messages").select("id").eq("zapi_message_id", p.messageId).limit(1).maybeSingle();
+                if (jaGravada) {
+                  console.log("[zapi-webhook] duplicate message during CES ignored", { phone });
+                  return;
+                }
+              }
+              const nota = lerNotaCes(trimmed);
+              if (nota) {
+                try {
+                  if ((cesPendente as any).csat_response_id) {
+                    await supabaseAdmin.from("csat_responses" as any)
+                      .update({ ces_score: nota, ces_em: new Date().toISOString() })
+                      .eq("id", (cesPendente as any).csat_response_id);
+                  }
+                  await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (cesPendente as any).id);
+                  if ((cesPendente as any).chat_id) {
+                    await supabaseAdmin.from("zapi_messages").insert({
+                      chat_id: (cesPendente as any).chat_id, zapi_message_id: p.messageId || null,
+                      from_me: false, text, status: "delivered",
+                    } as any);
+                  }
+                  await enviarAgradecimentoCsat(supabaseAdmin, channelId, phone, (cesPendente as any).chat_id);
+                } catch (cesErr) {
+                  console.warn("[zapi-webhook] ces capture failed:", cesErr);
+                }
+                return;
+              }
+              // Não respondeu com 1 a 7: encerra a pesquisa e segue o fluxo normal.
+              await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (cesPendente as any).id);
+            }
             if (/^[123]$/.test(trimmed)) {
               const { data: recent } = await supabaseAdmin
                 .from("csat_responses" as any)
@@ -716,7 +762,7 @@ async function processWebhookPayload({
                 const score = m ? Number(m[1]) : null;
                 if (score) {
                   const labelMap: Record<number, string> = { 1: "Ruim", 2: "Bom", 3: "Ótimo" };
-                  await supabaseAdmin.from("csat_responses" as any).insert({
+                  const { data: respostaCsat } = await supabaseAdmin.from("csat_responses" as any).insert({
                     channel_id: (pending as any).channel_id,
                     chat_id: (pending as any).chat_id,
                     phone: (pending as any).phone,
@@ -728,8 +774,19 @@ async function processWebhookPayload({
                     score,
                     score_label: labelMap[score],
                     raw_response: String(text).slice(0, 500),
-                  });
-                  await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (pending as any).id);
+                  }).select("id").maybeSingle();
+                  const { data: cfgPesquisa } = await supabaseAdmin
+                    .from("csat_settings" as any).select("ces_ativo, ces_message").maybeSingle();
+                  const perguntarCes = !!(cfgPesquisa as any)?.ces_ativo && !!(cfgPesquisa as any)?.ces_message && !!(respostaCsat as any)?.id;
+                  if (perguntarCes) {
+                    // Mantém a pesquisa aberta para a pergunta do CES (mais 24 h).
+                    await supabaseAdmin.from("csat_pending" as any).update({
+                      etapa: "ces", csat_response_id: (respostaCsat as any).id,
+                      expires_at: new Date(Date.now() + 24 * 3600_000).toISOString(),
+                    }).eq("id", (pending as any).id);
+                  } else {
+                    await supabaseAdmin.from("csat_pending" as any).delete().eq("id", (pending as any).id);
+                  }
 
                   // Persist incoming message in the (already finalized) chat for history
                   if ((pending as any).chat_id) {
@@ -742,28 +799,24 @@ async function processWebhookPayload({
                     } as any);
                   }
 
-                  // Send thanks (pesquisa de satisfação é independente do robô)
-                  try {
-                    const { data: cset } = await supabaseAdmin
-                      .from("csat_settings" as any)
-                      .select("thanks_message")
-                      .maybeSingle();
-                    const thanks = (cset as any)?.thanks_message || "Obrigado pela sua avaliação!";
-                    const creds = await loadZapiChannel(supabaseAdmin, channelId);
-                    const sendRes: any = await zapiSendText(creds, phone, thanks);
-                    const sentId =
-                      sendRes?.messageId || sendRes?.id || sendRes?.zaapId || null;
-                    if ((pending as any).chat_id) {
-                      await supabaseAdmin.from("zapi_messages").insert({
-                        chat_id: (pending as any).chat_id,
-                        zapi_message_id: sentId,
-                        from_me: true,
-                        text: thanks,
-                        status: "sent",
-                      } as any);
+                  if (perguntarCes) {
+                    try {
+                      const pergunta = String((cfgPesquisa as any).ces_message);
+                      const creds = await loadZapiChannel(supabaseAdmin, channelId);
+                      const sendRes: any = await zapiSendText(creds, phone, pergunta);
+                      const sentId = sendRes?.messageId || sendRes?.id || sendRes?.zaapId || null;
+                      if ((pending as any).chat_id) {
+                        await supabaseAdmin.from("zapi_messages").insert({
+                          chat_id: (pending as any).chat_id, zapi_message_id: sentId,
+                          from_me: true, text: pergunta, status: "sent",
+                        } as any);
+                      }
+                    } catch (cesErr) {
+                      console.warn("[zapi-webhook] ces question send failed:", cesErr);
                     }
-                  } catch (thanksErr) {
-                    console.warn("[zapi-webhook] csat thanks send failed:", thanksErr);
+                  } else {
+                    // Send thanks (pesquisa de satisfação é independente do robô)
+                    await enviarAgradecimentoCsat(supabaseAdmin, channelId, phone, (pending as any).chat_id);
                   }
                   return;
                 }
@@ -1535,6 +1588,22 @@ async function processWebhookPayload({
           }
         }
 
+}
+
+/** Mensagem de agradecimento da pesquisa (CSAT e, quando ligado, CES), gravada na conversa. */
+async function enviarAgradecimentoCsat(admin: typeof supabaseAdmin, channelId: string, phone: string, chatId: string | null) {
+  try {
+    const { data: cset } = await admin.from("csat_settings" as any).select("thanks_message").maybeSingle();
+    const thanks = (cset as any)?.thanks_message || "Obrigado pela sua avaliação!";
+    const creds = await loadZapiChannel(admin, channelId);
+    const sendRes: any = await zapiSendText(creds, phone, thanks);
+    const sentId = sendRes?.messageId || sendRes?.id || sendRes?.zaapId || null;
+    if (chatId) {
+      await admin.from("zapi_messages").insert({ chat_id: chatId, zapi_message_id: sentId, from_me: true, text: thanks, status: "sent" } as any);
+    }
+  } catch (thanksErr) {
+    console.warn("[zapi-webhook] csat thanks send failed:", thanksErr);
+  }
 }
 
 async function sendInactivityMessageOnce(channelId: string, chatId: string, phone: string, outOfHours: boolean) {
