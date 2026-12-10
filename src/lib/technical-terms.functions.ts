@@ -197,9 +197,11 @@ export async function criarTermoTecnicoCore(
   opts: { checklistInterno?: boolean } = {},
 ) {
     const { supabase, userId } = context;
-    const itensLab = normalizarItens(data.itensLaboratorio.map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity })));
+    // Itens/retorno do Laboratório vêm do formulário do termo; a solicitação do menu Ações (checklistInterno)
+    // grava os dela à parte e chama sem esses campos.
+    const itensLab = normalizarItens((data.itensLaboratorio ?? []).map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity })));
     if ((itensLab.length || data.retornoPrevisto) && !data.ticketId) throw new Error("Itens para o Laboratório só podem ser pedidos a partir de um chamado.");
-    if (pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
+    if (!opts.checklistInterno && pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
     if (!data.sendWhatsapp && !data.sendEmail) throw new Error("Escolha WhatsApp e/ou e-mail para enviar o termo.");
     if (data.sendWhatsapp && !hasPhoneDigits(data.responsiblePhone)) throw new Error("Informe um WhatsApp válido com DDD.");
     if (data.sendEmail && !isValidEmail(data.responsibleEmail)) throw new Error("Informe um e-mail válido.");
