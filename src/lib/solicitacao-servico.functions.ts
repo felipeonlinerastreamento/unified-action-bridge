@@ -97,12 +97,19 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     // Chamado aberto da conversa (fora o de teste de equipamento) ou um novo.
     const { data: abertos } = await sb.from("service_tickets").select("id, sector, notes, plate, protocol_number, category")
       .eq("attendance_id", data.chatId).neq("status", "finalizado").order("created_at", { ascending: false }).limit(10);
-    let ticket: any = (abertos ?? []).find((t: any) => !/teste de equipamento/i.test(String(t.category ?? ""))) ?? null;
-    if (ticket) {
-      const { data: ativos } = await admin.from("technical_service_terms").select("id, status")
-        .eq("ticket_id", ticket.id).in("status", ["pendente", "aceito", "enviada"]).limit(1);
-      if (ativos?.length) throw new Error(`O chamado #${ticket.protocol_number} já tem termo de serviço técnico em andamento.`);
-    } else {
+    // Usa um chamado aberto da conversa que ainda não tenha termo em andamento. Se todos já têm
+    // (ex.: outro agendamento para outra placa do mesmo cliente), abre um protocolo novo.
+    const candidatos = (abertos ?? []).filter((t: any) => !/teste de equipamento/i.test(String(t.category ?? "")));
+    let ticket: any = null;
+    const comTermo: number[] = [];
+    if (candidatos.length) {
+      const { data: ativos } = await admin.from("technical_service_terms").select("ticket_id")
+        .in("ticket_id", candidatos.map((t: any) => t.id)).in("status", ["pendente", "aceito", "enviada"]);
+      const ocupados = new Set((ativos ?? []).map((a: any) => a.ticket_id));
+      ticket = candidatos.find((t: any) => !ocupados.has(t.id)) ?? null;
+      for (const t of candidatos) if (ocupados.has(t.id)) comTermo.push(t.protocol_number);
+    }
+    if (!ticket) {
       const { data: novo, error } = await sb.from("service_tickets").insert({
         attendance_id: data.chatId, channel_id: data.channelId || null, company_id: data.companyId || null,
         contact_phone: data.contactPhone || null, contact_name: data.contactName || null, plate: dados.placa,
@@ -146,6 +153,7 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const enviado = termo.sent.length ? `Termo enviado por ${termo.sent.join(" e ")} para ${dados.contatoNome}.` : `Termo criado, mas não foi enviado${Object.values(termo.errors ?? {}).length ? `: ${Object.values(termo.errors).join("; ")}` : ""}.`;
     await sussurro(admin, data.chatId, [
       `📋 Solicitação de ${nomeServico} — protocolo #${String(ticket.protocol_number ?? "").padStart(5, "0")} (por ${prof?.name ?? "equipe"})`,
+      ...(comTermo.length ? [`Protocolo novo: ${comTermo.map((n) => `#${String(n ?? "").padStart(5, "0")}`).join(", ")} já tem termo em andamento e continua aberto.`] : []),
       texto, "", enviado, "Aguardando o aceite do cliente. No aceite, a conversa e o chamado vão sozinhos para o setor Agendamento.",
     ].join("\n"), context.userId);
 

@@ -2294,7 +2294,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       refetchTicket();
       const active = activeTerms?.[0] as { status: TechnicalTermStatus } | undefined;
       if (active) {
-        toast.info(`Este chamado já tem termo técnico (${TERM_STATUS_LABELS[active.status]}). Acompanhe pelo botão "Ver termo" na conversa.`);
+        toast.info(`Este chamado já tem termo técnico (${TERM_STATUS_LABELS[active.status]}). Para agendar outro serviço (outra placa), use Ações › Serviço técnico: ele abre um protocolo novo.`, { duration: 8000 });
         return;
       }
       setTermPrompt({
