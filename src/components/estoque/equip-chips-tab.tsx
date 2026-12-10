@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu, PackageCheck } from "lucide-react";
+import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu, PackageCheck, UserMinus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -495,7 +495,28 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
   const qc = useQueryClient();
   const [open, setOpen] = useState<null | "vincular-placa" | "desvincular-placa" | "desvincular-chip" | "vincular-chip" | "acessorio" | "desvincular-acessorio">(null);
   const { data: kitPorEquip = {} } = useKitPorEquipamento();
-  const { user, profile } = useAuth();
+  const { user, profile, hasRole } = useAuth();
+  const podeRetirarTecnico = hasRole("admin") || hasRole("gestor");
+  // Admin/gestor: tira o equipamento do técnico (volta para a base como "Entregue na base").
+  // Na tela o técnico some (a Disponibilidade Física manda); o GSystem e o Seu Instalador não são alterados.
+  const retirarDoTecnico = async () => {
+    if (!row) return;
+    const tecnico = tecName(row.raw?.Tecnico ?? row.raw?.TecnicoGsystem);
+    const serie = String(row.equipamento ?? row.serie ?? row.codigo);
+    if (!confirm(`Retirar ${serie} (${row.raw?.Modelo ?? "equipamento"}) do técnico ${tecnico || ""}?\n\nEle volta para a base como "Entregue na base" e passa pela manutenção antes de ser liberado.`)) return;
+    const agora = new Date().toISOString();
+    const { error } = await (supabase as any).from("estoque_disponibilidade").upsert({
+      serie, equipamento_codigo: row.codigo, modelo: row.raw?.Modelo ?? null, chip: row.raw?.Chip ?? null,
+      situacao: "entregue_base", origem: "laboratorio", chamado_id: null, liberacao_item_id: null,
+      tecnico_nome: tecnico || null,
+      observacao: `Retirado do técnico ${tecnico || "(sem nome)"} por ${profile?.name ?? "gestão"} em ${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+      updated_at: agora,
+    }, { onConflict: "serie" });
+    if (error) return toast.error(error.message);
+    toast.success(`${serie} retirado do técnico: agora está como "Entregue na base".`);
+    ["estoque-disponibilidade", "estoque-disponibilidade-situacao"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  };
+  const comTecnico = !!row && !!tecName(row.raw?.Tecnico);
   // Estoque › Disponibilidade Física: libera este equipamento (com chip) para qualquer atividade.
   const liberarDisponibilidade = async () => {
     if (!row) return;
@@ -550,6 +571,12 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
               <DropdownMenuItem onSelect={() => setOpen("acessorio")}><Package className="h-4 w-4 mr-2" />Vincular acessório</DropdownMenuItem>
               <DropdownMenuItem disabled={!(kitPorEquip[String(row.codigo)]?.length)} onSelect={() => setOpen("desvincular-acessorio")}><Unlink className="h-4 w-4 mr-2" />Desvincular acessório</DropdownMenuItem>
               <DropdownMenuSeparator />
+              {podeRetirarTecnico && (
+                <DropdownMenuItem disabled={!comTecnico} onSelect={() => void retirarDoTecnico()}>
+                  <UserMinus className="h-4 w-4 mr-2" />Retirar do técnico
+                  {!comTecnico && <span className="ml-auto text-[10px] text-muted-foreground">sem técnico</span>}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem disabled={!temChip || linked} onSelect={() => void liberarDisponibilidade()}>
                 <PackageCheck className="h-4 w-4 mr-2" />Liberar para disponibilidade
                 {!temChip && <span className="ml-auto text-[10px] text-muted-foreground">sem chip</span>}
