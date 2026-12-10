@@ -73,7 +73,8 @@ const COLUMNS: TableColumn<Row>[] = [
   { id: "cliente", label: "Cliente", value: (r) => r.raw?.Cliente ?? r.clienteVeiculo ?? r.raw?.Empresa },
   { id: "placa", label: "Placa", value: (r) => r.placa ?? r.raw?.Placa },
   { id: "status", label: "Status", value: (r) => r.raw?.Status },
-  { id: "serie", label: "Série/IMEI", value: (r) => r.equipamento ?? r.serie },
+  { id: "equipamento", label: "Equipamento", value: (r) => r.equipamento ?? r.raw?.Equipamento ?? "" },
+  { id: "serie", label: "Número de série", value: (r) => r.serie ?? r.raw?.Serie ?? "" },
   { id: "chip", label: "ICCID", value: (r) => separarChip(r.raw?.Chip).iccid },
   { id: "linha", label: "Número da linha", value: (r) => separarChip(r.raw?.Chip).numero },
   { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
@@ -208,7 +209,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips-v5", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v6", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
@@ -255,7 +256,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
         <CardContent className="p-3 grid gap-2 md:grid-cols-4 lg:grid-cols-8">
           <div className="relative md:col-span-2 lg:col-span-4">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Pesquisar ID, série/IMEI, chip, placa, cliente, técnico, modelo..." value={q} onChange={(e) => { setQ(e.target.value); reset(); }} />
+            <Input className="pl-8" placeholder="Pesquisar ID, equipamento, número de série, chip, placa, cliente, técnico, modelo..." value={q} onChange={(e) => { setQ(e.target.value); reset(); }} />
           </div>
           <Select value={fStatus} onValueChange={(v) => { setFStatus(v); reset(); }}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -312,7 +313,8 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
                 const x = r.raw ?? {};
                 const linked = !!r.placa || normStatus(x.Status) === "vinculado";
                 const cells: Record<string, React.ReactNode> = {
-                  serie: <TableCell key="serie" className="font-mono text-xs">{r.equipamento ?? r.serie}</TableCell>,
+                  equipamento: <TableCell key="equipamento" className="font-mono text-xs">{r.equipamento ?? r.raw?.Equipamento ?? "—"}</TableCell>,
+                  serie: <TableCell key="serie" className="font-mono text-xs">{r.serie ?? r.raw?.Serie ?? "—"}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-xs">{x.Modelo ?? "—"}</TableCell>,
                   acessorios: <TableCell key="acessorios" className="text-xs max-w-[200px] truncate" title={r.acessorios ?? ""}>{r.acessorios || "—"}</TableCell>,
                   chip: <TableCell key="chip" className="text-xs font-mono whitespace-nowrap" title={x.Chip ?? ""}>{separarChip(x.Chip).iccid || "—"}</TableCell>,

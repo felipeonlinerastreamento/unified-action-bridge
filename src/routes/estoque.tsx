@@ -47,6 +47,8 @@ type CadastroItem = {
   descricao: string;
   modelo: string;
   identificador: string;
+  /** Número de série do GSystem (aba Equipamentos). */
+  serie?: string;
   status: string;
   vinculo: string | null;
 };
@@ -221,7 +223,7 @@ function EstoquePage() {
   // ----- Filtering helpers for cadastros -----
   function filterCadastros(items: CadastroItem[], classificar: (it: CadastroItem) => string = (it) => classifyStatus(it.status)): CadastroItem[] {
     return items.filter((it) => {
-      const hay = [it.descricao, it.identificador, it.modelo, it.key, it.status, it.vinculo]
+      const hay = [it.descricao, it.identificador, it.serie, it.modelo, it.key, it.status, it.vinculo]
         .filter(Boolean).join(" ").toLowerCase();
       const hayCompact = hay.replace(/[^0-9a-z]/g, "");
       const term = search.trim().toLowerCase();
@@ -248,12 +250,13 @@ function EstoquePage() {
 
   // Aba Equipamentos: vem do espelho (todos os equipamentos, inclusive os disponíveis sem chip).
   const mirrorEquipItems = useMemo<CadastroItem[]>(() => (mirrorQuery.data ?? []).map((r) => {
-    const id = String(r.equipamento ?? r.serie ?? r.codigo);
+    const id = String(r.equipamento ?? r.raw?.Equipamento ?? r.serie ?? r.codigo);
     return {
       key: String(r.codigo),
       descricao: id,
       modelo: String(r.raw?.Modelo ?? ""),
       identificador: id,
+      serie: String(r.serie ?? r.raw?.Serie ?? ""),
       status: String(r.raw?.Status ?? ""),
       vinculo: r.raw?.Placa ?? r.raw?.Cliente ?? null,
     } as CadastroItem;
@@ -561,7 +564,7 @@ function EstoquePage() {
               loading={mirrorQuery.isLoading || equipQuery.isLoading}
               error={equipQuery.error}
               items={equipFiltered}
-              identifierLabel="Serial / IMEI"
+              identifierLabel="Equipamento"
               matchedTipo={mirrorHasData ? "Espelho do GSystem (todas as páginas)" : (equipQuery.data?.matched ?? null)}
               availableTipos={equipQuery.data?.availableTipos ?? []}
               endpointsTried={equipQuery.data?.tried ?? []}
@@ -638,8 +641,8 @@ function CadastrosTable({
   kind: string;
   mirrorIndex?: Map<string, MirrorRow>;
 }) {
-  const columns = useMemo(() => cadastroColumns(identifierLabel), [identifierLabel]);
-  const table = useTableColumns(`estoque-${kind}`, columns, items);
+  const columns = useMemo(() => cadastroColumns(identifierLabel, kind), [identifierLabel, kind]);
+  const table = useTableColumns(`estoque-${kind}-v2`, columns, items);
   const mov = useMovimentacoesItem();
   const rows = table.filteredRows;
 
@@ -753,6 +756,7 @@ function CadastrosTable({
                   "bg-secondary text-secondary-foreground";
                 const cells: Record<string, React.ReactNode> = {
                   identificador: <TableCell key="identificador" className="font-mono text-sm">{it.identificador || it.key || "—"}</TableCell>,
+                  serie: <TableCell key="serie" className="font-mono text-sm">{it.serie || "—"}</TableCell>,
                   descricao: <TableCell key="descricao" className="font-medium">{it.descricao || "—"}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-sm">{it.modelo || "—"}</TableCell>,
                   status: (
@@ -792,9 +796,10 @@ function vinculoText(v: unknown): string {
   return typeof v === "string" ? v : v ? JSON.stringify(v) : "";
 }
 
-function cadastroColumns(identifierLabel: string): TableColumn<CadastroItem>[] {
+function cadastroColumns(identifierLabel: string, kind?: string): TableColumn<CadastroItem>[] {
   return [
     { id: "identificador", label: identifierLabel, value: (it) => it.identificador || it.key },
+    ...(kind === "equipamento" ? [{ id: "serie", label: "Número de série", value: (it: CadastroItem) => it.serie ?? "" }] : []),
     { id: "descricao", label: "Descrição", value: (it) => it.descricao },
     { id: "modelo", label: "Modelo", value: (it) => it.modelo },
     { id: "status", label: "Status", value: (it) => it.status },
