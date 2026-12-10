@@ -7,12 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Loader2 } from "lucide-react";
 import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
 
-/** Pontos de semelhança entre o nome do item pedido e o modelo do equipamento. */
-function semelhanca(item: string, modelo: string | null): number {
-  const n = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((p) => p.length >= 2);
-  const m = new Set(n(modelo ?? ""));
-  return n(item).filter((p) => m.has(p)).length;
-}
+import { semelhanca } from "@/lib/laboratorio-itens";
 
 export function ReservarEquipamentosDialog({
   itemNome, quantidade, onClose, onConfirmar,

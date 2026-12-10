@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { passaFiltroSetor } from "@/lib/laboratorio-itens";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { format } from "date-fns";
@@ -425,7 +426,8 @@ export function applyTicketFilters(tickets: any[], filters: TicketFilters): any[
     if (filters.controleSheet === "sem" && t.has_controle_sheet) return false;
 
     // Sector
-    if (filters.sector !== "todos" && t.sector !== filters.sector) return false;
+    // Laboratório também vê os chamados de outros setores com item pendente/retorno previsto.
+    if (!passaFiltroSetor(t, filters.sector)) return false;
 
     // Responsável: principal, agente adicional OU quem finalizou o chamado
     if (filters.assignedTo !== "todos") {

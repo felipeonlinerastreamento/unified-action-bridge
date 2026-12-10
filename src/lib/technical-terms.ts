@@ -224,7 +224,7 @@ export function schedulingGate(opts: { isManager: boolean; termStatus?: Technica
     return { allowed: false, reason: "O termo ainda não foi aceito pelo responsável da frota." };
   }
   if (opts.isManager) return { allowed: true };
-  return { allowed: false, reason: "Abra pelo CRM > Serviços Técnicos: a solicitação só é liberada após o aceite do termo." };
+  return { allowed: false, reason: "Envie o termo pela conversa do chamado: o encaminhamento ao Seu Instalador só é liberado após o aceite." };
 }
 
 /** Status do termo depois da resposta do responsável. */

@@ -1,20 +1,24 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { reissueRefusedTerm, resendTechnicalTerm, closeProtocolByRefusal } from "@/lib/technical-terms.functions";
 import { termActions } from "@/lib/technical-service-cycle";
+import { EncaminharSeuInstalador } from "./encaminhar-seu-instalador";
 
 interface Props {
-  ticket: { id: string; status: string; tech_stage?: string | null };
-  term: { id: string; status: string; responsible_phone?: string | null; responsible_email?: string | null; superseded_by?: string | null };
+  ticket: { id: string; status: string; tech_stage?: string | null; protocol_number?: number | string | null };
+  term: {
+    id: string; status: string; responsible_phone?: string | null; responsible_email?: string | null; superseded_by?: string | null;
+    responsible_name?: string | null; client_name?: string | null; plate?: string | null; address?: string | null;
+  };
   onNewTerm: () => void;
+  onDialogChange?: (open: boolean) => void;
 }
 
-/** Ações do termo mais recente: reenviar, recusa (reenviar/novo/encerrar), enviar solicitação. */
-export function TechProtocolActions({ ticket, term, onNewTerm }: Props) {
+/** Ações do termo mais recente: reenviar, recusa (reenviar/novo/encerrar), encaminhar ao Seu Instalador. */
+export function TechProtocolActions({ ticket, term, onNewTerm, onDialogChange }: Props) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -50,7 +54,7 @@ export function TechProtocolActions({ ticket, term, onNewTerm }: Props) {
         </div>
       )}
       {a.sendRequest && (
-        <Button size="sm" asChild><Link to="/crm" search={{ tab: "servicos-tecnicos" }}>Enviar solicitação</Link></Button>
+        <EncaminharSeuInstalador term={term} ticketId={ticket.id} protocolNumber={ticket.protocol_number} onDialogChange={onDialogChange} />
       )}
     </div>
   );

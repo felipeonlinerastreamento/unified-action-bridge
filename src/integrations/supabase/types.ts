@@ -10350,6 +10350,7 @@ export type Database = {
           subcategory_id: string | null
           subcategory_name: string | null
           tech_protocol_id: string | null
+          retorno_previsto: string | null
           tech_stage: string | null
           technical_term_override_by: string | null
           technical_term_override_reason: string | null
@@ -10402,6 +10403,7 @@ export type Database = {
           subcategory_id?: string | null
           subcategory_name?: string | null
           tech_protocol_id?: string | null
+          retorno_previsto?: string | null
           tech_stage?: string | null
           technical_term_override_by?: string | null
           technical_term_override_reason?: string | null
@@ -10453,6 +10455,7 @@ export type Database = {
           subcategory_id?: string | null
           subcategory_name?: string | null
           tech_protocol_id?: string | null
+          retorno_previsto?: string | null
           tech_stage?: string | null
           technical_term_override_by?: string | null
           technical_term_override_reason?: string | null

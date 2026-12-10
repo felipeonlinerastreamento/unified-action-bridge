@@ -2,6 +2,7 @@
 // (Configurações > Usuários) leem esta lista, então uma aba nova aparece nos dois.
 // A chave também é usada no servidor pela função `crm_tab_allowed(<chave>)`.
 
+// "servicos-tecnicos" saiu: o termo e o encaminhamento ao Seu Instalador agora ficam na conversa/chamado.
 // "tarefas" foi retirada da tela (sem demanda). Os dados da tabela crm_tasks continuam no banco.
 export const CRM_TABS = [
   { key: "pipeline", label: "Oportunidades" },
@@ -11,7 +12,6 @@ export const CRM_TABS = [
   { key: "contatos", label: "Contatos" },
   // Chave "categorias" mantida para não perder as liberações dos setores; a tela agora é "Parâmetros".
   { key: "categorias", label: "Parâmetros" },
-  { key: "servicos-tecnicos", label: "Serviços Técnicos" },
 ] as const;
 
 export type CrmTabKey = (typeof CRM_TABS)[number]["key"];

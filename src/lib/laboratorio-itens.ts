@@ -1,0 +1,96 @@
+// Regras puras dos itens que o atendimento pede ao Laboratório no fluxo de
+// agendamento (termo de serviço técnico) e da fila do Laboratório.
+
+export type ItemEstoque = { modelo: string | null; situacao: string };
+export type ItemPedido = { itemId: string | null; itemName: string; quantity: number };
+
+/** Pontos de semelhança entre o nome do item do catálogo e o modelo do equipamento. */
+export function semelhanca(item: string, modelo: string | null): number {
+  const n = (s: string) =>
+    s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((p) => p.length >= 2);
+  const m = new Set(n(modelo ?? ""));
+  return n(item).filter((p) => m.has(p)).length;
+}
+
+export type Disponibilidade = {
+  /** Algum equipamento do estoque físico corresponde a este item? (acessórios não têm série) */
+  controlado: boolean;
+  disponivel: number;
+  reservado: number;
+  modelos: string[];
+};
+
+/**
+ * Disponibilidade física de um item do catálogo: soma os equipamentos da
+ * Disponibilidade Física cujo modelo tem o maior número de palavras em comum
+ * com o nome do item.
+ */
+export function disponibilidadeDoItem(itemName: string, estoque: ItemEstoque[]): Disponibilidade {
+  let melhor = 0;
+  for (const e of estoque) melhor = Math.max(melhor, semelhanca(itemName, e.modelo));
+  if (melhor === 0) return { controlado: false, disponivel: 0, reservado: 0, modelos: [] };
+  const doItem = estoque.filter((e) => semelhanca(itemName, e.modelo) === melhor);
+  return {
+    controlado: true,
+    disponivel: doItem.filter((e) => e.situacao === "disponivel").length,
+    reservado: doItem.filter((e) => e.situacao === "reservado").length,
+    modelos: [...new Set(doItem.map((e) => e.modelo || ""))].filter(Boolean).sort(),
+  };
+}
+
+/** Texto curto da disponibilidade para mostrar ao lado do item. */
+export function textoDisponibilidade(d: Disponibilidade, quantidade = 1): { texto: string; tom: "ok" | "falta" | "neutro" } {
+  if (!d.controlado) return { texto: "Sem controle de série no estoque", tom: "neutro" };
+  const base = `${d.disponivel} disponível(is) · ${d.reservado} reservado(s)`;
+  if (d.disponivel === 0) return { texto: `Sem estoque · ${d.reservado} reservado(s)`, tom: "falta" };
+  if (d.disponivel < quantidade) return { texto: `${base} · falta ${quantidade - d.disponivel}`, tom: "falta" };
+  return { texto: base, tom: "ok" };
+}
+
+/** Junta itens repetidos e descarta quantidades inválidas. */
+export function normalizarItens(itens: ItemPedido[]): ItemPedido[] {
+  const m = new Map<string, ItemPedido>();
+  for (const i of itens) {
+    const nome = String(i.itemName || "").trim();
+    const q = Math.floor(Number(i.quantity) || 0);
+    if (!nome || q < 1) continue;
+    const k = i.itemId || nome.toLowerCase();
+    const atual = m.get(k);
+    m.set(k, { itemId: i.itemId ?? null, itemName: nome, quantity: Math.min(99, (atual?.quantity ?? 0) + q) });
+  }
+  return [...m.values()];
+}
+
+/** Lista "2x J16 4G, 1x Chip" para comentários e para a solicitação ao Seu Instalador. */
+export function textoItens(itens: { itemName?: string; item_name?: string; quantity: number }[]): string {
+  return itens.map((i) => `${i.quantity}x ${i.itemName ?? i.item_name ?? ""}`).join(", ");
+}
+
+/** Retirada pede a data prevista de retorno do equipamento ao Laboratório. */
+export function pedeRetornoPrevisto(serviceType: string | null | undefined): boolean {
+  return serviceType === "retirada";
+}
+
+/**
+ * O chamado aparece na fila do Laboratório? Os do setor Laboratório e, sem
+ * mudar o setor, os chamados abertos de outros setores (ex.: Agendamento) com
+ * item pendente de liberação ou retorno previsto de retirada.
+ */
+export function naFilaDoLaboratorio(t: {
+  sector?: string | null;
+  status?: string | null;
+  retorno_previsto?: string | null;
+  liberacao_items?: { status: string }[] | null;
+}): boolean {
+  if (String(t.sector || "").toLowerCase().includes("laborat")) return true;
+  if (t.status === "finalizado") return false;
+  if ((t.liberacao_items || []).some((i) => i.status === "pendente")) return true;
+  return !!t.retorno_previsto;
+}
+
+/** Filtro de setor da lista de Atendimentos (Laboratório inclui os chamados compartilhados). */
+export function passaFiltroSetor(t: Parameters<typeof naFilaDoLaboratorio>[0], setor: string): boolean {
+  if (setor === "todos") return true;
+  if (setor.toLowerCase().includes("laborat")) return naFilaDoLaboratorio(t);
+  return t.sector === setor;
+}
