@@ -43,6 +43,8 @@ interface LabRow {
     company_name: string | null;
     plate: string | null;
     liberacao_date: string | null;
+    /** Retirada: a data exibida é a de retorno previsto ao Laboratório. */
+    retorno: boolean;
     status: string;
     sector: string | null;
   };
@@ -103,7 +105,8 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
             contact_phone: t.contact_phone || null,
             company_name: t.companies?.name || null,
             plate: t.plate || null,
-            liberacao_date: t.liberacao_date || null,
+            liberacao_date: t.retorno_previsto || t.liberacao_date || null,
+            retorno: !!t.retorno_previsto,
             status: t.status || "",
             sector: t.sector || null,
           },
@@ -306,7 +309,7 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data Liberação</TableHead>
+                  <TableHead>Data liberação / retorno</TableHead>
                   <TableHead>Urgência</TableHead>
                   <TableHead>Item</TableHead>
                   <TableHead>Qtde</TableHead>
@@ -321,8 +324,9 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
                   <TableRow key={r.id}>
                     <TableCell className="text-xs">
                       {r.ticket.liberacao_date
-                        ? new Date(r.ticket.liberacao_date).toLocaleDateString("pt-BR")
+                        ? new Date(`${String(r.ticket.liberacao_date).slice(0, 10)}T12:00:00`).toLocaleDateString("pt-BR")
                         : "—"}
+                      {r.ticket.retorno && <span className="block text-[10px] text-muted-foreground">retorno previsto</span>}
                     </TableCell>
                     <TableCell>{urgencyBadge(urgencyOf(r.ticket.liberacao_date))}</TableCell>
                     <TableCell className="font-medium">{r.item_name}</TableCell>

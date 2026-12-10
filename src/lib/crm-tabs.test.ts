@@ -10,11 +10,11 @@ describe("Liberação das abas do CRM", () => {
       assert.ok(entry, t.key);
       assert.equal(menuSectionOf(entry!), "crm");
     }
-    assert.equal(CRM_TABS.length, 7);
+    assert.equal(CRM_TABS.length, 6);
   });
   test("só as abas marcadas aparecem", () => {
-    const can = (s: string) => s === "crm.pipeline" || s === "crm.servicos-tecnicos";
-    assert.deepEqual(allowedCrmTabs(can), ["pipeline", "servicos-tecnicos"]);
+    const can = (s: string) => s === "crm.pipeline" || s === "crm.contatos";
+    assert.deepEqual(allowedCrmTabs(can), ["pipeline", "contatos"]);
   });
   test("nenhuma aba marcada: o item CRM some", () => {
     assert.equal(withCrmParent(new Set(["crm", "central"])).has("crm"), false);

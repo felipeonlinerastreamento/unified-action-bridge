@@ -225,7 +225,7 @@ export function NovoAgendamentoDialog({ open, onClose, onCreated, conversaSeuIns
           <div className="space-y-3 text-sm">
             <p>
               OS de instalação, manutenção ou retirada só pode ser aberta após o aceite do termo pelo responsável da frota.
-              Gere o termo em <strong>CRM &gt; Serviços Técnicos</strong> e, depois do aceite, clique em <strong>Enviar para agendamento</strong>.
+              Envie o termo pela conversa do chamado e, depois do aceite, clique em <strong>Encaminhar ao Seu Instalador</strong>.
             </p>
             <DialogFooter><Button variant="outline" onClick={onClose}>Fechar</Button></DialogFooter>
           </div>

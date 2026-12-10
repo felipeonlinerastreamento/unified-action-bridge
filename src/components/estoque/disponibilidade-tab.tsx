@@ -33,9 +33,10 @@ export type ItemDisponibilidade = {
   observacao: string | null; origem: string; tecnico_nome: string | null; cliente_nome: string | null; situacao_desde: string;
 };
 
-export function useDisponibilidade() {
+export function useDisponibilidade(enabled = true) {
   return useQuery({
     queryKey: ["estoque-disponibilidade"],
+    enabled,
     staleTime: 20_000,
     queryFn: async () => {
       const out: ItemDisponibilidade[] = [];

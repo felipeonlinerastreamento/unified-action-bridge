@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, Copy, Loader2, Send, X } from "lucide-react";
+import { CheckCircle2, Copy, Loader2, Package, Plus, Send, Trash2, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,9 @@ import {
   type TechnicalServiceType,
 } from "@/lib/technical-terms";
 import { useTechnicalTermTypes } from "@/hooks/use-technical-term-types";
+import { useLiberacaoCatalog } from "@/hooks/use-liberacao-equipamento";
+import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
+import { disponibilidadeDoItem, pedeRetornoPrevisto, textoDisponibilidade, type ItemPedido } from "@/lib/laboratorio-itens";
 
 export type TermTicketPrefill = {
   id: string;
@@ -66,6 +69,14 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
   const [sendEmail, setSendEmail] = useState(false);
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<{ url: string; sent: string[]; errors: Record<string, string> } | null>(null);
+  // Pedido ao Laboratório (só com chamado): itens escolhidos antes de ir para o agendamento.
+  const [itens, setItens] = useState<ItemPedido[]>([]);
+  const [novoItem, setNovoItem] = useState("");
+  const [novaQtd, setNovaQtd] = useState(1);
+  const [retorno, setRetorno] = useState("");
+  const comChamado = !!ticket?.id;
+  const { data: catalogo = [] } = useLiberacaoCatalog(open && comChamado);
+  const { data: estoque = [] } = useDisponibilidade(open && comChamado);
 
   useEffect(() => {
     if (!open) return;
@@ -85,6 +96,10 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
     setSendWhatsapp(true);
     setSendEmail(false);
     setResult(null);
+    setItens([]);
+    setNovoItem("");
+    setNovaQtd(1);
+    setRetorno("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -130,6 +145,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
     if (respName.trim().length < 2) return toast.error("Informe o responsável pela frota");
     if (needsEquipment && !equipmentId.trim()) return toast.error("Informe o ID do equipamento");
     if (!sendWhatsapp && !sendEmail) return toast.error("Escolha WhatsApp e/ou e-mail");
+    if (comChamado && pedeRetornoPrevisto(type) && !retorno) return toast.error("Informe a data prevista de retorno ao Laboratório");
     setSending(true);
     try {
       const r = await create({
@@ -147,6 +163,8 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
           responsibleEmail: respEmail.trim(),
           description: description.trim(),
           checklist,
+          itensLaboratorio: comChamado ? itens : [],
+          retornoPrevisto: comChamado && pedeRetornoPrevisto(type) && retorno ? retorno : null,
           sendWhatsapp,
           sendEmail,
         },
@@ -250,6 +268,50 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
                     {label}
                   </label>
                 ))}
+              </div>
+            )}
+
+            {comChamado && (
+              <div className="rounded-md border p-3 space-y-2">
+                <p className="text-sm font-medium flex items-center gap-1.5"><Package className="h-4 w-4" /> Itens para o Laboratório</p>
+                <p className="text-xs text-muted-foreground">O chamado entra na fila do Laboratório com estes itens, sem sair da fila do Agendamento. A disponibilidade vem do Estoque › Disponibilidade Física.</p>
+                {itens.map((i, idx) => {
+                  const d = textoDisponibilidade(disponibilidadeDoItem(i.itemName, estoque), i.quantity);
+                  return (
+                    <div key={`${i.itemId}-${idx}`} className="flex items-center gap-2 text-sm">
+                      <span className="flex-1 truncate">{i.quantity}x {i.itemName}</span>
+                      <span className={`text-xs ${d.tom === "falta" ? "text-destructive" : d.tom === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>{d.texto}</span>
+                      <button type="button" aria-label="Remover item" onClick={() => setItens((l) => l.filter((_, j) => j !== idx))}>
+                        <Trash2 className="h-4 w-4 text-muted-foreground" />
+                      </button>
+                    </div>
+                  );
+                })}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select value={novoItem} onValueChange={setNovoItem}>
+                    <SelectTrigger className="flex-1 min-w-[200px]" aria-label="Item"><SelectValue placeholder="Escolha o equipamento ou acessório" /></SelectTrigger>
+                    <SelectContent>
+                      {catalogo.map((c) => {
+                        const d = textoDisponibilidade(disponibilidadeDoItem(c.name, estoque));
+                        return <SelectItem key={c.id} value={c.id}>{c.name} — {d.texto}</SelectItem>;
+                      })}
+                    </SelectContent>
+                  </Select>
+                  <Input type="number" min={1} max={99} value={novaQtd} onChange={(e) => setNovaQtd(Math.max(1, Math.min(99, Number(e.target.value) || 1)))} className="w-20" aria-label="Quantidade" />
+                  <Button type="button" variant="outline" size="sm" disabled={!novoItem} onClick={() => {
+                    const c = catalogo.find((x) => x.id === novoItem);
+                    if (!c) return;
+                    setItens((l) => [...l, { itemId: c.id, itemName: c.name, quantity: novaQtd }]);
+                    setNovoItem("");
+                    setNovaQtd(1);
+                  }}><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
+                </div>
+                {pedeRetornoPrevisto(type) && (
+                  <div className="space-y-1.5 pt-1">
+                    <Label>Data prevista de retorno ao Laboratório *</Label>
+                    <Input type="date" value={retorno} onChange={(e) => setRetorno(e.target.value)} className="w-48" />
+                  </div>
+                )}
               </div>
             )}
 

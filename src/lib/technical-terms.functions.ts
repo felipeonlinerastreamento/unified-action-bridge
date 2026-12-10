@@ -21,6 +21,7 @@ import {
   type TechnicalServiceType,
   type TechnicalTermStatus,
 } from "./technical-terms";
+import { normalizarItens, pedeRetornoPrevisto, textoItens } from "./laboratorio-itens";
 
 type Admin = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
 
@@ -169,6 +170,14 @@ const createTermSchema = z.object({
     responsibleEmail: z.string().trim().max(200).optional().default(""),
     description: z.string().trim().max(3000).optional().default(""),
     checklist: z.array(z.object({ label: z.string().max(300), checked: z.boolean() })).max(30).default([]),
+    // Itens que o atendimento pede ao Laboratório (entram na fila do Laboratório pelo chamado).
+    itensLaboratorio: z.array(z.object({
+      itemId: z.string().uuid().nullable().optional(),
+      itemName: z.string().trim().min(1).max(200),
+      quantity: z.number().int().min(1).max(99),
+    })).max(20).default([]),
+    // Retirada: data prevista de retorno do equipamento ao Laboratório.
+    retornoPrevisto: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     ...sendFields,
   });
 export type CreateTermInput = z.infer<typeof createTermSchema>;
@@ -188,6 +197,9 @@ export async function criarTermoTecnicoCore(
   opts: { checklistInterno?: boolean } = {},
 ) {
     const { supabase, userId } = context;
+    const itensLab = normalizarItens(data.itensLaboratorio.map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity })));
+    if ((itensLab.length || data.retornoPrevisto) && !data.ticketId) throw new Error("Itens para o Laboratório só podem ser pedidos a partir de um chamado.");
+    if (pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
     if (!data.sendWhatsapp && !data.sendEmail) throw new Error("Escolha WhatsApp e/ou e-mail para enviar o termo.");
     if (data.sendWhatsapp && !hasPhoneDigits(data.responsiblePhone)) throw new Error("Informe um WhatsApp válido com DDD.");
     if (data.sendEmail && !isValidEmail(data.responsibleEmail)) throw new Error("Informe um e-mail válido.");
@@ -257,6 +269,26 @@ export async function criarTermoTecnicoCore(
         comment_type: "status_change",
         content: `Termo de ${serviceLabel} ${termNumberLabel(term.seq, await protocolOfTicket(supabaseAdmin, data.ticketId))} (${cfg.label}) enviado para aceite de ${data.responsibleName}${res.sent.length ? ` (${res.sent.join(" e ")})` : ""}.`,
       });
+      // Pedido ao Laboratório: itens pendentes no próprio chamado (fila do Agendamento e do Laboratório).
+      if (itensLab.length) {
+        const { error: ie } = await supabaseAdmin.from("ticket_liberacao_items" as any).insert(
+          itensLab.map((i) => ({ ticket_id: data.ticketId, item_id: i.itemId, item_name: i.itemName, quantity: i.quantity, status: "pendente" })),
+        );
+        if (ie) console.error("[termo-tecnico] itens do laboratório:", ie.message);
+      }
+      if (data.retornoPrevisto) {
+        await supabaseAdmin.from("service_tickets").update({ retorno_previsto: data.retornoPrevisto } as any).eq("id", data.ticketId);
+      }
+      if (itensLab.length || data.retornoPrevisto) {
+        const partes = [
+          itensLab.length ? `itens: ${textoItens(itensLab)}` : "",
+          data.retornoPrevisto ? `retorno previsto: ${data.retornoPrevisto.split("-").reverse().join("/")}` : "",
+        ].filter(Boolean);
+        await supabaseAdmin.from("ticket_comments").insert({
+          ticket_id: data.ticketId, user_id: userId, comment_type: "status_change",
+          content: `Pedido ao Laboratório — ${partes.join(" · ")}.`,
+        });
+      }
     }
     return { id: term.id as string, url: res.url, sent: res.sent, errors: res.errors };
 }
