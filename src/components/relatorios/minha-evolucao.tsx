@@ -92,8 +92,7 @@ export function MinhaEvolucao({ operadorId, valores, anterior, carregandoAnterio
   const IconeResumo = melhorando.length > piorando.length ? TrendingUp : piorando.length > melhorando.length ? TrendingDown : Minus;
   const corResumo = melhorando.length > piorando.length ? "text-green-600" : piorando.length > melhorando.length ? "text-destructive" : "text-muted-foreground";
 
-  const graficos: { chave: "resolvidos" | "tma" | "tmpr" | "csat"; titulo: string; valor: (s: Semana) => number | null; id: MetricaId }[] = [
-    { chave: "resolvidos", titulo: "Finalizados", valor: (s) => s.resolvidos, id: "resolvidos" },
+  const graficos: { chave: "tma" | "tmpr" | "csat"; titulo: string; valor: (s: Semana) => number | null; id: MetricaId }[] = [
     { chave: "tma", titulo: "Tempo médio de atendimento (h)", valor: (s) => (s.tmaMs != null ? +(s.tmaMs / 3_600_000).toFixed(1) : null), id: "tma" },
     { chave: "tmpr", titulo: "Primeira resposta (min)", valor: (s) => (s.tmprMs != null ? +(s.tmprMs / 60_000).toFixed(1) : null), id: "tmpr" },
     { chave: "csat", titulo: "Satisfação (CSAT)", valor: (s) => (s.csat != null ? +s.csat.toFixed(2) : null), id: "csat" },
@@ -173,7 +172,7 @@ export function MinhaEvolucao({ operadorId, valores, anterior, carregandoAnterio
       </Card>
 
       {!hoje && (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-3">
           {graficos.map((g) => {
             const dados = serie.map((s) => ({ x: fmtRotulo(s.semana), v: g.valor(s) }));
             const def = METRICAS.find((m) => m.id === g.id)!;
