@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   buscarClientes,
+  criarAgendamento,
   criarSolicitacao,
   tiposDeServicoDoCliente,
 } from "@/lib/seu-instalador.functions";
@@ -75,6 +76,8 @@ export function SolicitacoesRegistrar({
   const searchClients = useServerFn(buscarClientes);
   const loadServiceTypes = useServerFn(tiposDeServicoDoCliente);
   const createRequest = useServerFn(criarSolicitacao);
+  // Com técnico e data definidos, o serviço já vai programado para a timeline (não fica como solicitação).
+  const createAppointment = useServerFn(criarAgendamento);
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [contactEmail, setContactEmail] = useState("");
@@ -178,9 +181,28 @@ export function SolicitacoesRegistrar({
     );
   }, [activities, technicianId, time, duration]);
 
+  const programar = !!technicianId;
   const mutation = useMutation({
-    mutationFn: async () =>
-      await createRequest({
+    mutationFn: async () => programar
+      ? await createAppointment({
+        data: {
+          idempotencyKey: idempotencyKey.current,
+          clientId,
+          technicianId,
+          serviceTypeId,
+          scheduledAt: `${date}T${time}:00-03:00`,
+          durationMinutes: Number(duration) || 60,
+          noAddress,
+          address: noAddress ? undefined : address.trim(),
+          description: [cabecalho, description].filter(Boolean).join("\n") || undefined,
+          contactName: contactName.trim(),
+          contactPhone: contactPhone.replace(/\D/g, ""),
+          notifyContact,
+          identifier: identifier || undefined,
+          technicalTermId: term?.id,
+        },
+      })
+      : await createRequest({
         data: {
           idempotencyKey: idempotencyKey.current,
           clientId,
@@ -201,7 +223,9 @@ export function SolicitacoesRegistrar({
         },
       }),
     onSuccess: (res: any) => {
-      toast.success("Solicitação registrada — aguardando aprovação no Seu Instalador.");
+      toast.success(programar
+        ? "Serviço programado na timeline do técnico. A data vale como liberação no Laboratório."
+        : "Solicitação registrada — aguardando aprovação no Seu Instalador.");
       const activity = res?.data ?? res;
       setCreated(activity);
       idempotencyKey.current = crypto.randomUUID();
@@ -320,7 +344,7 @@ export function SolicitacoesRegistrar({
           </div>
 
           <div className="space-y-2">
-            <Label>Técnico sugerido (opcional)</Label>
+            <Label>Técnico {technicianId ? "(vai direto para a timeline)" : "(opcional)"}</Label>
             <Select value={technicianId} onValueChange={setTechnicianId}>
               <SelectTrigger>
                 <SelectValue placeholder="Selecione o técnico" />
@@ -425,7 +449,7 @@ export function SolicitacoesRegistrar({
         <div className="flex justify-end">
           <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending}>
             {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Registrar solicitação
+            {programar ? "Programar na timeline" : "Registrar solicitação"}
           </Button>
         </div>
       </CardContent>

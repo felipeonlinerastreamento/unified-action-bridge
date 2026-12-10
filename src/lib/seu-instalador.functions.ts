@@ -268,7 +268,7 @@ export const criarAgendamento = createServerFn({ method: "POST" })
       idempotencyKey,
       userName,
     });
-    if (technicalTermId) await markTermScheduled(technicalTermId, context.userId, "agendamento", res);
+    if (technicalTermId) await markTermScheduled(technicalTermId, context.userId, "agendamento", res, data.scheduledAt);
     return res;
   });
 
@@ -564,7 +564,7 @@ export const criarSolicitacao = createServerFn({ method: "POST" })
       if (prefix) (body as any).description = ensureProtocolPrefix((body as any).description, prefix);
     }
     const res = await callApi<any>({ path: "/requests", method: "POST", body, idempotencyKey, userName });
-    if (technicalTermId) await markTermScheduled(technicalTermId, context.userId, "solicitacao", res);
+    if (technicalTermId) await markTermScheduled(technicalTermId, context.userId, "solicitacao", res, (body as any).desiredAt);
     return res;
   });
 const _atualizarSolicitacao = mutationDef(

@@ -347,7 +347,7 @@ export async function assertSchedulingAllowed(context: { supabase: any; userId: 
 }
 
 /** Marca o termo como enviado para agendamento (filtro "Enviadas"). */
-export async function markTermScheduled(termId: string, userId: string, kind: string, result: any) {
+export async function markTermScheduled(termId: string, userId: string, kind: string, result: any, dataServico?: string | null) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const ref = result?.data?.id ?? result?.id ?? result?.data?.requestId ?? null;
   const { data: term } = await supabaseAdmin.from("technical_service_terms").update({
@@ -364,6 +364,15 @@ export async function markTermScheduled(termId: string, userId: string, kind: st
       comment_type: "status_change",
       content: `Termo ${termNumberLabel(term.seq, await protocolOfTicket(supabaseAdmin, term.ticket_id))} enviado para agendamento no Seu Instalador${ref ? ` (ref. ${ref})` : ""}.`,
     });
+    // A data do serviço vira a data de liberação dos equipamentos no Laboratório.
+    const dia = /^\d{4}-\d{2}-\d{2}/.exec(String(dataServico ?? ""))?.[0];
+    if (dia) {
+      await supabaseAdmin.from("service_tickets").update({ liberacao_date: dia } as any).eq("id", term.ticket_id);
+      await supabaseAdmin.from("ticket_comments").insert({
+        ticket_id: term.ticket_id, user_id: userId, comment_type: "status_change",
+        content: `Data de liberação no Laboratório: ${dia.split("-").reverse().join("/")} (data do serviço${kind === "agendamento" ? " programado na timeline" : " solicitado"}).`,
+      });
+    }
   }
 }
 
