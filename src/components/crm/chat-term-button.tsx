@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardCheck, Eye } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +26,9 @@ export function ChatTermButton({ ticketId, onSend }: { ticketId: string | null; 
     },
   });
   const term = data?.term;
+  // O popover não fecha enquanto a solicitação ao Seu Instalador estiver aberta (o diálogo nasce dentro dele).
+  const [pop, setPop] = useState(false);
+  const [travado, setTravado] = useState(false);
   // Aviso dentro da conversa quando o cliente responde.
   const last = useRef<string | null>(null);
   useEffect(() => {
@@ -46,7 +49,7 @@ export function ChatTermButton({ ticketId, onSend }: { ticketId: string | null; 
     );
   }
   return (
-    <Popover>
+    <Popover open={pop || travado} onOpenChange={(o) => { if (!o && travado) return; setPop(o); }}>
       <PopoverTrigger asChild>
         <Button size="sm" variant="outline" className="h-7 text-xs">
           <Eye className="h-3.5 w-3.5 mr-1" /> Ver termo
@@ -63,7 +66,7 @@ export function ChatTermButton({ ticketId, onSend }: { ticketId: string | null; 
           {data?.ticket?.tech_stage && <> · Protocolo: {techStageLabel(data.ticket.tech_stage)}</>}
         </p>
         {term.status === "recusado" && term.responder_note && <p className="text-xs text-destructive">Motivo: {term.responder_note}</p>}
-        {data?.ticket && <TechProtocolActions ticket={data.ticket} term={term} onNewTerm={onSend} />}
+        {data?.ticket && <TechProtocolActions ticket={data.ticket} term={term} onNewTerm={onSend} onDialogChange={(o) => { setTravado(o); if (!o) setPop(false); }} />}
       </PopoverContent>
     </Popover>
   );

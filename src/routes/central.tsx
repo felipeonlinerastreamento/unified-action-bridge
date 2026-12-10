@@ -2277,7 +2277,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       refetchTicket();
       const active = activeTerms?.[0] as { status: TechnicalTermStatus } | undefined;
       if (active) {
-        toast.info(`Este chamado já tem termo técnico (${TERM_STATUS_LABELS[active.status]}). Acompanhe em CRM > Serviços Técnicos.`);
+        toast.info(`Este chamado já tem termo técnico (${TERM_STATUS_LABELS[active.status]}). Acompanhe pelo botão "Ver termo" na conversa.`);
         return;
       }
       setTermPrompt({

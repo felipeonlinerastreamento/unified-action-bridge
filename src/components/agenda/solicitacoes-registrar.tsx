@@ -41,7 +41,7 @@ interface Props {
   onConsumePrefill: () => void;
   onCreated: () => void;
   onOpenOs: (activity: any) => void;
-  /** Termo aceito (CRM > Serviços Técnicos). Sem ele, só admin/gestor registra. */
+  /** Termo aceito (enviado pela conversa do chamado). Sem ele, só admin/gestor registra. */
   term?: TermPrefill | null;
 }
 
@@ -198,7 +198,7 @@ export function SolicitacoesRegistrar({
             <AlertTriangle className="mt-0.5 h-4 w-4 text-destructive" />
             <p>
               Solicitações de instalação, manutenção ou retirada só podem ser abertas após o aceite do termo pelo responsável da frota.
-              Use <strong>CRM &gt; Serviços Técnicos</strong> e clique em <strong>Enviar para agendamento</strong> no termo aceito.
+              Envie o termo pela conversa do chamado e, depois do aceite, clique em <strong>Encaminhar ao Seu Instalador</strong>.
             </p>
           </div>
         )}

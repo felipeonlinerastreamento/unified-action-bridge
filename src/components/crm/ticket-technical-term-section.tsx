@@ -94,7 +94,7 @@ export function TicketTechnicalTermSection({ ticket, categories }: Props) {
           {t.status === "recusado" && t.responder_note && <span className="text-destructive">— {t.responder_note}</span>}
         </div>
       ))}
-      {latest && <TechProtocolActions ticket={{ id: ticket.id, status: ticket.status ?? "aberto", tech_stage: ticket.tech_stage }} term={latest} onNewTerm={() => setOpen(true)} />}
+      {latest && <TechProtocolActions ticket={{ id: ticket.id, status: ticket.status ?? "aberto", tech_stage: ticket.tech_stage, protocol_number: ticket.protocol_number }} term={latest} onNewTerm={() => setOpen(true)} />}
       {tests.length > 0 && (
         <div className="space-y-1 pt-1">
           <p className="text-xs font-medium">Testes de equipamento</p>
