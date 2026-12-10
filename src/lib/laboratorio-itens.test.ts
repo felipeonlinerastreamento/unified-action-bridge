@@ -23,6 +23,13 @@ describe("itens do laboratório", () => {
     const d = disponibilidadeDoItem("Rastreador J16 4G", estoque);
     assert.deepEqual(d, { controlado: true, disponivel: 2, reservado: 1, modelos: ["J16 4G"] });
   });
+  it("modelos vinculados no cadastro do item mandam na contagem", () => {
+    const est = [...estoque, { modelo: "RADAR FROTA", situacao: "disponivel" }];
+    const d = disponibilidadeDoItem({ name: "Telemetria", modelos_estoque: ["Radar Frota"] }, est);
+    assert.deepEqual([d.controlado, d.disponivel], [true, 1]);
+    assert.equal(disponibilidadeDoItem({ name: "Telemetria" }, est).controlado, false);
+    assert.equal(disponibilidadeDoItem({ name: "Telemetria", description: "Radar Frota" }, est).disponivel, 1);
+  });
   it("item sem equipamento correspondente não é controlado por série", () => {
     assert.equal(disponibilidadeDoItem("Botão de pânico", estoque).controlado, false);
   });

@@ -135,7 +135,11 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
     if (doPadrao.length && !itensLab.length) set({ itensLaboratorio: doPadrao });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tipoEscolhido, tipo, padrao.data, catalogo.data]);
-  const dispo = (nome: string, qtd = 1) => textoDisponibilidade(disponibilidadeDoItem(nome, estoque.data ?? []), qtd);
+  // Disponibilidade pelo cadastro do item (modelos vinculados em Encaminhamento › Liberação de Equipamento).
+  const dispo = (nome: string, qtd = 1, itemId?: string | null) => {
+    const c = (catalogo.data ?? []).find((x) => x.id === itemId) ?? (catalogo.data ?? []).find((x) => x.name === nome);
+    return textoDisponibilidade(disponibilidadeDoItem(c ?? nome, estoque.data ?? []), qtd);
+  };
   const corDispo = (tom: string) => (tom === "falta" ? "text-destructive" : tom === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground");
   const setItem = (i: number, q: number) => set({ itensLaboratorio: itensLab.map((x, j) => (j === i ? { ...x, quantity: Math.max(1, Math.min(99, q || 1)) } : x)) });
   const faltam = validarSolicitacao(tipo, d);
@@ -272,7 +276,7 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
               <Label className="flex items-center gap-1.5"><Package className="h-4 w-4" /> {tipo === "retirada" ? "Equipamentos que voltam ao Laboratório" : "Itens para o Laboratório liberar"}</Label>
               {itensLab.length === 0 && <p className="text-xs text-muted-foreground">Nenhum item. Adicione abaixo o que o Laboratório precisa {tipo === "retirada" ? "receber" : "separar"}.</p>}
               {itensLab.map((i, idx) => {
-                const r = dispo(i.itemName, i.quantity);
+                const r = dispo(i.itemName, i.quantity, i.itemId);
                 return (
                   <div key={`${i.itemId}-${idx}`} className="flex flex-wrap items-center gap-2 text-sm">
                     <Input type="number" min={1} max={99} value={i.quantity} onChange={(e) => setItem(idx, Number(e.target.value))} className="h-8 w-16" aria-label={`Quantidade de ${i.itemName}`} />
@@ -289,7 +293,7 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
                   <SelectTrigger className="h-8 flex-1 min-w-[12rem]" aria-label="Item"><SelectValue placeholder={catalogo.isLoading ? "Carregando itens…" : "Escolha o equipamento ou acessório"} /></SelectTrigger>
                   <SelectContent>
                     {(catalogo.data ?? []).map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.name}{tipo !== "retirada" ? ` — ${dispo(c.name).texto}` : ""}</SelectItem>
+                      <SelectItem key={c.id} value={c.id}>{c.name}{tipo !== "retirada" ? ` — ${dispo(c.name, 1, c.id).texto}` : ""}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
