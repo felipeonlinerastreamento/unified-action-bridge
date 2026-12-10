@@ -83,3 +83,19 @@ test("Meu Desempenho: tendência respeita o sentido da métrica", () => {
 test("Meu Desempenho: dia no fuso de São Paulo", () => {
   assert.equal(diaDe("2026-12-10T02:00:00Z"), "2026-12-09");
 });
+
+import { sugestoesEvolucao } from "./operator-scorecard.ts";
+
+test("Meu Desempenho: sugestões para evoluir sem comparar com outras pessoas", () => {
+  const s = sugestoesEvolucao(
+    { resolvidos: 20, tma: 3_600_000, tmpr: 10 * 60_000, csat: 4.8, reabertura: 0.02 },
+    { resolvidos: 30, tma: 3_600_000, tmpr: 9_800 * 60, csat: 4.0, reabertura: 0.02 },
+  );
+  const porId = Object.fromEntries(s.map((x) => [x.id, x.tipo]));
+  assert.equal(porId.resolvidos, "foco");   // piorou
+  assert.equal(porId.tmpr, "atencao");      // estável, mas acima de 5 min
+  assert.equal(porId.csat, "manter");       // melhorou
+  assert.equal(porId.tma, undefined);       // estável e dentro do limite
+  assert.deepEqual(sugestoesEvolucao(null, null), []);
+  assert.equal(sugestoesEvolucao({ csat: 4.0 }, null)[0].tipo, "atencao"); // sem período anterior, só limites
+});

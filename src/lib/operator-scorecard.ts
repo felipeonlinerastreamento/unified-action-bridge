@@ -297,3 +297,47 @@ export function periodoAnterior(de: string, ate: string): { de: string; ate: str
   const f = (t: number) => new Date(t).toISOString().slice(0, 10);
   return { de: f(ini - n * dia), ate: f(ini - dia) };
 }
+
+export type SugestaoEvolucao = { id: MetricaId; tipo: "foco" | "atencao" | "manter"; titulo: string; texto: string };
+
+/** Limites fixos (não dependem de outras pessoas) para sugerir atenção mesmo sem piora. */
+const LIMITES_ATENCAO: { id: MetricaId; passou: (v: number) => boolean; motivo: string }[] = [
+  { id: "tmpr", passou: (v) => v > 5 * 60_000, motivo: "sua primeira resposta passa de 5 minutos" },
+  { id: "inicio", passou: (v) => v > 15 * 60_000, motivo: "você leva mais de 15 minutos para começar o atendimento" },
+  { id: "csat", passou: (v) => v < 4.5, motivo: "a satisfação está abaixo de 4,5" },
+  { id: "reabertura", passou: (v) => v > 0.1, motivo: "mais de 10% dos atendimentos voltaram a abrir" },
+  { id: "ociosidade", passou: (v) => v > 0.2, motivo: "mais de 20% dos chats ficaram ociosos" },
+  { id: "silencio", passou: (v) => v > 0, motivo: "há atendimentos abertos sem interação agora" },
+];
+
+/**
+ * Sugestões para o próprio operador evoluir, sem comparar com outras pessoas:
+ * 1) o que piorou em relação ao período anterior; 2) o que passou de um limite fixo;
+ * 3) o que melhorou, para manter. Cada métrica aparece uma vez só.
+ */
+export function sugestoesEvolucao(atual: Partial<Record<MetricaId, number | null>> | null, anterior: Partial<Record<MetricaId, number | null>> | null): SugestaoEvolucao[] {
+  if (!atual) return [];
+  const out: SugestaoEvolucao[] = [];
+  const usados = new Set<MetricaId>();
+  const fmt = (id: MetricaId, v: number | null | undefined) => formatarValor(v, DEF[id].formato);
+  for (const m of METRICAS) {
+    if (m.sentido === "neutra" || !m.sugestao) continue;
+    const t = tendenciaPeriodo(atual[m.id], anterior?.[m.id], m.sentido);
+    if (t.situacao === "piorando") {
+      out.push({ id: m.id, tipo: "foco", titulo: m.rotulo, texto: `Foi de ${fmt(m.id, anterior?.[m.id])} para ${fmt(m.id, atual[m.id])}. ${m.sugestao}` });
+      usados.add(m.id);
+    }
+  }
+  for (const l of LIMITES_ATENCAO) {
+    const v = atual[l.id];
+    if (usados.has(l.id) || !temValor(v) || !l.passou(v)) continue;
+    out.push({ id: l.id, tipo: "atencao", titulo: DEF[l.id].rotulo, texto: `Atenção: ${l.motivo} (${fmt(l.id, v)}). ${DEF[l.id].sugestao}` });
+    usados.add(l.id);
+  }
+  for (const m of METRICAS) {
+    if (usados.has(m.id) || m.sentido === "neutra") continue;
+    const t = tendenciaPeriodo(atual[m.id], anterior?.[m.id], m.sentido);
+    if (t.situacao === "melhorando") out.push({ id: m.id, tipo: "manter", titulo: m.rotulo, texto: `Melhorou: ${fmt(m.id, anterior?.[m.id])} → ${fmt(m.id, atual[m.id])}. Continue assim.` });
+  }
+  return out;
+}

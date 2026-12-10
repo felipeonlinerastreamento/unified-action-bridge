@@ -1,11 +1,11 @@
 import { CartesianGrid, Line, LineChart, XAxis, YAxis, Tooltip } from "recharts";
-import { ArrowDownRight, ArrowUpRight, Minus, Printer, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Lightbulb, Minus, Printer, ThumbsUp, TrendingDown, TrendingUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
 import { InfoTip } from "@/components/ui/info-tip";
 import { formatDuration } from "@/lib/operator-metrics";
-import { METRICAS, formatarValor, tendenciaPeriodo, type MetricaId, type Tendencia, type ValoresOperador } from "@/lib/operator-scorecard";
+import { METRICAS, formatarValor, sugestoesEvolucao, tendenciaPeriodo, type MetricaId, type Tendencia, type ValoresOperador } from "@/lib/operator-scorecard";
 import type { PorCategoria, PorHora, Semana } from "./operator-scorecard-views";
 
 type Valores = ValoresOperador["valores"];
@@ -51,6 +51,7 @@ export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, 
   const tendencias = metricas.map((m) => ({ m, t: tendenciaPeriodo(valores?.[m.id], anterior?.[m.id], m.sentido) }));
   const melhorando = tendencias.filter((x) => x.t.situacao === "melhorando");
   const piorando = tendencias.filter((x) => x.t.situacao === "piorando");
+  const sugestoes = sugestoesEvolucao(valores, anterior);
 
   if (!valores) {
     return <p className="text-sm text-muted-foreground">Ainda não há atendimentos seus {hoje ? "hoje" : "no período"} para montar o desempenho.</p>;
@@ -63,7 +64,7 @@ export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, 
       : melhorando.length > piorando.length
         ? `No geral, você está melhorando em relação a ${ref}.`
         : piorando.length > melhorando.length
-          ? `No geral, alguns números pioraram em relação a ${ref}. Veja abaixo onde focar.`
+          ? `No geral, alguns números pioraram em relação a ${ref}. Veja as sugestões abaixo.`
           : `No geral, você está estável em relação a ${ref}.`;
   const IconeResumo = melhorando.length > piorando.length ? TrendingUp : piorando.length > melhorando.length ? TrendingDown : Minus;
   const corResumo = melhorando.length > piorando.length ? "text-green-600" : piorando.length > melhorando.length ? "text-destructive" : "text-muted-foreground";
@@ -104,19 +105,19 @@ export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, 
         ))}
       </div>
 
-      {!carregandoAnterior && piorando.length > 0 && (
-        <Card>
-          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingDown className="h-4 w-4 text-destructive" />Onde focar</CardTitle></CardHeader>
-          <CardContent className="text-sm space-y-2">
-            {piorando.map(({ m }) => (
-              <div key={m.id}>
-                <div>• <b>{m.rotulo}</b>: {formatarValor(anterior?.[m.id], m.formato)} → {formatarValor(valores[m.id], m.formato)}</div>
-                {m.sugestao && <div className="text-xs text-muted-foreground pl-3">Sugestão: {m.sugestao}</div>}
+      <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Lightbulb className="h-4 w-4 text-amber-600" />Sugestões para sua evolução<InfoTip titulo="Sugestões para sua evolução">Primeiro o que piorou em relação ao período anterior, depois o que passou de um limite de qualidade (ex.: primeira resposta acima de 5 minutos) e, por fim, o que melhorou, para manter. Nada aqui compara você com outras pessoas.</InfoTip></CardTitle></CardHeader>
+        <CardContent className="text-sm space-y-2">
+          {carregandoAnterior ? <p className="text-xs text-muted-foreground">Preparando as sugestões…</p>
+            : sugestoes.length === 0 ? <p className="text-xs text-muted-foreground">Nada a ajustar por enquanto: seus números estão estáveis e dentro dos limites. Continue assim.</p>
+            : sugestoes.map((x) => (
+              <div key={x.id} className="flex items-start gap-2">
+                {x.tipo === "foco" ? <TrendingDown className="h-4 w-4 mt-0.5 shrink-0 text-destructive" /> : x.tipo === "atencao" ? <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-600" /> : <ThumbsUp className="h-4 w-4 mt-0.5 shrink-0 text-green-600" />}
+                <div><b>{x.titulo}</b> <span className="text-muted-foreground">{x.texto}</span></div>
               </div>
             ))}
-          </CardContent>
-        </Card>
-      )}
+        </CardContent>
+      </Card>
 
       {!hoje && (
         <div className="grid gap-4 md:grid-cols-2">
