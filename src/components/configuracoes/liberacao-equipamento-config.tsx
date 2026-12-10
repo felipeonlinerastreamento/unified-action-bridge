@@ -50,7 +50,21 @@ export function LiberacaoEquipamentoConfig() {
   // Modelos da Disponibilidade Física que contam como este item (disponibilidade no menu Ações).
   const [modelosVinc, setModelosVinc] = useState<string[]>([]);
   const estoque = useDisponibilidade(true);
-  const modelosEstoque = [...new Set((estoque.data ?? []).map((e) => e.modelo).filter(Boolean) as string[])].sort();
+  // Todos os modelos do módulo Estoque (equipamentos do GSystem + Disponibilidade Física), não só os já liberados.
+  const modelosQ = useQuery({
+    queryKey: ["estoque-modelos"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("estoque_modelos");
+      if (!error) return ((data ?? []) as { modelo: string }[]).map((r) => r.modelo);
+      // Sem a função (migração não aplicada): usa só a Disponibilidade Física.
+      return [...new Set((estoque.data ?? []).map((e) => e.modelo).filter(Boolean) as string[])];
+    },
+  });
+  const [buscaModelo, setBuscaModelo] = useState("");
+  const modelosEstoque = [...new Set([...(modelosQ.data ?? []), ...modelosVinc])]
+    .sort((a, b) => a.localeCompare(b))
+    .filter((m) => !buscaModelo.trim() || m.toLowerCase().includes(buscaModelo.trim().toLowerCase()));
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const { data: items = [], isLoading } = useQuery({
@@ -71,6 +85,7 @@ export function LiberacaoEquipamentoConfig() {
     setDescription("");
     setIsActive(true);
     setModelosVinc([]);
+    setBuscaModelo("");
   };
 
   const openCreate = () => {
@@ -241,14 +256,15 @@ export function LiberacaoEquipamentoConfig() {
               />
             </div>
             <div className="space-y-1">
-              <Label>Modelos no estoque (Disponibilidade Física)</Label>
+              <Label>Modelos do Estoque</Label>
               <p className="text-xs text-muted-foreground">
-                Marque os modelos que contam como este item. A disponibilidade mostrada na solicitação do menu Ações soma esses modelos.
+                Marque os modelos que contam como este item. A disponibilidade mostrada na solicitação do menu Ações soma os desses modelos que estão Disponíveis na Disponibilidade Física.
                 Sem nenhum marcado, o sistema tenta achar pelo nome do item.
               </p>
-              <div className="max-h-40 overflow-y-auto rounded-md border p-2 space-y-1">
-                {estoque.isLoading ? <Loader2 className="h-4 w-4 animate-spin" />
-                  : modelosEstoque.length === 0 ? <p className="text-xs text-muted-foreground">Nenhum modelo na Disponibilidade Física.</p>
+              <Input value={buscaModelo} onChange={(e) => setBuscaModelo(e.target.value)} placeholder="Buscar modelo" className="h-8" />
+              <div className="max-h-48 overflow-y-auto rounded-md border p-2 space-y-1">
+                {modelosQ.isLoading ? <Loader2 className="h-4 w-4 animate-spin" />
+                  : modelosEstoque.length === 0 ? <p className="text-xs text-muted-foreground">Nenhum modelo encontrado no Estoque.</p>
                   : modelosEstoque.map((m) => (
                     <label key={m} className="flex items-center gap-2 text-sm">
                       <input type="checkbox" checked={modelosVinc.includes(m)}
