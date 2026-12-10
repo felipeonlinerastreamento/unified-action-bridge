@@ -92,7 +92,7 @@ function MeuDesempenho() {
             key={`${operadorId}-${dias}`}
             dateFrom={periodo.de}
             dateTo={periodo.ate}
-            individual={{ operadorId, podeTrocar: false, anterior: valoresAnteriores.v, carregandoAnterior: valoresAnteriores.carregando }}
+            individual={{ operadorId, podeTrocar: false, anterior: valoresAnteriores.v, carregandoAnterior: valoresAnteriores.carregando, podeImprimir: gestor }}
           />
         )}
         {operadorId && (

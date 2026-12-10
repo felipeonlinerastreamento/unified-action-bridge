@@ -35,13 +35,15 @@ function nomeAnterior(de: string, ate: string) {
 
 const fmtRotulo = (k: string) => k.split("-").reverse().slice(0, 2).join("/");
 
-export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, dateFrom, dateTo }: {
+export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, dateFrom, dateTo, podeImprimir = false }: {
   valores: Valores | null;
   anterior: Valores | null;
   carregandoAnterior: boolean;
   detalhe: { semanas: Semana[]; dias: Semana[]; categorias: PorCategoria[]; horas: PorHora[] };
   dateFrom: string;
   dateTo: string;
+  /** Imprimir / salvar PDF só para gestor. */
+  podeImprimir?: boolean;
 }) {
   const hoje = dateFrom === dateTo;
   const ref = nomeAnterior(dateFrom, dateTo);
@@ -88,7 +90,7 @@ export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, 
               Comparação só com você mesmo: {hoje ? "hoje" : "este período"} × {ref}. {!carregandoAnterior && anterior ? `${melhorando.length} melhoraram, ${piorando.length} pioraram.` : ""}
             </div>
           </div>
-          <Button variant="outline" size="sm" className="print:hidden" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" />Imprimir / salvar PDF</Button>
+          {podeImprimir && <Button variant="outline" size="sm" className="print:hidden" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" />Imprimir / salvar PDF</Button>}
         </CardContent>
       </Card>
 

@@ -45,6 +45,8 @@ interface Props {
     /** Números do mesmo operador no período anterior, para mostrar se está melhorando ou piorando. */
     anterior?: ValoresOperador["valores"] | null;
     carregandoAnterior?: boolean;
+    /** Botão de imprimir (só gestor). */
+    podeImprimir?: boolean;
   };
 }
 
@@ -513,7 +515,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     ) : (
       <MinhaEvolucao
         valores={meusValores} anterior={individual.anterior ?? null} carregandoAnterior={!!individual.carregandoAnterior}
-        detalhe={detalheOperador(individual.operadorId)} dateFrom={dateFrom} dateTo={dateTo}
+        detalhe={detalheOperador(individual.operadorId)} dateFrom={dateFrom} dateTo={dateTo} podeImprimir={!!individual.podeImprimir}
       />
     );
   }
