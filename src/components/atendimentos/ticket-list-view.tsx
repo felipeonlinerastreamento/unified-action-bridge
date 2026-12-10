@@ -1,3 +1,4 @@
+import { responsavelDoChamado } from "@/lib/ticket-responsavel";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Building2, Clock, CheckCircle, MessageSquare, User, Layers, Package, MapPin, Bell, UserCheck } from "lucide-react";
@@ -66,7 +67,7 @@ export function TicketListView({ tickets, onSelect, profiles = [] }: TicketListV
                   {getStatusBadge(t.status)}
                   {getPriorityBadge(t.priority || "media")}
                   {(() => {
-                    const respId = t.assigned_to || t.opened_by || (Array.isArray(t.agent_user_ids) ? t.agent_user_ids[0] : null);
+                    const respId = responsavelDoChamado(t);
                     if (!respId) return null;
                     const respName = profiles.find((p) => p.user_id === respId)?.name || "Atribuído";
                     const respTitle = t.assigned_to

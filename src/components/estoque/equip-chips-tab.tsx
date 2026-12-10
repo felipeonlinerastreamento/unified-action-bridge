@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { ChipFornecedoresDialog, useFornecedoresChip } from "@/components/estoque/chip-fornecedores-dialog";
-import { fornecedorDoChip, iccidDe } from "@/lib/chip-fornecedor";
+import { fornecedorDoChip, iccidDe, separarChip } from "@/lib/chip-fornecedor";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -13,11 +14,13 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu, PackageCheck } from "lucide-react";
+import { Loader2, Link2, Unlink, Package, X, Search, Wifi, Pencil, Cpu, PackageCheck, UserMinus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
+import { chaveSerie, tecnicoNoEstoque } from "@/lib/disponibilidade";
+import { sincronizarDevolucoesSeuInstalador } from "@/lib/seu-instalador.functions";
 import { computeKpis, summaryByModel, isReady, hasTecnico, hasChip, normStatus } from "@/lib/estoque-kpis";
 import { vincularPlaca, desvincularChip, vincularChip, mapaPlacasEquipamentos } from "@/lib/estoque.functions";
 import type { TableColumn } from "@/lib/table-columns";
@@ -25,7 +28,7 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 
-export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string; acessorios?: string };
+export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string; operadoraChip?: string; acessorios?: string };
 
 export type PlacaInfo = { placa: string; cliente: string | null; secundario: boolean };
 
@@ -70,9 +73,12 @@ const COLUMNS: TableColumn<Row>[] = [
   { id: "cliente", label: "Cliente", value: (r) => r.raw?.Cliente ?? r.clienteVeiculo ?? r.raw?.Empresa },
   { id: "placa", label: "Placa", value: (r) => r.placa ?? r.raw?.Placa },
   { id: "status", label: "Status", value: (r) => r.raw?.Status },
-  { id: "serie", label: "Série/IMEI", value: (r) => r.equipamento ?? r.serie },
-  { id: "chip", label: "Chip", value: (r) => r.raw?.Chip },
+  { id: "equipamento", label: "Equipamento", value: (r) => r.equipamento ?? r.raw?.Equipamento ?? "" },
+  { id: "serie", label: "Número de série", value: (r) => r.serie ?? r.raw?.Serie ?? "" },
+  { id: "chip", label: "ICCID", value: (r) => separarChip(r.raw?.Chip).iccid },
+  { id: "linha", label: "Número da linha", value: (r) => separarChip(r.raw?.Chip).numero },
   { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
+  { id: "operadora", label: "Operadora", value: (r) => r.operadoraChip || "" },
   { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
   { id: "acessorios", label: "Acessórios", value: (r) => r.acessorios || "" },
   { id: "plataforma", label: "Plataforma", value: (r) => r.raw?.Plataforma },
@@ -111,31 +117,71 @@ export async function fetchAll(): Promise<Row[]> {
   return out;
 }
 
-export function EquipChipsTab() {
+export type FiltroEquipChips = { status?: string; modelo?: string; tec?: string; n: number };
+
+/**
+ * modo "tabela": só a tabela (aba Equipamentos e Chips). modo "resumo": só os números e o resumo por modelo
+ * (aba Resumo); clicar num número abre a tabela já filtrada (onFiltro).
+ */
+export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
+  modo?: "tabela" | "resumo"; filtro?: FiltroEquipChips | null; onFiltro?: (f: Omit<FiltroEquipChips, "n">) => void;
+} = {}) {
   const qc = useQueryClient();
   const { data: mirror = [], isLoading } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
   const { data: mapaFornecedor = {} } = useFornecedoresChip();
   // Fornecedor gravado no cadastro de chips (planilha) vale mais que a regra por faixa de ICCID.
-  const { data: fornecedorPorIccid = {} } = useQuery({
-    queryKey: ["estoque-chips-fornecedor"],
+  // Também traz a operadora do chip (Vivo, Claro…), gravada no cadastro de chips.
+  const { data: chipsPorIccid = { fornecedor: {}, operadora: {} } } = useQuery({
+    queryKey: ["estoque-chips-fornecedor-operadora"],
     staleTime: 60_000,
     queryFn: async () => {
-      const out: Record<string, string> = {};
+      const fornecedor: Record<string, string> = {};
+      const operadora: Record<string, string> = {};
       for (let de = 0; ; de += 1000) {
-        const { data } = await (supabase as any).from("estoque_chips").select("iccid, fornecedor").not("fornecedor", "is", null).range(de, de + 999);
-        for (const c of (data || []) as any[]) out[c.iccid] = c.fornecedor;
+        const { data } = await (supabase as any).from("estoque_chips").select("iccid, fornecedor, operadora").or("fornecedor.not.is.null,operadora.not.is.null").range(de, de + 999);
+        for (const c of (data || []) as any[]) {
+          if (c.fornecedor) fornecedor[c.iccid] = c.fornecedor;
+          if (c.operadora) operadora[c.iccid] = c.operadora;
+        }
         if (!data || data.length < 1000) break;
       }
-      return out;
+      return { fornecedor, operadora };
     },
   });
+  const fornecedorPorIccid = chipsPorIccid.fornecedor;
   const [editarFornecedores, setEditarFornecedores] = useState(false);
   const { data: kitPorEquip = {} } = useKitPorEquipamento();
+  // Situação física (Disponibilidade): devolvido na base = sem técnico, mesmo que o GSystem ainda mostre.
+  const { data: situacaoPorSerie = new Map<string, string>() } = useQuery({
+    queryKey: ["estoque-disponibilidade-situacao"],
+    staleTime: 60_000,
+    queryFn: async () => {
+      const m = new Map<string, string>();
+      for (let de = 0; ; de += 1000) {
+        const { data } = await (supabase as any).from("estoque_disponibilidade").select("serie, situacao").range(de, de + 999);
+        for (const d of (data || []) as any[]) m.set(chaveSerie(d.serie), d.situacao);
+        if (!data || data.length < 1000) break;
+      }
+      return m;
+    },
+  });
+  // Ao abrir, traz as devoluções já aceitas no Seu Instalador (mesma rotina da Disponibilidade Física).
+  const sincronizarDevolucoes = useServerFn(sincronizarDevolucoesSeuInstalador);
+  useEffect(() => {
+    sincronizarDevolucoes()
+      .then((r) => { if (r?.novas) qc.invalidateQueries({ queryKey: ["estoque-disponibilidade-situacao"] }); })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const rows = useMemo<Row[]>(() => mirror.map((r) => {
     const p = placaOf(placaMap, [r.codigo, r.equipamento, r.serie]);
-    return { ...r, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
-  }), [mirror, placaMap, mapaFornecedor, fornecedorPorIccid, kitPorEquip]);
+    const situacao = situacaoPorSerie.get(chaveSerie(r.equipamento ?? r.serie)) ?? situacaoPorSerie.get(chaveSerie(r.serie));
+    const tecnico = tecnicoNoEstoque(r.raw?.Tecnico, situacao);
+    const raw = tecnico === (r.raw?.Tecnico ?? null) ? r.raw : { ...r.raw, Tecnico: null, TecnicoGsystem: r.raw?.Tecnico };
+    return { ...r, raw, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), operadoraChip: chipsPorIccid.operadora[iccidDe(r.raw?.Chip)] || r.raw?.Operadora || "", acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
+  }), [mirror, placaMap, mapaFornecedor, chipsPorIccid, kitPorEquip, situacaoPorSerie]);
+  const mov = useMovimentacoesItem();
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
   const [fModelo, setFModelo] = useState("all");
@@ -163,29 +209,39 @@ export function EquipChipsTab() {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips-v4", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v6", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
   const pageRows = finalRows.slice(page * PAGE, (page + 1) * PAGE);
   const pages = Math.max(1, Math.ceil(finalRows.length / PAGE));
   const reset = () => setPage(0);
+  useEffect(() => {
+    if (!filtro) return;
+    setQ(""); setFStatus(filtro.status ?? "all"); setFModelo(filtro.modelo ?? "all"); setFTec(filtro.tec ?? "all"); setPage(0);
+  }, [filtro?.n]);
+  const abrir = (f: Omit<FiltroEquipChips, "n">) => {
+    if (modo === "resumo" && onFiltro) { onFiltro(f); return; }
+    setFStatus(f.status ?? "all"); setFModelo(f.modelo ?? "all"); setFTec(f.tec ?? "all"); reset();
+  };
 
   return (
     <div className="space-y-4">
+      {modo === "resumo" && (<>
+      <p className="text-sm text-muted-foreground">Equipamentos com chip no GSystem. Clique num número ou num modelo para abrir a lista em Equipamentos e Chips.</p>
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4">
-        <Kpi label="Prontos para instalação" hint="Equipamento + chip" value={kpis.ready} onClick={() => { setFStatus("pronto"); reset(); }} />
-        <Kpi label="Equipamentos com chip" value={pairs.length} onClick={() => { setFStatus("all"); setFTec("all"); setFModelo("all"); reset(); }} />
-        <Kpi label="Com técnicos" value={kpis.tecnico} onClick={() => { setFTec("com"); reset(); }} />
-        <Kpi label="Vinculados em veículos" value={kpis.linked} onClick={() => { setFStatus("Vinculado"); reset(); }} />
+        <Kpi label="Prontos para instalação" hint="Equipamento + chip" value={kpis.ready} onClick={() => abrir({ status: "pronto" })} />
+        <Kpi label="Equipamentos com chip" value={pairs.length} onClick={() => abrir({})} />
+        <Kpi label="Com técnicos" value={kpis.tecnico} onClick={() => abrir({ tec: "com" })} />
+        <Kpi label="Vinculados em veículos" value={kpis.linked} onClick={() => abrir({ status: "Vinculado" })} />
       </div>
 
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-base">Disponíveis por modelo</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           {summary.map((s) => (
-            <button key={s.modelo} onClick={() => { setFModelo(s.modelo); reset(); }}
-              className={`rounded-md border px-3 py-1.5 text-left text-xs hover:bg-muted ${fModelo === s.modelo ? "border-primary bg-muted" : ""}`}>
+            <button key={s.modelo} onClick={() => abrir({ modelo: s.modelo })}
+              className="rounded-md border px-3 py-1.5 text-left text-xs hover:bg-muted">
               <div className="font-semibold">{s.modelo}</div>
               <div className="text-muted-foreground">{s.ready} prontos com chip</div>
             </button>
@@ -193,12 +249,14 @@ export function EquipChipsTab() {
           {!summary.length && !isLoading && <p className="text-sm text-muted-foreground">Nenhum equipamento disponível.</p>}
         </CardContent>
       </Card>
+      </>)}
+      {modo === "tabela" && (<>
 
       <Card>
         <CardContent className="p-3 grid gap-2 md:grid-cols-4 lg:grid-cols-8">
           <div className="relative md:col-span-2 lg:col-span-4">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input className="pl-8" placeholder="Pesquisar ID, série/IMEI, chip, placa, cliente, técnico, modelo..." value={q} onChange={(e) => { setQ(e.target.value); reset(); }} />
+            <Input className="pl-8" placeholder="Pesquisar ID, equipamento, número de série, chip, placa, cliente, técnico, modelo..." value={q} onChange={(e) => { setQ(e.target.value); reset(); }} />
           </div>
           <Select value={fStatus} onValueChange={(v) => { setFStatus(v); reset(); }}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -255,15 +313,18 @@ export function EquipChipsTab() {
                 const x = r.raw ?? {};
                 const linked = !!r.placa || normStatus(x.Status) === "vinculado";
                 const cells: Record<string, React.ReactNode> = {
-                  serie: <TableCell key="serie" className="font-mono text-xs">{r.equipamento ?? r.serie}</TableCell>,
+                  equipamento: <TableCell key="equipamento" className="font-mono text-xs">{r.equipamento ?? r.raw?.Equipamento ?? "—"}</TableCell>,
+                  serie: <TableCell key="serie" className="font-mono text-xs">{r.serie ?? r.raw?.Serie ?? "—"}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-xs">{x.Modelo ?? "—"}</TableCell>,
                   acessorios: <TableCell key="acessorios" className="text-xs max-w-[200px] truncate" title={r.acessorios ?? ""}>{r.acessorios || "—"}</TableCell>,
-                  chip: <TableCell key="chip" className="text-xs max-w-[180px] truncate" title={x.Chip ?? ""}>{x.Chip ?? "—"}</TableCell>,
+                  chip: <TableCell key="chip" className="text-xs font-mono whitespace-nowrap" title={x.Chip ?? ""}>{separarChip(x.Chip).iccid || "—"}</TableCell>,
+                  linha: <TableCell key="linha" className="text-xs whitespace-nowrap">{separarChip(x.Chip).numero || "—"}</TableCell>,
                   fornecedor_chip: <TableCell key="fornecedor_chip" className="text-xs">{r.fornecedorChip || "—"}</TableCell>,
+                  operadora: <TableCell key="operadora" className="text-xs">{r.operadoraChip || "—"}</TableCell>,
                   status: <TableCell key="status"><Badge variant={linked ? "secondary" : "outline"}>{x.Status ?? "—"}</Badge></TableCell>,
                   placa: <TableCell key="placa" className="text-xs font-mono font-semibold">{r.placa ?? (placasLoading ? "…" : "—")}</TableCell>,
                   cliente: <TableCell key="cliente" className="text-xs max-w-[180px] truncate" title={x.Cliente ?? r.clienteVeiculo ?? ""}>{x.Cliente ?? r.clienteVeiculo ?? x.Empresa ?? "—"}</TableCell>,
-                  tecnico: <TableCell key="tecnico" className="text-xs">{tecName(x.Tecnico) || "—"}</TableCell>,
+                  tecnico: <TableCell key="tecnico" className="text-xs" title={x.TecnicoGsystem ? `Devolvido na base (o GSystem ainda mostra ${tecName(x.TecnicoGsystem)})` : undefined}>{tecName(x.Tecnico) || (x.TecnicoGsystem ? "Devolvido na base" : "—")}</TableCell>,
                   plataforma: <TableCell key="plataforma" className="text-xs">{x.Plataforma ?? "—"}</TableCell>,
                   acoes: (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
@@ -271,7 +332,7 @@ export function EquipChipsTab() {
                     </TableCell>
                   ),
                 };
-                return <TableRow key={r.codigo}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                return <TableRow key={r.codigo} {...mov.linha({ titulo: String(r.equipamento ?? r.serie ?? r.codigo), subtitulo: r.raw?.Modelo ?? null, codigo: r.codigo, serie: r.equipamento ?? r.serie, chip: [r.raw?.Chip, r.serie], placa: r.placa ?? r.raw?.Placa })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
               })}
             </TableBody>
           </Table>
@@ -286,6 +347,8 @@ export function EquipChipsTab() {
         </div>
       </div>
 
+      </>)}
+      {mov.dialog}
     </div>
   );
 }
@@ -432,7 +495,28 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
   const qc = useQueryClient();
   const [open, setOpen] = useState<null | "vincular-placa" | "desvincular-placa" | "desvincular-chip" | "vincular-chip" | "acessorio" | "desvincular-acessorio">(null);
   const { data: kitPorEquip = {} } = useKitPorEquipamento();
-  const { user, profile } = useAuth();
+  const { user, profile, hasRole } = useAuth();
+  const podeRetirarTecnico = hasRole("admin") || hasRole("gestor");
+  // Admin/gestor: tira o equipamento do técnico (volta para a base como "Entregue na base").
+  // Na tela o técnico some (a Disponibilidade Física manda); o GSystem e o Seu Instalador não são alterados.
+  const retirarDoTecnico = async () => {
+    if (!row) return;
+    const tecnico = tecName(row.raw?.Tecnico ?? row.raw?.TecnicoGsystem);
+    const serie = String(row.equipamento ?? row.serie ?? row.codigo);
+    if (!confirm(`Retirar ${serie} (${row.raw?.Modelo ?? "equipamento"}) do técnico ${tecnico || ""}?\n\nEle volta para a base como "Entregue na base" e passa pela manutenção antes de ser liberado.`)) return;
+    const agora = new Date().toISOString();
+    const { error } = await (supabase as any).from("estoque_disponibilidade").upsert({
+      serie, equipamento_codigo: row.codigo, modelo: row.raw?.Modelo ?? null, chip: row.raw?.Chip ?? null,
+      situacao: "entregue_base", origem: "laboratorio", chamado_id: null, liberacao_item_id: null,
+      tecnico_nome: tecnico || null,
+      observacao: `Retirado do técnico ${tecnico || "(sem nome)"} por ${profile?.name ?? "gestão"} em ${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`,
+      updated_at: agora,
+    }, { onConflict: "serie" });
+    if (error) return toast.error(error.message);
+    toast.success(`${serie} retirado do técnico: agora está como "Entregue na base".`);
+    ["estoque-disponibilidade", "estoque-disponibilidade-situacao"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+  };
+  const comTecnico = !!row && !!tecName(row.raw?.Tecnico);
   // Estoque › Disponibilidade Física: libera este equipamento (com chip) para qualquer atividade.
   const liberarDisponibilidade = async () => {
     if (!row) return;
@@ -487,6 +571,12 @@ export function EditMenu({ row, chip }: { row?: Row | null; chip?: string | null
               <DropdownMenuItem onSelect={() => setOpen("acessorio")}><Package className="h-4 w-4 mr-2" />Vincular acessório</DropdownMenuItem>
               <DropdownMenuItem disabled={!(kitPorEquip[String(row.codigo)]?.length)} onSelect={() => setOpen("desvincular-acessorio")}><Unlink className="h-4 w-4 mr-2" />Desvincular acessório</DropdownMenuItem>
               <DropdownMenuSeparator />
+              {podeRetirarTecnico && (
+                <DropdownMenuItem disabled={!comTecnico} onSelect={() => void retirarDoTecnico()}>
+                  <UserMinus className="h-4 w-4 mr-2" />Retirar do técnico
+                  {!comTecnico && <span className="ml-auto text-[10px] text-muted-foreground">sem técnico</span>}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem disabled={!temChip || linked} onSelect={() => void liberarDisponibilidade()}>
                 <PackageCheck className="h-4 w-4 mr-2" />Liberar para disponibilidade
                 {!temChip && <span className="ml-auto text-[10px] text-muted-foreground">sem chip</span>}

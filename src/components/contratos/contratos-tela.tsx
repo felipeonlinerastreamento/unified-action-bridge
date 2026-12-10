@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { type SignatarioAutentique } from "@/lib/contratos-signatarios";
+import { useMemo, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -43,10 +44,11 @@ type Contrato = {
   testemunhas: { nome: string; cpf: string; assinado_em: string; ip: string | null }[]; cancelado_motivo: string | null; created_at: string;
   provedor: "proprio" | "autentique"; provedor_documento_id: string | null; provedor_link: string | null; provedor_verificacao: string | null;
   provedor_sandbox: boolean; arquivo_assinado_url: string | null; assinatura_geo: string | null;
+  provedor_signatarios?: SignatarioAutentique[] | null; created_by?: string | null;
   pasta?: string | null;
   categoria?: "cliente" | "fornecedor" | null;
 };
-const COLS = "id, numero, status, cliente_nome, cliente_documento, dados, vigencia_inicio, vigencia_meses, renovacao_automatica, valor_mensal, valor_implantacao, signatario_nome, signatario_cpf, signatario_email, signatario_telefone, conteudo_html, hash_sha256, token, enviado_em, visualizado_em, assinado_em, assinatura_nome, assinatura_ip, assinatura_user_agent, assinatura_canal, contratada_assinado_nome, contratada_assinado_em, contratada_ip, testemunhas, cancelado_motivo, created_at, provedor, provedor_documento_id, provedor_link, provedor_verificacao, provedor_sandbox, arquivo_assinado_url, assinatura_geo";
+const COLS = "id, numero, status, cliente_nome, cliente_documento, dados, vigencia_inicio, vigencia_meses, renovacao_automatica, valor_mensal, valor_implantacao, signatario_nome, signatario_cpf, signatario_email, signatario_telefone, conteudo_html, hash_sha256, token, enviado_em, visualizado_em, assinado_em, assinatura_nome, assinatura_ip, assinatura_user_agent, assinatura_canal, contratada_assinado_nome, contratada_assinado_em, contratada_ip, testemunhas, cancelado_motivo, created_at, provedor, provedor_documento_id, provedor_link, provedor_verificacao, provedor_sandbox, arquivo_assinado_url, assinatura_geo, provedor_signatarios, created_by";
 
 const dh = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "—");
 const num = (s?: string) => { const n = Number(String(s ?? "").replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
@@ -415,6 +417,17 @@ function Detalhe({ contrato, onClose }: { contrato: Contrato; onClose: () => voi
   const [ocupado, setOcupado] = useState(false);
   const [cpfTest, setCpfTest] = useState("");
   const atualizar = () => { refetch(); refEv(); qc.invalidateQueries({ queryKey: ["contratos"] }); };
+  // Ao abrir um contrato do Autentique ainda em andamento, consulta o Autentique (o webhook pode não ter chegado).
+  useEffect(() => {
+    if (contrato.provedor !== "autentique" || !contrato.provedor_documento_id || contrato.status !== "enviado") return;
+    atualizarAut({ data: { id: contrato.id } }).then((r) => { if (r?.mudou) atualizar(); }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contrato.id]);
+  const { data: criador } = useQuery({
+    queryKey: ["contrato-criador", c.created_by],
+    enabled: !!c.created_by,
+    queryFn: async () => (await db.from("profiles").select("name").eq("user_id", c.created_by).maybeSingle()).data?.name as string | undefined,
+  });
   const url = typeof window !== "undefined" ? `${window.location.origin}/contrato/${c.token}` : "";
 
   const doEnviar = async () => {
@@ -466,7 +479,11 @@ function Detalhe({ contrato, onClose }: { contrato: Contrato; onClose: () => voi
           <div><div className="text-xs text-muted-foreground">Signatário</div>{c.signatario_nome} · CPF {mascararCpf(c.signatario_cpf || "")}</div>
           <div><div className="text-xs text-muted-foreground">Vigência</div>{c.vigencia_inicio ? `${formatDataBR(c.vigencia_inicio)} → ${formatDataBR(fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje))}${c.renovacao_automatica ? " (renova)" : ""}` : "—"}</div>
           <div><div className="text-xs text-muted-foreground">Aberto pelo cliente</div>{dh(c.visualizado_em)}</div>
+          <div><div className="text-xs text-muted-foreground">Enviado</div>{dh(c.enviado_em)}{c.provedor === "autentique" ? " pelo Autentique" : ""}</div>
+          <div><div className="text-xs text-muted-foreground">{(c.dados as any)?.importado ? "Importado por" : "Criado por"}</div>{criador ?? "—"}</div>
+          <div><div className="text-xs text-muted-foreground">Assinado pelo cliente</div>{c.assinado_em ? `${dh(c.assinado_em)}${c.assinatura_nome ? ` · ${c.assinatura_nome}` : ""}` : "aguardando"}</div>
         </div>
+        {c.provedor === "autentique" && (c.provedor_signatarios?.length ?? 0) > 0 && <QuemAssina lista={c.provedor_signatarios!} />}
         {c.status === "cancelado" && <p className="text-sm text-destructive">Cancelado: {c.cancelado_motivo}</p>}
         {(c.dados as any)?.importado && <AjusteImportado c={c} onSalvo={atualizar} />}
 
@@ -595,6 +612,38 @@ function Modelos() {
 }
 
 // ------------------------------------------------------------------ contratos importados do Autentique
+/** Lista de quem assina no Autentique: papel, situação e datas (atualizada a cada consulta). */
+function QuemAssina({ lista }: { lista: SignatarioAutentique[] }) {
+  const papel = (p: string) => (p === "contratada" ? "Online Rastreamento" : p === "contratante" ? "Cliente" : "Outro");
+  const situacaoDe = (s: SignatarioAutentique) =>
+    s.recusado_em ? <Badge variant="destructive">Recusou {dh(s.recusado_em)}</Badge>
+      : s.assinado_em ? <Badge className="bg-green-600">Assinou {dh(s.assinado_em)}</Badge>
+      : <Badge variant="outline" className="border-amber-500 text-amber-700">Pendente{s.visualizado_em ? ` (abriu ${dh(s.visualizado_em)})` : ""}</Badge>;
+  const temDetalhe = lista.some((s) => "assinado_em" in s);
+  const pendentes = lista.filter((s) => !s.assinado_em && !s.recusado_em && (s.acao ?? "SIGN") !== "APPROVE");
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-sm">Quem assina {temDetalhe && <span className="font-normal text-muted-foreground">· {pendentes.length ? `${pendentes.length} pendente(s)` : "todos assinaram"}</span>}</CardTitle></CardHeader>
+      <CardContent className="text-sm">
+        {!temDetalhe && <p className="text-xs text-muted-foreground mb-2">Consultando o Autentique para trazer a situação de cada pessoa…</p>}
+        <Table>
+          <TableHeader><TableRow><TableHead>Nome</TableHead><TableHead>E-mail</TableHead><TableHead>Assina por</TableHead><TableHead>Situação</TableHead></TableRow></TableHeader>
+          <TableBody>
+            {lista.map((s) => (
+              <TableRow key={s.public_id}>
+                <TableCell>{s.nome || "—"}</TableCell>
+                <TableCell className="text-xs">{s.email || "—"}</TableCell>
+                <TableCell className="text-xs">{papel(s.papel)}{s.acao && s.acao !== "SIGN" ? ` · ${s.acao === "APPROVE" ? "aprova" : "testemunha"}` : ""}</TableCell>
+                <TableCell>{temDetalhe ? situacaoDe(s) : "—"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
 function AjusteImportado({ c, onSalvo }: { c: Contrato; onSalvo: () => void }) {
   const ajustar = useServerFn(ajustarContratoImportado);
   const [f, setF] = useState({
@@ -602,6 +651,13 @@ function AjusteImportado({ c, onSalvo }: { c: Contrato; onSalvo: () => void }) {
     vigencia_inicio: c.vigencia_inicio ?? (c.assinado_em ? c.assinado_em.slice(0, 10) : ""), vigencia_meses: String(c.vigencia_meses || 12), renovacao: c.renovacao_automatica,
   });
   const [salvando, setSalvando] = useState(false);
+  // Busca o cliente no cadastro de Empresas (preenche o CNPJ).
+  const [busca, setBusca] = useState("");
+  const { data: empresas = [] } = useQuery({
+    queryKey: ["contrato-empresas", busca.trim().toLowerCase()],
+    enabled: busca.trim().length >= 3,
+    queryFn: async () => ((await db.from("companies").select("id, name, cnpj").ilike("name", `%${busca.trim()}%`).order("name").limit(15)).data ?? []) as { id: string; name: string; cnpj: string | null }[],
+  });
   const salvar = async () => {
     setSalvando(true);
     try {
@@ -613,7 +669,17 @@ function AjusteImportado({ c, onSalvo }: { c: Contrato; onSalvo: () => void }) {
     <Card><CardContent className="p-3 space-y-2 text-sm">
       <div className="font-medium">Importado do Autentique — complete cliente e vigência para os alertas de renovação</div>
       <div className="grid gap-2 sm:grid-cols-5 items-end">
-        <div className="sm:col-span-2"><Label>Cliente</Label><Input value={f.cliente_nome} onChange={(e) => setF({ ...f, cliente_nome: e.target.value })} /></div>
+        <div className="sm:col-span-2">
+          <Label>Cliente</Label>
+          <Input list={`empresas-${c.id}`} value={f.cliente_nome} placeholder="Digite para buscar em Empresas"
+            onChange={(e) => {
+              const v = e.target.value;
+              const emp = empresas.find((x) => x.name === v);
+              setF({ ...f, cliente_nome: v, ...(emp?.cnpj ? { cliente_documento: emp.cnpj } : {}) });
+              setBusca(v);
+            }} />
+          <datalist id={`empresas-${c.id}`}>{empresas.map((x) => <option key={x.id} value={x.name}>{x.cnpj ?? ""}</option>)}</datalist>
+        </div>
         <div><Label>CPF/CNPJ</Label><Input value={f.cliente_documento} onChange={(e) => setF({ ...f, cliente_documento: e.target.value })} /></div>
         <div><Label>Início vigência</Label><Input type="date" value={f.vigencia_inicio} onChange={(e) => setF({ ...f, vigencia_inicio: e.target.value })} /></div>
         <div><Label>Meses</Label><Input inputMode="numeric" value={f.vigencia_meses} onChange={(e) => setF({ ...f, vigencia_meses: e.target.value.replace(/\D/g, "") })} /></div>

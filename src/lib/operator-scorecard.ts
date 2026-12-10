@@ -8,7 +8,7 @@ export type Formato = "duracao" | "numero" | "decimal" | "pct" | "nota";
 export type MetricaId =
   | "tmpr" | "inicio" | "tma"
   | "resolvidos" | "porHora" | "mensagens" | "horas"
-  | "csat" | "reabertura"
+  | "csat" | "ces" | "reabertura"
   | "ociosidade" | "silencio"
   | "oportunidades" | "posvenda";
 
@@ -27,7 +27,7 @@ export type DefMetrica = {
 export const DIMENSOES: { id: Dimensao; rotulo: string; legenda: string }[] = [
   { id: "velocidade", rotulo: "Velocidade", legenda: "Nota de 0 a 100 de quão rápido você responde e atende: média das notas de Primeira resposta, Tempo até começar e TMA." },
   { id: "produtividade", rotulo: "Produtividade", legenda: "Nota de 0 a 100 do volume de trabalho: média das notas de Finalizados, Finalizados por hora logada e Mensagens enviadas." },
-  { id: "qualidade", rotulo: "Qualidade", legenda: "Nota de 0 a 100 da qualidade do atendimento: média das notas de Satisfação (CSAT) e Reabertura." },
+  { id: "qualidade", rotulo: "Qualidade", legenda: "Nota de 0 a 100 da qualidade do atendimento: média das notas de Satisfação (CSAT), Esforço do cliente (CES) e Reabertura." },
   { id: "disciplina", rotulo: "Disciplina", legenda: "Nota de 0 a 100 de cuidado com a fila: média das notas de Chats ociosos e Abertos sem interação agora." },
   { id: "negocio", rotulo: "Negócio", legenda: "Nota de 0 a 100 da geração de negócio: média das notas de Oportunidades no CRM e Contatos de pós-venda." },
 ];
@@ -72,7 +72,10 @@ export const METRICAS: DefMetrica[] = [
     legenda: "Total de horas em que você ficou logado no sistema no período. Só informativo: não entra na nota." },
   { id: "csat", rotulo: "Satisfação (CSAT)", dimensao: "qualidade", sentido: "maior", formato: "nota",
     sugestao: "Ouvir os atendimentos com nota baixa e treinar linguagem e confirmação de solução.",
-    legenda: "Média das notas que os clientes deram na pesquisa de satisfação dos atendimentos feitos por você. Quanto maior, melhor." },
+    legenda: "Média das notas (1 a 3) que os clientes deram na pesquisa de satisfação dos atendimentos feitos por você. Quanto maior, melhor." },
+  { id: "ces", rotulo: "Esforço do cliente (CES)", dimensao: "qualidade", sentido: "maior", formato: "nota",
+    legenda: "Média da pergunta de 1 a 7 enviada depois do CSAT: quão fácil foi para o cliente resolver o que precisava (7 = muito fácil). Quanto maior, menos esforço para o cliente.",
+    sugestao: "Resolver no primeiro contato, evitar pedir a mesma informação duas vezes e explicar o próximo passo com clareza." },
   { id: "reabertura", rotulo: "Reabertura", dimensao: "qualidade", sentido: "menor", formato: "pct",
     sugestao: "Confirmar com o cliente que o problema foi resolvido antes de finalizar.",
     legenda: "Percentual dos seus atendimentos que voltaram a ser abertos depois de finalizados (reabertos ÷ finalizados + reabertos). Quanto menor, melhor." },
@@ -267,4 +270,78 @@ export function comparacaoMedia(v: number | null | undefined, media: number | un
   if (Math.abs(rel) < 0.05) return "igual";
   const maior = v > media;
   return (sentido === "maior") === maior ? "melhor" : "pior";
+}
+
+/** Dia (AAAA-MM-DD) de uma data ISO, no fuso de São Paulo. */
+export function diaDe(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+export type Tendencia = { situacao: "melhorando" | "piorando" | "estavel" | "sem_dados"; variacao: number | null };
+
+/**
+ * Meu Desempenho: compara o operador com ele mesmo no período anterior de mesmo tamanho.
+ * Variação abaixo de 5% conta como estável; métricas neutras não têm melhor/pior.
+ */
+export function tendenciaPeriodo(atual: number | null | undefined, anterior: number | null | undefined, sentido: DefMetrica["sentido"]): Tendencia {
+  if (!temValor(atual) || !temValor(anterior)) return { situacao: "sem_dados", variacao: null };
+  const variacao = anterior === 0 ? (atual === 0 ? 0 : null) : (atual - anterior) / Math.abs(anterior);
+  const c = comparacaoMedia(atual, anterior, sentido);
+  if (c === "melhor") return { situacao: "melhorando", variacao };
+  if (c === "pior") return { situacao: "piorando", variacao };
+  return { situacao: "estavel", variacao };
+}
+
+/** Período anterior de mesmo tamanho (datas AAAA-MM-DD, inclusivas). */
+export function periodoAnterior(de: string, ate: string): { de: string; ate: string } {
+  const dia = 86_400_000;
+  const ini = Date.parse(`${de}T12:00:00Z`), fim = Date.parse(`${ate}T12:00:00Z`);
+  const n = Math.round((fim - ini) / dia) + 1;
+  const f = (t: number) => new Date(t).toISOString().slice(0, 10);
+  return { de: f(ini - n * dia), ate: f(ini - dia) };
+}
+
+export type SugestaoEvolucao = { id: string; tipo: "foco" | "atencao" | "manter"; titulo: string; texto: string };
+
+/** Limites fixos (não dependem de outras pessoas) para sugerir atenção mesmo sem piora. */
+const LIMITES_ATENCAO: { id: MetricaId; passou: (v: number) => boolean; motivo: string }[] = [
+  { id: "tmpr", passou: (v) => v > 5 * 60_000, motivo: "sua primeira resposta passa de 5 minutos" },
+  { id: "inicio", passou: (v) => v > 15 * 60_000, motivo: "você leva mais de 15 minutos para começar o atendimento" },
+  { id: "csat", passou: (v) => v < 2.5, motivo: "a satisfação está abaixo de 2,5 (escala de 1 a 3)" },
+  { id: "ces", passou: (v) => v < 5, motivo: "o esforço do cliente (CES) está abaixo de 5 (escala de 1 a 7)" },
+  { id: "reabertura", passou: (v) => v > 0.1, motivo: "mais de 10% dos atendimentos voltaram a abrir" },
+  { id: "ociosidade", passou: (v) => v > 0.2, motivo: "mais de 20% dos chats ficaram ociosos" },
+  { id: "silencio", passou: (v) => v > 0, motivo: "há atendimentos abertos sem interação agora" },
+];
+
+/**
+ * Sugestões para o próprio operador evoluir, sem comparar com outras pessoas:
+ * 1) o que piorou em relação ao período anterior; 2) o que passou de um limite fixo;
+ * 3) o que melhorou, para manter. Cada métrica aparece uma vez só.
+ */
+export function sugestoesEvolucao(atual: Partial<Record<MetricaId, number | null>> | null, anterior: Partial<Record<MetricaId, number | null>> | null): SugestaoEvolucao[] {
+  if (!atual) return [];
+  const out: SugestaoEvolucao[] = [];
+  const usados = new Set<MetricaId>();
+  const fmt = (id: MetricaId, v: number | null | undefined) => formatarValor(v, DEF[id].formato);
+  for (const m of METRICAS) {
+    if (m.sentido === "neutra" || !m.sugestao) continue;
+    const t = tendenciaPeriodo(atual[m.id], anterior?.[m.id], m.sentido);
+    if (t.situacao === "piorando") {
+      out.push({ id: m.id, tipo: "foco", titulo: m.rotulo, texto: `Foi de ${fmt(m.id, anterior?.[m.id])} para ${fmt(m.id, atual[m.id])}. ${m.sugestao}` });
+      usados.add(m.id);
+    }
+  }
+  for (const l of LIMITES_ATENCAO) {
+    const v = atual[l.id];
+    if (usados.has(l.id) || !temValor(v) || !l.passou(v)) continue;
+    out.push({ id: l.id, tipo: "atencao", titulo: DEF[l.id].rotulo, texto: `Atenção: ${l.motivo} (${fmt(l.id, v)}). ${DEF[l.id].sugestao}` });
+    usados.add(l.id);
+  }
+  for (const m of METRICAS) {
+    if (usados.has(m.id) || m.sentido === "neutra") continue;
+    const t = tendenciaPeriodo(atual[m.id], anterior?.[m.id], m.sentido);
+    if (t.situacao === "melhorando") out.push({ id: m.id, tipo: "manter", titulo: m.rotulo, texto: `Melhorou: ${fmt(m.id, anterior?.[m.id])} → ${fmt(m.id, atual[m.id])}. Continue assim.` });
+  }
+  return out;
 }

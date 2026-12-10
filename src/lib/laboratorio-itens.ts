@@ -20,16 +20,31 @@ export type Disponibilidade = {
   modelos: string[];
 };
 
+/** Item do catálogo (Configurações › Encaminhamento › Liberação de Equipamento). */
+export type ItemCatalogo = { name: string; description?: string | null; modelos_estoque?: string[] | null };
+
+const chaveModelo = (m: string | null | undefined) =>
+  String(m ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
 /**
- * Disponibilidade física de um item do catálogo: soma os equipamentos da
- * Disponibilidade Física cujo modelo tem o maior número de palavras em comum
- * com o nome do item.
+ * Disponibilidade física de um item do catálogo. Com modelos vinculados no
+ * cadastro do item, conta exatamente esses modelos; sem vínculo, usa os
+ * modelos com mais palavras em comum com o nome (e a descrição) do item.
  */
-export function disponibilidadeDoItem(itemName: string, estoque: ItemEstoque[]): Disponibilidade {
-  let melhor = 0;
-  for (const e of estoque) melhor = Math.max(melhor, semelhanca(itemName, e.modelo));
-  if (melhor === 0) return { controlado: false, disponivel: 0, reservado: 0, modelos: [] };
-  const doItem = estoque.filter((e) => semelhanca(itemName, e.modelo) === melhor);
+export function disponibilidadeDoItem(item: string | ItemCatalogo, estoque: ItemEstoque[]): Disponibilidade {
+  const it: ItemCatalogo = typeof item === "string" ? { name: item } : item;
+  const vinculados = new Set((it.modelos_estoque ?? []).map(chaveModelo).filter(Boolean));
+  let doItem: ItemEstoque[];
+  if (vinculados.size) {
+    doItem = estoque.filter((e) => vinculados.has(chaveModelo(e.modelo)));
+    if (!doItem.length) return { controlado: true, disponivel: 0, reservado: 0, modelos: [...(it.modelos_estoque ?? [])] };
+  } else {
+    const texto = `${it.name} ${it.description ?? ""}`;
+    let melhor = 0;
+    for (const e of estoque) melhor = Math.max(melhor, semelhanca(texto, e.modelo));
+    if (melhor === 0) return { controlado: false, disponivel: 0, reservado: 0, modelos: [] };
+    doItem = estoque.filter((e) => semelhanca(texto, e.modelo) === melhor);
+  }
   return {
     controlado: true,
     disponivel: doItem.filter((e) => e.situacao === "disponivel").length,

@@ -159,9 +159,11 @@ export function pendenciaAcao(a: {
   descricao: string;
 }): string | null {
   if (a.tipo !== "troca_chip" && a.tipo !== "reparo" && !placaValida(a.placa)) return "Informe a placa.";
+  // Instalação é sempre placa nova: não consulta o GSystem, só pede marca e modelo.
+  if (a.tipo === "instalacao" && !a.veiculoNovo) return "Informe a marca e o modelo do veículo.";
   if (a.tipo === "instalacao" || a.tipo === "troca_equipamento") {
-    if (a.placaExiste === null) return "Consulte a placa no GSystem.";
-    if (!a.placaExiste && !a.veiculoNovo) return "Placa não existe no GSystem: preencha o cadastro do veículo.";
+    if (a.tipo === "troca_equipamento" && a.placaExiste === null) return "Consulte a placa no GSystem.";
+    if (a.tipo === "troca_equipamento" && !a.placaExiste) return "Placa não existe no GSystem.";
     if (!a.equipamento) return "Escolha o equipamento.";
     if (!a.equipamento.chip && !a.chipEscolhido) return "Equipamento sem chip: escolha um chip para vincular.";
     if (a.equipamento.placa && placaNormal(a.equipamento.placa) !== placaNormal(a.placa)) return `O equipamento está na placa ${a.equipamento.placa}. Desvincule antes.`;
@@ -203,4 +205,28 @@ export function notaDaAcao(a: {
   if (a.descricao?.trim()) l.push(`Obs.: ${a.descricao.trim()}`);
   l.push("Atualizado no GSystem e no Estoque. Seu Instalador não atualizado (sem OS ligada).");
   return l.join("\n");
+}
+
+/**
+ * Números da conversa que podem ser série/IMEI de equipamento: sequências de 6 a 20 dígitos (aceita
+ * espaço, ponto ou hífen no meio), sem telefone (10–13 dígitos começando com 55 ou DDD seguido de 9) nem
+ * ICCID de chip (começa com 8955). Mais recentes primeiro, sem repetir. O servidor confere quais existem.
+ */
+export function detectarSeries(textos: (string | null | undefined)[], max = 10): string[] {
+  const vistos: string[] = [];
+  for (let i = textos.length - 1; i >= 0 && vistos.length < max; i--) {
+    const t = textos[i];
+    if (!t) continue;
+    const achados = t.match(/\d[\d .-]{4,24}\d/g) ?? [];
+    for (const a of achados.reverse()) {
+      const d = a.replace(/\D/g, "");
+      if (d.length < 6 || d.length > 20) continue;
+      if (d.startsWith("8955")) continue;
+      if (d.length >= 12 && d.length <= 13 && d.startsWith("55")) continue;
+      if ((d.length === 10 || d.length === 11) && /^[1-9]{2}9?\d{8}$/.test(d) && !/^\d{2}0/.test(d)) continue;
+      if (!vistos.includes(d)) vistos.push(d);
+      if (vistos.length >= max) break;
+    }
+  }
+  return vistos;
 }

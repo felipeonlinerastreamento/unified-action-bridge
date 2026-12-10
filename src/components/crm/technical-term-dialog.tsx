@@ -39,11 +39,13 @@ interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   allowedTypes?: TechnicalServiceType[];
+  /** Tipo de serviço já escolhido ao abrir (ex.: comunicado pelo menu Ações); o termo padrão desse tipo vem marcado. */
+  tipoInicial?: string;
   ticket?: TermTicketPrefill | null;
   onCreated?: () => void;
 }
 
-export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedProp, ticket, onCreated }: Props) {
+export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedProp, ticket, onCreated, tipoInicial }: Props) {
   const qc = useQueryClient();
   const create = useServerFn(createTechnicalTerm);
   // Termos cadastrados em Configurações > CRM (novos termos aparecem aqui sozinhos).
@@ -78,7 +80,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
 
   useEffect(() => {
     if (!open) return;
-    setType(isFixedServiceType(requiredTermKey) ? requiredTermKey : "");
+    setType(isFixedServiceType(requiredTermKey) ? requiredTermKey : (tipoInicial ?? ""));
     setTermKey("");
     setCompanyId(ticket?.companyId ?? null);
     setClientName(ticket?.clientName ?? "");
@@ -104,7 +106,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
   // Quando o catálogo termina de carregar, marca o termo padrão (se houver).
   useEffect(() => {
     if (open && termsLoaded && !termKey) {
-      const def = defaultTermFor(type, termTypes, requiredTermKey);
+      const def = defaultTermFor(type || tipoInicial || "", termTypes, requiredTermKey);
       if (def) setTermKey(def);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -274,7 +276,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
                 <p className="text-sm font-medium flex items-center gap-1.5"><Package className="h-4 w-4" /> Itens para o Laboratório</p>
                 <p className="text-xs text-muted-foreground">O chamado entra na fila do Laboratório com estes itens, sem sair da fila do Agendamento. A disponibilidade vem do Estoque › Disponibilidade Física.</p>
                 {itens.map((i, idx) => {
-                  const d = textoDisponibilidade(disponibilidadeDoItem(i.itemName, estoque), i.quantity);
+                  const d = textoDisponibilidade(disponibilidadeDoItem(catalogo.find((c) => c.id === i.itemId) ?? i.itemName, estoque), i.quantity);
                   return (
                     <div key={`${i.itemId}-${idx}`} className="flex items-center gap-2 text-sm">
                       <span className="flex-1 truncate">{i.quantity}x {i.itemName}</span>
@@ -290,7 +292,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
                     <SelectTrigger className="flex-1 min-w-[200px]" aria-label="Item"><SelectValue placeholder="Escolha o equipamento ou acessório" /></SelectTrigger>
                     <SelectContent>
                       {catalogo.map((c) => {
-                        const d = textoDisponibilidade(disponibilidadeDoItem(c.name, estoque));
+                        const d = textoDisponibilidade(disponibilidadeDoItem(c, estoque));
                         return <SelectItem key={c.id} value={c.id}>{c.name} — {d.texto}</SelectItem>;
                       })}
                     </SelectContent>

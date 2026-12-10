@@ -12,6 +12,7 @@ interface Props {
   term: {
     id: string; status: string; responsible_phone?: string | null; responsible_email?: string | null; superseded_by?: string | null;
     responsible_name?: string | null; client_name?: string | null; plate?: string | null; address?: string | null;
+    service_label?: string | null; service_type?: string | null;
   };
   onNewTerm: () => void;
   onDialogChange?: (open: boolean) => void;

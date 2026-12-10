@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
@@ -55,6 +56,7 @@ const COLUMNS: TableColumn<EquipRow>[] = [
 export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
+  const mov = useMovimentacoesItem();
   const syncFn = useServerFn(triggerGsystemEquipamentosSync);
 
   const { data: rows = [], isLoading } = useQuery({
@@ -208,7 +210,7 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
                     observacao: <TableCell key="observacao" className="text-xs max-w-[220px] truncate" title={r.observacao ?? ""}>{r.observacao ?? "—"}</TableCell>,
                     synced: <TableCell key="synced" className="text-xs whitespace-nowrap">{r.synced_at ? new Date(r.synced_at).toLocaleString("pt-BR") : "—"}</TableCell>,
                   };
-                  return <TableRow key={r.codigo}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                  return <TableRow key={r.codigo} {...mov.linha({ titulo: String(r.serie ?? r.display_name ?? r.codigo), subtitulo: r.equipamento ?? null, codigo: r.codigo, serie: r.serie })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
                 })}
               </TableBody>
             </Table>
@@ -220,6 +222,7 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
           )}
         </CardContent>
       </Card>
+      {mov.dialog}
     </div>
   );
 }

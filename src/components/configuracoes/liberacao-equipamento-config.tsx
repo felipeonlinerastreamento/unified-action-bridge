@@ -29,12 +29,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Package, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
+import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
+import { disponibilidadeDoItem, textoDisponibilidade } from "@/lib/laboratorio-itens";
 
 interface CatalogItem {
   id: string;
   name: string;
   description: string | null;
   is_active: boolean;
+  modelos_estoque?: string[] | null;
 }
 
 export function LiberacaoEquipamentoConfig() {
@@ -44,6 +47,24 @@ export function LiberacaoEquipamentoConfig() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isActive, setIsActive] = useState(true);
+  // Modelos da Disponibilidade Física que contam como este item (disponibilidade no menu Ações).
+  const [modelosVinc, setModelosVinc] = useState<string[]>([]);
+  const estoque = useDisponibilidade(true);
+  // Todos os modelos do módulo Estoque (equipamentos do GSystem + Disponibilidade Física), não só os já liberados.
+  const modelosQ = useQuery({
+    queryKey: ["estoque-modelos"],
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc("estoque_modelos");
+      if (!error) return ((data ?? []) as { modelo: string }[]).map((r) => r.modelo);
+      // Sem a função (migração não aplicada): usa só a Disponibilidade Física.
+      return [...new Set((estoque.data ?? []).map((e) => e.modelo).filter(Boolean) as string[])];
+    },
+  });
+  const [buscaModelo, setBuscaModelo] = useState("");
+  const modelosEstoque = [...new Set([...(modelosQ.data ?? []), ...modelosVinc])]
+    .sort((a, b) => a.localeCompare(b))
+    .filter((m) => !buscaModelo.trim() || m.toLowerCase().includes(buscaModelo.trim().toLowerCase()));
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const { data: items = [], isLoading } = useQuery({
@@ -63,6 +84,8 @@ export function LiberacaoEquipamentoConfig() {
     setName("");
     setDescription("");
     setIsActive(true);
+    setModelosVinc([]);
+    setBuscaModelo("");
   };
 
   const openCreate = () => {
@@ -75,13 +98,14 @@ export function LiberacaoEquipamentoConfig() {
     setName(item.name);
     setDescription(item.description || "");
     setIsActive(item.is_active);
+    setModelosVinc(item.modelos_estoque ?? []);
     setDialogOpen(true);
   };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error("Informe o nome do item");
-      const payload = { name: name.trim(), description: description.trim(), is_active: isActive };
+      const payload = { name: name.trim(), description: description.trim(), is_active: isActive, modelos_estoque: modelosVinc };
       if (editing) {
         const { error } = await supabase
           .from("liberacao_equipamento_items" as any)
@@ -155,6 +179,7 @@ export function LiberacaoEquipamentoConfig() {
               <TableRow>
                 <TableHead>Nome</TableHead>
                 <TableHead>Descrição</TableHead>
+                <TableHead>Disponibilidade física</TableHead>
                 <TableHead>Ativo</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
@@ -165,6 +190,18 @@ export function LiberacaoEquipamentoConfig() {
                   <TableCell className="font-medium">{it.name}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
                     {it.description || "—"}
+                  </TableCell>
+                  <TableCell className="text-xs">
+                    {(() => {
+                      const d = disponibilidadeDoItem(it, estoque.data ?? []);
+                      const t = textoDisponibilidade(d);
+                      return (
+                        <span className={t.tom === "falta" ? "text-destructive" : t.tom === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>
+                          {t.texto}
+                          {d.modelos.length > 0 && <span className="block text-muted-foreground">{(it.modelos_estoque?.length ? "Vinculado: " : "Pelo nome: ") + d.modelos.join(", ")}</span>}
+                        </span>
+                      );
+                    })()}
                   </TableCell>
                   <TableCell>
                     {it.is_active ? (
@@ -217,6 +254,25 @@ export function LiberacaoEquipamentoConfig() {
                 placeholder="Detalhes do item (opcional)"
                 rows={3}
               />
+            </div>
+            <div className="space-y-1">
+              <Label>Modelos do Estoque</Label>
+              <p className="text-xs text-muted-foreground">
+                Marque os modelos que contam como este item. A disponibilidade mostrada na solicitação do menu Ações soma os desses modelos que estão Disponíveis na Disponibilidade Física.
+                Sem nenhum marcado, o sistema tenta achar pelo nome do item.
+              </p>
+              <Input value={buscaModelo} onChange={(e) => setBuscaModelo(e.target.value)} placeholder="Buscar modelo" className="h-8" />
+              <div className="max-h-48 overflow-y-auto rounded-md border p-2 space-y-1">
+                {modelosQ.isLoading ? <Loader2 className="h-4 w-4 animate-spin" />
+                  : modelosEstoque.length === 0 ? <p className="text-xs text-muted-foreground">Nenhum modelo encontrado no Estoque.</p>
+                  : modelosEstoque.map((m) => (
+                    <label key={m} className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={modelosVinc.includes(m)}
+                        onChange={() => setModelosVinc((l) => (l.includes(m) ? l.filter((x) => x !== m) : [...l, m]))} />
+                      {m}
+                    </label>
+                  ))}
+              </div>
             </div>
             <div className="flex items-center gap-2">
               <Switch checked={isActive} onCheckedChange={setIsActive} />

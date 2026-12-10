@@ -1,3 +1,4 @@
+import { textoDoPadrao } from "@/lib/padrao-servicos";
 import { useState, useCallback, useEffect } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,6 +67,7 @@ import { TicketReminderSection } from "./ticket-reminder-section";
 import { TicketAgentsSection } from "./ticket-agents-section";
 import { TicketTrackingSection } from "./ticket-tracking-section";
 import { TicketLiberacaoSection } from "./ticket-liberacao-section";
+import { TicketCadastroVeiculoSection } from "./ticket-cadastro-veiculo-section";
 import { TicketSuprimentoSection } from "./ticket-suprimento-section";
 import { TicketCompraEquipamentoSection } from "./ticket-compra-equipamento-section";
 import { TicketPurchaseSection } from "./ticket-purchase-section";
@@ -328,7 +330,7 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
       if (!ticket?.company_id) return [] as any[];
       const { data } = await supabase
         .from("company_service_templates" as any)
-        .select("id, name, description, position")
+        .select("id, name, description, position, liberacao_item_id")
         .eq("company_id", ticket.company_id)
         .order("position");
       return (data as any[]) || [];
@@ -1547,12 +1549,12 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
                         <p className="text-xs font-semibold uppercase tracking-wide text-amber-900 dark:text-amber-200">
                           {tpl.name || "Padrão"}
                         </p>
-                        {tpl.description && ticket.status !== "finalizado" && (
+                        {(tpl.description || tpl.liberacao_item_id) && ticket.status !== "finalizado" && (
                           <Button
                             size="sm"
                             variant="ghost"
                             className="h-7 text-xs"
-                            onClick={() => appendTemplateToNotes(tpl.description)}
+                            onClick={() => appendTemplateToNotes(textoDoPadrao(tpl))}
                           >
                             Inserir nas observações
                           </Button>
@@ -1588,6 +1590,7 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
             <DetailRow label="Reaberto em" value={ticket.reopened_at ? new Date(ticket.reopened_at).toLocaleString("pt-BR") : null} />
 
             <TicketTrackingSection ticketId={ticket.id} trackingCode={ticket.tracking_code || null} />
+            <TicketCadastroVeiculoSection ticketId={ticket.id} />
             <TicketLiberacaoSection ticket={ticket} userId={userId} onRefetch={onRefetch} />
             <TicketPurchaseSection ticket={ticket} userId={userId} onRefetch={onRefetch} />
             <TicketSuprimentoSection ticket={ticket} userId={userId} onRefetch={onRefetch} />
@@ -1751,7 +1754,8 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
                         openedBy: userId,
                       });
                       if (res.success) {
-                        toast.success(`Chamado aberto para o setor ${res.sectorName}`);
+                        if (res.jaExistia) toast.info(`Já existe um chamado aberto no setor ${res.sectorName} para este atendimento.`);
+                                else toast.success(`Chamado aberto para o setor ${res.sectorName}`);
                         queryClient.invalidateQueries({ queryKey: ["service-tickets"] });
                         onRefetch();
                       } else {

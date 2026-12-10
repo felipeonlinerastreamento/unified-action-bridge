@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AppLayout } from "@/components/app-layout";
 import { useAuth } from "@/hooks/use-auth";
-import { listarSolicitacoes, listarTecnicos } from "@/lib/seu-instalador.functions";
+import { listarSolicitacoes, listarSolicitacoesOnline, listarTecnicos } from "@/lib/seu-instalador.functions";
 import { SolicitacaoDetalhesDialog } from "@/components/agenda/solicitacao-detalhes-dialog";
 import { OsDetalhesDialog } from "@/components/agenda/os-detalhes-dialog";
 import { SolicitarServicoDialog } from "@/components/agenda/solicitar-servico-dialog";
@@ -50,7 +50,7 @@ const ALL = "__all__";
 
 const STATUS_CHIPS: { key: string; label: string; match: string[] }[] = [
   { key: "pendentes", label: "Pendentes", match: ["pendente"] },
-  { key: "aprovadas", label: "Aprovadas", match: ["aprovad"] },
+  { key: "aprovadas", label: "Confirmadas", match: ["aprovad"] },
   { key: "recusadas", label: "Recusadas", match: ["recusad", "rejeit"] },
   { key: "canceladas", label: "Canceladas", match: ["cancel"] },
   { key: "todas", label: "Todas", match: [] },
@@ -67,7 +67,7 @@ function AgendaSolicitacoesPage() {
 }
 
 function AgendaSolicitacoes() {
-  const fetchAtividades = useServerFn(listarSolicitacoes);
+  const fetchAtividades = useServerFn(listarSolicitacoesOnline);
   const fetchTecnicos = useServerFn(listarTecnicos);
   const { hasRole } = useAuth();
   const canEdit = hasRole("admin") || hasRole("gestor");
@@ -82,9 +82,10 @@ function AgendaSolicitacoes() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const atividadesQuery = useQuery({
-    queryKey: ["si-solicitacoes-lista", from, to],
-    queryFn: () => fetchAtividades({ data: { page: 1, pageSize: 100 } }),
+    queryKey: ["si-solicitacoes-lista"],
+    queryFn: () => fetchAtividades({ data: {} }),
     staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
   const tecnicosQuery = useQuery({
@@ -102,8 +103,9 @@ function AgendaSolicitacoes() {
     return activities.filter((a: any) => {
       const status = String(a?.status ?? "").toLowerCase();
       if (chip && chip.match.length > 0 && !chip.match.some((m) => status.includes(m))) return false;
+      // Pendentes (em aberto) aparecem sempre; as demais pelo período.
       const ref = String(a?.createdAt ?? a?.desiredAt ?? "").slice(0, 10);
-      if (ref && (ref < from || ref > to)) return false;
+      if (!status.includes("pendente") && ref && (ref < from || ref > to)) return false;
       if (term) {
         const haystack = [
           pick(a, ["identifier", "title"], ""),
@@ -225,7 +227,8 @@ function AgendaSolicitacoes() {
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((a: any) => {
             const raw = String(a?.status ?? "");
-            const st = { ...statusStyle(raw), label: raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "—" };
+            const NOMES: Record<string, string> = { pendente: "Pendente (aguardando confirmação)", aprovada: "Confirmada (OS criada)", rejeitada: "Recusada", cancelada: "Cancelada" };
+            const st = { ...statusStyle(raw), label: NOMES[raw.toLowerCase()] ?? (raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : "—") };
             const cliente = pick(a, ["clientName"], "") || pick(a?.client ?? {}, ["name", "nome"], "Cliente");
             const servico =
               pick(a, ["serviceTypeName", "title"], "") || pick(a?.serviceType ?? {}, ["name", "nome"], "");

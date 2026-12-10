@@ -52,3 +52,13 @@ describe("column visibility and export", () => {
     assert.deepEqual(sheet.rows, [[1, "Disponível"], [2, "Vinculado"]]);
   });
 });
+
+import { expect, test } from "bun:test";
+import { contemTexto as _contem, matchesFilter as _mf } from "./table-columns";
+test("filtro de texto ignora hífen e espaço (placa)", () => {
+  expect(_contem("ABC-1D23", "abc1d23")).toBe(true);
+  expect(_contem("ABC1D23", "ABC-1D")).toBe(true);
+  expect(_contem("ABC 1234", "c12")).toBe(true);
+  expect(_contem("ABC1D23", "XYZ")).toBe(false);
+  expect(_mf("HGA-0102", { text: "hga0102" })).toBe(true);
+});

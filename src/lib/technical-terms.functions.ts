@@ -156,15 +156,13 @@ const sendFields = {
 };
 
 // ============== EQUIPE (logado) ==============
-export const createTechnicalTerm = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({
+const createTermSchema = z.object({
     serviceType: z.enum(FIXED_SERVICE_TYPES.map((t) => t.key) as [string, ...string[]], { message: "Escolha Instalação, Retirada ou Manutenção." }),
     termType: z.string().trim().regex(/^[a-z0-9_]{2,40}$/, "Escolha o termo de aceite."),
     ticketId: z.string().uuid().nullable().optional(),
     companyId: z.string().uuid().nullable().optional(),
     clientName: z.string().trim().max(200).optional().default(""),
-    plate: z.string().trim().max(20).optional().default(""),
+    plate: z.string().trim().max(400).optional().default(""),
     equipmentId: z.string().trim().max(100).optional().default(""),
     address: z.string().trim().max(500).optional().default(""),
     responsibleName: z.string().trim().min(2, "Informe o nome do responsável pela frota.").max(200),
@@ -181,12 +179,29 @@ export const createTechnicalTerm = createServerFn({ method: "POST" })
     // Retirada: data prevista de retorno do equipamento ao Laboratório.
     retornoPrevisto: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     ...sendFields,
-  }).parse(d))
-  .handler(async ({ data, context }) => {
+  });
+export type CreateTermInput = z.infer<typeof createTermSchema>;
+
+export const createTechnicalTerm = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => createTermSchema.parse(d))
+  .handler(async ({ data, context }) => criarTermoTecnicoCore(context, data));
+
+/**
+ * Cria e envia o termo. `checklistInterno`: o checklist da equipe fica fora do termo (o cliente não vê;
+ * usado pela solicitação de serviço feita na conversa, que guarda o checklist à parte).
+ */
+export async function criarTermoTecnicoCore(
+  context: { supabase: any; userId: string },
+  data: CreateTermInput,
+  opts: { checklistInterno?: boolean } = {},
+) {
     const { supabase, userId } = context;
-    const itensLab = normalizarItens(data.itensLaboratorio.map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity })));
+    // Itens/retorno do Laboratório vêm do formulário do termo; a solicitação do menu Ações (checklistInterno)
+    // grava os dela à parte e chama sem esses campos.
+    const itensLab = normalizarItens((data.itensLaboratorio ?? []).map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity })));
     if ((itensLab.length || data.retornoPrevisto) && !data.ticketId) throw new Error("Itens para o Laboratório só podem ser pedidos a partir de um chamado.");
-    if (pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
+    if (!opts.checklistInterno && pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
     if (!data.sendWhatsapp && !data.sendEmail) throw new Error("Escolha WhatsApp e/ou e-mail para enviar o termo.");
     if (data.sendWhatsapp && !hasPhoneDigits(data.responsiblePhone)) throw new Error("Informe um WhatsApp válido com DDD.");
     if (data.sendEmail && !isValidEmail(data.responsibleEmail)) throw new Error("Informe um e-mail válido.");
@@ -211,10 +226,10 @@ export const createTechnicalTerm = createServerFn({ method: "POST" })
       }
     }
 
-    const missing = missingChecklistItems(cfg.checklist, data.checklist);
+    const missing = opts.checklistInterno ? [] : missingChecklistItems(cfg.checklist, data.checklist);
     if (missing.length) throw new Error(`Marque o checklist antes de enviar: ${missing.join(", ")}.`);
     // Grava exatamente o que o atendente marcou (auditoria do checklist).
-    const checklist: ChecklistItem[] = cfg.checklist.map((label) => ({
+    const checklist: ChecklistItem[] = opts.checklistInterno ? [] : cfg.checklist.map((label) => ({
       label,
       checked: data.checklist.some((i) => i.label.trim() === label.trim() && i.checked),
     }));
@@ -278,7 +293,7 @@ export const createTechnicalTerm = createServerFn({ method: "POST" })
       }
     }
     return { id: term.id as string, url: res.url, sent: res.sent, errors: res.errors };
-  });
+}
 
 export const resendTechnicalTerm = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -332,7 +347,7 @@ export async function assertSchedulingAllowed(context: { supabase: any; userId: 
 }
 
 /** Marca o termo como enviado para agendamento (filtro "Enviadas"). */
-export async function markTermScheduled(termId: string, userId: string, kind: string, result: any) {
+export async function markTermScheduled(termId: string, userId: string, kind: string, result: any, dataServico?: string | null) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const ref = result?.data?.id ?? result?.id ?? result?.data?.requestId ?? null;
   const { data: term } = await supabaseAdmin.from("technical_service_terms").update({
@@ -349,6 +364,20 @@ export async function markTermScheduled(termId: string, userId: string, kind: st
       comment_type: "status_change",
       content: `Termo ${termNumberLabel(term.seq, await protocolOfTicket(supabaseAdmin, term.ticket_id))} enviado para agendamento no Seu Instalador${ref ? ` (ref. ${ref})` : ""}.`,
     });
+    // A data do serviço vira a data de liberação dos equipamentos no Laboratório.
+    const dia = /^\d{4}-\d{2}-\d{2}/.exec(String(dataServico ?? ""))?.[0];
+    if (dia) {
+      await supabaseAdmin.from("service_tickets").update({ liberacao_date: dia } as any).eq("id", term.ticket_id);
+      // Agendamento direto: a data já é a da OS (a rotina si-datas-servico só comenta se mudar depois).
+      if (kind === "agendamento") {
+        await supabaseAdmin.from("technical_service_terms")
+          .update({ si_data_servico: new Date(String(dataServico)).toISOString(), si_os_id: ref ? String(ref) : null } as any).eq("id", termId);
+      }
+      await supabaseAdmin.from("ticket_comments").insert({
+        ticket_id: term.ticket_id, user_id: userId, comment_type: "status_change",
+        content: `Data de liberação no Laboratório: ${dia.split("-").reverse().join("/")} (data do serviço${kind === "agendamento" ? " programado na timeline" : " solicitado"}).`,
+      });
+    }
   }
 }
 
@@ -423,9 +452,12 @@ export const respondToTerm = createServerFn({ method: "POST" })
     decision: z.enum(["accept", "reject"]),
     name: z.string().trim().max(120).optional().default(""),
     note: z.string().trim().max(1000).optional().default(""),
+    evidencia: z.unknown().optional(),
   }).parse(d))
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { limparEvidencia } = await import("./termo-evidencia");
+    const evidencia = limparEvidencia(data.evidencia);
     const { data: t } = await supabaseAdmin.from("technical_service_terms")
       .select("id, status, responsible_name, created_by, ticket_id, seq, service_type, service_label, plate, client_name")
       .eq("token", data.token).maybeSingle();
@@ -439,7 +471,7 @@ export const respondToTerm = createServerFn({ method: "POST" })
     const cpf = onlyDigits(data.cpf);
     const responderName = (data.name || t.responsible_name || "Responsável").slice(0, 120);
     const status = statusAfterDecision(data.decision);
-    const { data: updated, error } = await supabaseAdmin.from("technical_service_terms").update({
+    const base = {
       status,
       responded_at: new Date().toISOString(),
       responder_name: responderName,
@@ -447,7 +479,14 @@ export const respondToTerm = createServerFn({ method: "POST" })
       responder_note: data.note || null,
       responder_ip: getRequestHeader("cf-connecting-ip") || getRequestHeader("x-forwarded-for")?.split(",")[0]?.trim() || null,
       responder_user_agent: (getRequestHeader("user-agent") || "").slice(0, 300) || null,
-    }).eq("id", t.id).eq("status", "pendente").select("id");
+    };
+    let { data: updated, error } = await supabaseAdmin.from("technical_service_terms")
+      .update({ ...base, responder_device: evidencia.dispositivo ?? null, responder_geo: evidencia.localizacao ?? null } as any)
+      .eq("id", t.id).eq("status", "pendente").select("id");
+    // Banco sem as colunas novas (migração 0132 ainda não aplicada): grava sem a evidência extra.
+    if (error && /responder_(device|geo)/.test(error.message || "")) {
+      ({ data: updated, error } = await supabaseAdmin.from("technical_service_terms").update(base).eq("id", t.id).eq("status", "pendente").select("id"));
+    }
     if (error) throw new Error("Não foi possível registrar sua resposta. Tente novamente.");
     if (!updated?.length) throw new Error("Este termo já foi respondido.");
 
@@ -458,7 +497,28 @@ export const respondToTerm = createServerFn({ method: "POST" })
         ticket_id: t.ticket_id, user_id: null, comment_type: "status_change", content: summary,
       });
     }
-    if (settings.notify_creator && t.created_by) {
+    // Relatório de evidência (PDF) anexado ao chamado; falha aqui não impede a resposta do cliente.
+    try {
+      const { gerarRelatorioTermo } = await import("./termo-evidencia.server");
+      const rel = await gerarRelatorioTermo(supabaseAdmin, t.id);
+      if (rel && t.ticket_id) {
+        await supabaseAdmin.from("ticket_comments").insert({
+          ticket_id: t.ticket_id, user_id: null, comment_type: "status_change",
+          content: `📎 Relatório de ${data.decision === "accept" ? "aceite" : "recusa"} do termo anexado: ${rel.fileName}`,
+        });
+      }
+    } catch (e) {
+      console.warn("[termo] relatório de evidência falhou:", (e as Error)?.message ?? e);
+    }
+    // Solicitação feita pela conversa: aviso na própria conversa e roteamento (aceite → Agendamento; recusa → quem abriu).
+    let tratadoPelaConversa = false;
+    try {
+      const { aposRespostaDoTermo } = await import("./solicitacao-servico.functions");
+      tratadoPelaConversa = await aposRespostaDoTermo(supabaseAdmin, t.id, data.decision, summary);
+    } catch (e) {
+      console.warn("[termo] aviso na conversa falhou:", (e as Error)?.message ?? e);
+    }
+    if (!tratadoPelaConversa && settings.notify_creator && t.created_by) {
       await supabaseAdmin.from("notifications").insert({
         user_id: t.created_by,
         type: "technical_term",
@@ -468,6 +528,22 @@ export const respondToTerm = createServerFn({ method: "POST" })
       });
     }
     return { ok: true, status };
+  });
+
+/** Gera (de novo) o relatório de aceite/recusa e anexa ao chamado. Serve também para termos respondidos antes do relatório existir. */
+export const gerarRelatorioTermoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    // Lê com o usuário (RLS de staff) para garantir acesso ao termo.
+    const { data: term } = await context.supabase.from("technical_service_terms").select("id, responded_at").eq("id", data.id).maybeSingle();
+    if (!term) throw new Error("Termo não encontrado.");
+    if (!term.responded_at) throw new Error("O cliente ainda não respondeu este termo.");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { gerarRelatorioTermo } = await import("./termo-evidencia.server");
+    const rel = await gerarRelatorioTermo(supabaseAdmin, data.id);
+    if (!rel) throw new Error("Não foi possível gerar o relatório.");
+    return rel;
   });
 
 // ============== CATÁLOGO DE CATEGORIAS ==============

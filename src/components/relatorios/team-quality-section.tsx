@@ -283,6 +283,7 @@ export function TeamQualitySection({
     // CSAT
     const csatAcc: Record<string, { sum: number; n: number }> = {};
     csat.forEach((c) => {
+      if (c.score == null) return; // linha só com CES
       if (!matchesOperator(c.operator_user_id)) return;
       if (!matchesDay(brtDay(c.created_at))) return;
       const uid = c.operator_user_id as string;

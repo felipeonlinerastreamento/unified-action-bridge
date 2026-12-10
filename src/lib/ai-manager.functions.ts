@@ -124,7 +124,7 @@ async function collectCustomersAggregate(periodDays: number): Promise<CustomersA
     .limit(5000);
   const csatByPhone = new Map<string, number[]>();
   for (const c of csat || []) {
-    if (!c.phone) continue;
+    if (!c.phone || c.score == null) continue; // linha só com CES
     const arr = csatByPhone.get(c.phone) || [];
     arr.push(c.score);
     csatByPhone.set(c.phone, arr);
@@ -238,7 +238,7 @@ async function collectOperatorsAggregate(periodDays: number): Promise<OperatorsA
   }
 
   for (const c of csat || []) {
-    if (!c.operator_user_id) continue;
+    if (!c.operator_user_id || c.score == null) continue; // linha só com CES
     const entry = opMap.get(c.operator_user_id) || { sector: null, attendances: 0, handlingMins: [], csats: [], reopened: 0 };
     entry.csats.push(c.score);
     opMap.set(c.operator_user_id, entry);

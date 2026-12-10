@@ -170,6 +170,13 @@ import {
   type TesteEquipamentoData,
 } from "@/hooks/use-teste-equipamento-settings";
 import { TesteEquipamentoFields } from "@/components/atendimentos/teste-equipamento-fields";
+import { AvisoChamadosPlaca } from "@/components/atendimentos/aviso-chamados-placa";
+import { ProtocoloTesteCampo, type ProtocoloTeste, type ResultadoTeste } from "@/components/central/protocolo-teste-campo";
+import { recordTechTestResult } from "@/lib/technical-terms.functions";
+import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
+import { EnviarAoSeuInstalador } from "@/components/central/acoes-equipamento";
+import type { TermPrefill } from "@/components/agenda/solicitacoes-registrar";
+import { useServerFn as useServerFnSi } from "@tanstack/react-start";
 import {
   LiberacaoEquipamentoFields,
   validateLiberacaoItems,
@@ -180,7 +187,7 @@ import { isLiberacaoCategory, useSubcategoryEquipmentModelsWithFallback } from "
 import { escalateToGestao as escalateToGestaoHelper } from "@/lib/escalate-gestao";
 import { TechnicalTermDialog, type TermTicketPrefill } from "@/components/crm/technical-term-dialog";
 import { ChatTermButton } from "@/components/crm/chat-term-button";
-import { allowedServiceTypes, TERM_STATUS_LABELS, type TechnicalServiceType, type TechnicalTermStatus } from "@/lib/technical-terms";
+import { allowedServiceTypes, fixedServiceLabel, type FixedServiceType, TERM_STATUS_LABELS, type TechnicalServiceType, type TechnicalTermStatus } from "@/lib/technical-terms";
 import { useAttendanceEventSettings, useSlaBandChangeNotifier } from "@/hooks/use-attendance-events";
 import {
   AlertDialog,
@@ -459,18 +466,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [showFinalizeConfirm, setShowFinalizeConfirm] = useState(false);
   const [finalizarOutraEmpresa, setFinalizarOutraEmpresa] = useState(false);
   const [painelAgendar, setPainelAgendar] = useState(false);
-  // Central de Agendamento: Lista (chat) ou Kanban; lembrado no navegador.
+  // Lista (chat) ou Kanban, no Chat e na Central de Agendamento; cada um lembrado no navegador.
+  const chaveVisao = modoAgendamento ? "agendamento.visao" : "chat.visao";
   const [visaoAgendamento, setVisaoAgendamento] = useState<"lista" | "kanban">("lista");
   useEffect(() => {
-    try { if (localStorage.getItem("agendamento.visao") === "kanban") setVisaoAgendamento("kanban"); } catch { /* sem armazenamento */ }
-  }, []);
+    try { setVisaoAgendamento(localStorage.getItem(chaveVisao) === "kanban" ? "kanban" : "lista"); } catch { /* sem armazenamento */ }
+  }, [chaveVisao]);
   const { openChat: abrirFlutuante, closeChat: fecharFlutuante } = useFloatingChats();
   // Finalizar pelo Kanban ou pelo balão: seleciona a conversa (sem trocar de visão) e, quando os dados
   // dela carregam, abre a mesma finalização da Central.
   const [finalizarPendente, setFinalizarPendente] = useState<string | null>(null);
   const trocarVisao = (v: "lista" | "kanban") => {
     setVisaoAgendamento(v);
-    try { localStorage.setItem("agendamento.visao", v); } catch { /* sem armazenamento */ }
+    try { localStorage.setItem(chaveVisao, v); } catch { /* sem armazenamento */ }
   };
   const [showFinalizeReview, setShowFinalizeReview] = useState(false);
   const [finalizeNotes, setFinalizeNotes] = useState("");
@@ -490,6 +498,12 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
   const [showTeDialog, setShowTeDialog] = useState(false);
   const [teData, setTeData] = useState<TesteEquipamentoData>(EMPTY_TESTE_EQUIPAMENTO);
+  const [teProtocolo, setTeProtocolo] = useState<ProtocoloTeste | null>(null);
+  // Termo aceito e conversa finalizada: oferece o envio ao Seu Instalador ali mesmo.
+  const situacaoServicoFn = useServerFnSi(situacaoServicoDaConversa);
+  const [siOferta, setSiOferta] = useState<{ prefill: TermPrefill; protocolo: string | null } | null>(null);
+  const [siAberto, setSiAberto] = useState(false);
+  const [teResultado, setTeResultado] = useState<ResultadoTeste>("");
   const [showLiberacaoDialog, setShowLiberacaoDialog] = useState(false);
   const [liberacaoItems, setLiberacaoItems] = useState<LiberacaoLineItem[]>([]);
   const [liberacaoDate, setLiberacaoDate] = useState<string>("");
@@ -2198,7 +2212,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     }
   };
 
-  const [termPrompt, setTermPrompt] = useState<{ prefill: TermTicketPrefill; types: TechnicalServiceType[] } | null>(null);
+  const [termPrompt, setTermPrompt] = useState<{ prefill: TermTicketPrefill; types?: TechnicalServiceType[]; tipoInicial?: string } | null>(null);
 
   // Ao escolher no chat uma categoria que exige termo técnico (ex.: Serviço
   // Técnico), abre na hora o formulário do termo para envio do aceite ao
@@ -2206,13 +2220,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   // agora (em aberto) para o termo ficar ligado a ele.
   const termFlowBusyRef = useRef(false);
   const finalizeAfterTermRef = useRef<{ notes?: string; tipoPendencia?: string; skipClosingMessage?: boolean } | null>(null);
-  const openTermFlowForCategory = useCallback(async (key: string) => {
+  // tipoServico: aberto pelo menu Ações (comunicado de instalação/retirada/manutenção) — não muda a categoria
+  // de um chamado que já existe e restringe o termo àquele tipo de serviço.
+  const openTermFlowForCategory = useCallback(async (key: string, tipoServico?: FixedServiceType) => {
     const cat = tiposPendencia.find((t) => t.Key === key);
-    if (!cat || cat.termType === "none" || !selectedChatId || !chatDetail) return;
+    if (!tipoServico && (!cat || cat.termType === "none")) return;
+    if (!selectedChatId || !chatDetail) return;
     if (termFlowBusyRef.current) return;
     termFlowBusyRef.current = true;
     try {
-      const label = cat.Descricao || key;
+      const label = cat?.Descricao || fixedServiceLabel(tipoServico) || key;
       let tk: any = currentTicket;
       if (!tk) {
         const { data: existingRaw } = await supabase
@@ -2264,7 +2281,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           }
           refetchTicket();
         })();
-      } else if ((tk.category || "") !== label) {
+      } else if (!tipoServico && (tk.category || "") !== label) {
         await supabase.from("service_tickets").update({ category: label } as any).eq("id", tk.id);
       }
 
@@ -2277,7 +2294,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       refetchTicket();
       const active = activeTerms?.[0] as { status: TechnicalTermStatus } | undefined;
       if (active) {
-        toast.info(`Este chamado já tem termo técnico (${TERM_STATUS_LABELS[active.status]}). Acompanhe pelo botão "Ver termo" na conversa.`);
+        toast.info(`Este chamado já tem termo técnico (${TERM_STATUS_LABELS[active.status]}). Para agendar outro serviço (outra placa), use Ações › Serviço técnico: ele abre um protocolo novo.`, { duration: 8000 });
         return;
       }
       setTermPrompt({
@@ -2289,7 +2306,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           contactName: tk.contact_name ?? chatDetail.contact?.name ?? chatDetail.description ?? null,
           contactPhone: tk.contact_phone ?? contactPhone ?? null,
         },
-        types: allowedServiceTypes(cat.termType, []),
+        types: tipoServico ? undefined : allowedServiceTypes(cat!.termType, []),
+        tipoInicial: tipoServico,
       });
     } catch (e: any) {
       toast.error(e?.message || "Erro ao abrir o termo técnico.");
@@ -2332,6 +2350,30 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             if (cat.Key) void openTermFlowForCategory(cat.Key);
             throw new Error(`A categoria "${cat.Descricao}" exige termo de serviço técnico. Envie o termo — a conversa será encerrada em seguida.`);
           }
+          pendingResolve = true;
+          status = "A resolver";
+        }
+      }
+
+      // Chamado de serviço técnico (solicitação pelo menu Ações ou termo enviado) fica aberto até o teste de
+      // equipamento ser finalizado com este protocolo: encerrar a conversa deixa o chamado "A resolver".
+      if ((currentTicket as any)?.tech_stage && (currentTicket as any)?.status !== "finalizado" && !linkedId) {
+        pendingResolve = true;
+        status = "A resolver";
+      }
+
+      // Instalação em placa nova registrada pelo menu Ações: o cadastro no GSystem fica para Atendimentos
+      // completar, então o protocolo fica obrigatoriamente "A resolver".
+      let cadastrosPendentes: { id: string; placa: string }[] = [];
+      if (selectedChatId) {
+        const { data: pend } = await (supabase as any)
+          .from("cadastros_veiculo_pendentes")
+          .select("id, placa")
+          .eq("chat_id", selectedChatId)
+          .eq("status", "pendente")
+          .is("ticket_id", null);
+        cadastrosPendentes = pend ?? [];
+        if (cadastrosPendentes.length) {
           pendingResolve = true;
           status = "A resolver";
         }
@@ -2535,6 +2577,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       // clicked "Finalizar" — the chat MUST be closed regardless of side-effects.
       try {
       const activeTicket = currentTicket || ticketForProtocol;
+      if (activeTicket && cadastrosPendentes.length) {
+        const { error: cpErr } = await (supabase as any)
+          .from("cadastros_veiculo_pendentes")
+          .update({ ticket_id: activeTicket.id })
+          .in("id", cadastrosPendentes.map((c) => c.id));
+        if (cpErr) console.error("[Finalize] Falha ao ligar o cadastro pendente ao protocolo:", cpErr.message);
+        if (!(activeTicket as any).plate) {
+          await supabase.from("service_tickets").update({ plate: cadastrosPendentes[0].placa } as any).eq("id", activeTicket.id);
+        }
+      }
       if (activeTicket && finalizeCompanyId && activeTicket.company_id !== finalizeCompanyId) {
         const { error: compErr } = await supabase
           .from("service_tickets")
@@ -2898,14 +2950,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       // Carrega configuração de CSAT primeiro para decidir o que enviar.
       let csatEnabled = false;
       let csatMessage = "";
+      let cesPrimeiro = false; // CES ligado: pergunta o esforço primeiro, o CSAT vem depois (webhook)
       try {
         const { data: csat } = await supabase
           .from("csat_settings" as any)
-          .select("is_enabled, message")
+          .select("*")
           .maybeSingle();
         if (csat && (csat as any).is_enabled && (csat as any).message) {
           csatEnabled = true;
           csatMessage = (csat as any).message as string;
+          if ((csat as any).ces_ativo && (csat as any).ces_message) {
+            cesPrimeiro = true;
+            csatMessage = (csat as any).ces_message as string;
+          }
         }
       } catch (e) {
         console.warn("[Finalize] Failed to load CSAT settings", e);
@@ -2944,6 +3001,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             protocol: ticketForProtocol ? formatTicketProtocol(ticketForProtocol, chatDetail?.protocol || selectedChatId) : null,
             operator_user_id: user?.id || null,
             operator_name: profile?.name || null,
+            ...(cesPrimeiro ? { etapa: "ces" } : {}),
           });
         } catch (csatErr: any) {
           console.warn("[Finalize] CSAT step failed:", csatErr?.message);
@@ -3204,6 +3262,17 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         }
       }
 
+      // Teste de equipamento finalizado com o técnico: liga ao protocolo de abertura e grava o resultado
+      // (o Administrativo finaliza depois sem pedir o protocolo).
+      if (teProtocolo && teResultado && ticketRef?.id && isTesteEquipamentoCategory((ticketRef as any).category, teSettings)) {
+        try {
+          const r = await recordTechTestResult({ data: { testTicketId: ticketRef.id, protocolId: teProtocolo.id, result: teResultado } });
+          if (r.finalized) toast.success(`Protocolo #${teProtocolo.protocol_number} finalizado (serviço concluído).`);
+        } catch (e: any) {
+          toast.error(`Teste encaminhado, mas não liguei ao protocolo #${teProtocolo.protocol_number}: ${e?.message ?? "erro"}. Ligue no chamado.`);
+        }
+      }
+
       if (result?.pendingResolve) {
         const proto = ticketRef ? formatTicketProtocol(ticketRef as any, chatDetail?.protocol || selectedChatId) : null;
         toast.success(proto ? `Marcado como "A resolver" — protocolo #${proto} continua aberto` : 'Marcado como "A resolver" — protocolo continua aberto');
@@ -3213,6 +3282,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             ? `Atendimento finalizado — também foram abertos os protocolos ${result.protocolosExtras.map((p: string) => `#${p}`).join(", ")}`
             : "Atendimento finalizado",
         );
+      }
+      if (selectedChatId) {
+        const chatFinalizado = selectedChatId;
+        void situacaoServicoFn({ data: { chatId: chatFinalizado } })
+          .then((sit: any) => {
+            if (sit?.termoStatus === "aceito" && sit?.chamadoAberto && sit?.prefill) setSiOferta({ prefill: sit.prefill as TermPrefill, protocolo: sit.protocolo ?? null });
+          })
+          .catch(() => {});
       }
       if (selectedChatId) fecharFlutuante(selectedChatId);
       setSelectedChatId("");
@@ -3228,6 +3305,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setVariosChamados(false);
 
       setTeData(EMPTY_TESTE_EQUIPAMENTO);
+      setTeProtocolo(null);
+      setTeResultado("");
       setLiberacaoItems([]);
       setLiberacaoDate("");
       setSkipClosingMessage(false);
@@ -3560,7 +3639,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 <WifiOff className="h-3 w-3" /> Desconectado
               </Badge>
             ) : null}
-            {modoAgendamento && (
+            {(
               <div className="inline-flex rounded-md border bg-muted/40 p-0.5" role="tablist" aria-label="Visão">
                 {(["lista", "kanban"] as const).map((v) => (
                   <button
@@ -3614,9 +3693,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               </Button>
             </CardContent>
           </Card>
-        ) : modoAgendamento && visaoAgendamento === "kanban" ? (
+        ) : visaoAgendamento === "kanban" ? (
           <div className="flex h-[calc(100vh-10rem)]">
             <AgendamentoKanban
+              quadro={modoAgendamento ? "agendamento" : "chat"}
               chats={allChats}
               onAbrir={(id) => {
                 // Kanban: a conversa abre em balão flutuante (dá para abrir várias, ampliar ou tela toda)
@@ -3794,10 +3874,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               ) : (
                 <>
                   {/* Chat header — barra essencial + cascata expansível */}
-                  <div className="border-b bg-muted/30">
+                  <div className="@container group/barra border-b bg-muted/30" data-aberto={headerExpanded ? "true" : "false"}>
                     {/* Linha 1: identidade + ações primárias */}
-                    <div className="p-2 sm:p-3 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 sm:gap-3 min-w-[9rem] flex-1">
+                    <div className="p-2 sm:p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 sm:gap-3 min-w-[7rem] flex-1">
                         {!showLeftPanel && (
                           <Button
                             variant="ghost"
@@ -3888,8 +3968,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           )}
                         </div>
                       </div>
-                       {/* Ações: quebram de linha em vez de sair da tela (o botão de expandir fica sempre visível). */}
-                       <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+                       <div className="flex flex-wrap items-center justify-end gap-1 min-w-0 group-data-[aberto=true]/barra:basis-full group-data-[aberto=true]/barra:justify-start">
                         <Button
                           variant="outline"
                           size="sm"
@@ -3899,7 +3978,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           className="gap-1 h-8"
                         >
                           <History className="h-4 w-4" />
-                          <span className="hidden 2xl:inline">Histórico</span>
+                          <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Histórico</span>
                         </Button>
                         {isAdmin && !ehOutraEmpresa && (
                           <Button
@@ -3916,7 +3995,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                                 openedBy: session?.user?.id || null,
                               });
                               if (res.success) {
-                                toast.success(`Chamado aberto para o setor ${res.sectorName}`);
+                                if (res.jaExistia) toast.info(`Já existe um chamado aberto no setor ${res.sectorName} para este atendimento.`);
+                                else toast.success(`Chamado aberto para o setor ${res.sectorName}`);
                                 queryClient.invalidateQueries({ queryKey: ["service-tickets"] });
                               } else {
                                 toast.error(res.error || "Falha ao abrir chamado de Gestão");
@@ -3925,7 +4005,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             className="gap-1 h-8"
                           >
                             <ShieldAlert className="h-4 w-4" />
-                            <span className="hidden 2xl:inline">Gestão</span>
+                            <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Gestão</span>
                           </Button>
                          )}
                         {session?.user?.id && assignedOperatorId !== session.user.id && (
@@ -3954,12 +4034,22 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             className="gap-1 h-8"
                           >
                             <UserPlus className="h-4 w-4" />
-                            <span className="hidden 2xl:inline">Atribuir a mim</span>
+                            <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Atribuir a mim</span>
                           </Button>
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
                         {selectedChatId && !ehOutraEmpresa && (
-                          <MenuAcoesEquipamento chatId={selectedChatId} clienteDoc={(companyLookup as any)?.cnpj ?? null} />
+                          <MenuAcoesEquipamento
+                            chatId={selectedChatId}
+                            clienteDoc={(companyLookup as any)?.cnpj ?? null}
+                            clienteNome={(companyLookup as any)?.name ?? null}
+                            channelId={selectedChannelId || null}
+                            companyId={companyLookup?.id ?? null}
+                            contactName={chatDetail?.contact?.name || chatDetail?.description || null}
+                            contactPhone={contactPhone || null}
+                            placas={[ticketPlate, ...[...detectedPlates].reverse()].filter(Boolean)}
+                            textos={messages.map((m) => m.text)}
+                          />
                         )}
                         {ehOutraEmpresa && /instalador/i.test(empresaDaConversa) && (
                           <Button
@@ -3970,7 +4060,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             className="gap-1 h-8"
                           >
                             <CalendarPlus className="h-4 w-4" />
-                            <span className="hidden sm:inline">Agendar</span>
+                            <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Agendar</span>
                           </Button>
                         )}
                         <Button
@@ -4014,7 +4104,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           className="gap-1 h-8"
                         >
                           <CheckCircle2 className="h-4 w-4" />
-                          <span className="hidden sm:inline">Finalizar</span>
+                          <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Finalizar</span>
                         </Button>
                         <Button
                           variant="ghost"
@@ -6077,6 +6167,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 detectadas={detectedPlates}
                 semVariosChamados={!!linkedTicketId}
               />
+              {!linkedTicketId && <AvisoChamadosPlaca placas={placasFinalizar} excluirIds={[currentTicket?.id]} />}
             </div>
 
             {(() => {
@@ -6326,6 +6417,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 let notesToSend = finalizeNotes || "";
                 if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
                   notesToSend = buildTesteEquipamentoNotes(teData, notesToSend);
+                  if (teProtocolo) notesToSend = `${notesToSend}\nProtocolo de abertura: #${teProtocolo.protocol_number}${teResultado ? ` (${teResultado === "concluido" ? "serviço concluído" : "teste parcial"})` : ""}`.trim();
                 }
                 // Várias placas num chamado só: todas vão na observação.
                 const abrirVarios = !linkedTicketId && variosChamados && placasFinalizar.length > 1;
@@ -6380,6 +6472,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               onChange={setTeData}
               settings={teSettings}
             />
+            <ProtocoloTesteCampo protocolo={teProtocolo} resultado={teResultado} onChange={(p, r) => { setTeProtocolo(p); setTeResultado(r); }} />
           </div>
           <div className="flex justify-end gap-2 mt-2">
             <Button variant="outline" onClick={() => setShowTeDialog(false)}>
@@ -6392,6 +6485,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   toast.error(err);
                   return;
                 }
+                if (!teProtocolo) { toast.error("Informe o protocolo de abertura do serviço."); return; }
+                if (!teResultado) { toast.error("Escolha o resultado do teste: Teste parcial ou Serviço concluído."); return; }
                 setShowTeDialog(false);
                 setShowFinalizeConfirm(true);
               }}
@@ -6401,6 +6496,28 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!siOferta && !siAberto} onOpenChange={(o) => { if (!o && !siAberto) setSiOferta(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Enviar a solicitação ao Seu Instalador?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O cliente aceitou o termo{siOferta?.protocolo ? ` do protocolo #${siOferta.protocolo}` : ""}. A descrição já vai com o número do protocolo e o cliente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setSiOferta(null)}>Depois</AlertDialogCancel>
+            <AlertDialogAction onClick={(e) => { e.preventDefault(); setSiAberto(true); }}>Enviar ao Seu Instalador</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {siOferta && siAberto && (
+        <EnviarAoSeuInstalador
+          term={siOferta.prefill}
+          onClose={() => { setSiAberto(false); setSiOferta(null); }}
+          onDone={() => { setSiAberto(false); setSiOferta(null); }}
+        />
+      )}
 
       {/* Liberação de Equipamento Dialog (gate before finalize) */}
       <Dialog
@@ -6931,7 +7048,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         onFinalizar={(id) => pedirFinalizar(id)}
         onOpenInPanel={(id) => {
           // Na Central de Agendamento em Kanban, "abrir no painel" mostra a Lista só agora (o Kanban continua salvo).
-          if (modoAgendamento) {
+          if (modoAgendamento || visaoAgendamento === "kanban") {
             selecionarConversa(id);
             setVisaoAgendamento("lista");
           } else {
@@ -6954,6 +7071,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           open={!!termPrompt}
           onOpenChange={(v) => { if (!v) { setTermPrompt(null); finalizeAfterTermRef.current = null; } }}
           allowedTypes={termPrompt.types}
+          tipoInicial={termPrompt.tipoInicial}
           ticket={termPrompt.prefill}
           onCreated={() => {
             setTermPrompt(null);

@@ -6,6 +6,8 @@ export interface LiberacaoCatalogItem {
   name: string;
   description: string | null;
   is_active: boolean;
+  /** Modelos da Disponibilidade Física que contam como este item. */
+  modelos_estoque?: string[] | null;
 }
 
 export interface TicketLiberacaoItem {
@@ -37,7 +39,7 @@ export function useLiberacaoCatalog(enabled = true) {
     queryFn: async (): Promise<LiberacaoCatalogItem[]> => {
       const { data, error } = await supabase
         .from("liberacao_equipamento_items" as any)
-        .select("id, name, description, is_active")
+        .select("*")
         .eq("is_active", true)
         .order("name");
       if (error) throw error;

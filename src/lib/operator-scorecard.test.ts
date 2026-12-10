@@ -63,3 +63,40 @@ test("motivoQuadrante: sem perfil, sem motivo", () => {
   const um = montarBoletins([opQ("x", 3, 4)]);
   assert.equal(motivoQuadrante(um[0], um), null);
 });
+
+import { diaDe, periodoAnterior, tendenciaPeriodo } from "./operator-scorecard.ts";
+
+test("Meu Desempenho: período anterior tem o mesmo tamanho", () => {
+  assert.deepEqual(periodoAnterior("2026-12-09", "2026-12-09"), { de: "2026-12-08", ate: "2026-12-08" });
+  assert.deepEqual(periodoAnterior("2026-12-03", "2026-12-09"), { de: "2026-11-26", ate: "2026-12-02" });
+});
+
+test("Meu Desempenho: tendência respeita o sentido da métrica", () => {
+  assert.equal(tendenciaPeriodo(20, 10, "maior").situacao, "melhorando");
+  assert.equal(tendenciaPeriodo(20, 10, "menor").situacao, "piorando");
+  assert.equal(tendenciaPeriodo(10.2, 10, "maior").situacao, "estavel");
+  assert.equal(tendenciaPeriodo(5, null, "maior").situacao, "sem_dados");
+  assert.equal(tendenciaPeriodo(5, 10, "neutra").situacao, "estavel");
+  assert.ok(Math.abs((tendenciaPeriodo(15, 10, "maior").variacao ?? 0) - 0.5) < 1e-9);
+});
+
+test("Meu Desempenho: dia no fuso de São Paulo", () => {
+  assert.equal(diaDe("2026-12-10T02:00:00Z"), "2026-12-09");
+});
+
+import { sugestoesEvolucao } from "./operator-scorecard.ts";
+
+test("Meu Desempenho: sugestões para evoluir sem comparar com outras pessoas", () => {
+  const s = sugestoesEvolucao(
+    { resolvidos: 20, tma: 3_600_000, tmpr: 10 * 60_000, csat: 2.9, reabertura: 0.02 },
+    { resolvidos: 30, tma: 3_600_000, tmpr: 9_800 * 60, csat: 2.4, reabertura: 0.02 },
+  );
+  const porId = Object.fromEntries(s.map((x) => [x.id, x.tipo]));
+  assert.equal(porId.resolvidos, "foco");   // piorou
+  assert.equal(porId.tmpr, "atencao");      // estável, mas acima de 5 min
+  assert.equal(porId.csat, "manter");       // melhorou
+  assert.equal(porId.tma, undefined);       // estável e dentro do limite
+  assert.deepEqual(sugestoesEvolucao(null, null), []);
+  assert.equal(sugestoesEvolucao({ csat: 2.0 }, null)[0].tipo, "atencao"); // sem período anterior, só limites (CSAT de 1 a 3)
+  assert.equal(sugestoesEvolucao({ ces: 4 }, null)[0].id, "ces");          // CES de 1 a 7 abaixo de 5
+});

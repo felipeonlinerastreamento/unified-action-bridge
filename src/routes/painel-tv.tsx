@@ -1236,6 +1236,13 @@ function fmtMin(m: number | null): string {
   return `${h}h${String(Math.round(m % 60)).padStart(2, "0")}`;
 }
 
+/** Rótulo curto do gráfico: "22min" até 1 hora, depois "9h54". */
+function fmtCurto(m: number): string {
+  const t = Math.round(m);
+  if (t < 60) return `${t}min`;
+  return `${Math.floor(t / 60)}h${String(t % 60).padStart(2, "0")}`;
+}
+
 function GraficoTmaMeta({ resumo }: { resumo: ReturnType<typeof resumoTma> }) {
   const meta = META_TMA_MIN;
   const acima = resumo.qtd > 0 && resumo.media > meta;
@@ -1285,10 +1292,9 @@ function GraficoTmaMeta({ resumo }: { resumo: ReturnType<typeof resumoTma> }) {
         {marcas.map((v) => (
           <g key={v}>
             <line x1={ml} x2={W - mr} y1={y(v)} y2={y(v)} stroke="#1e293b" strokeWidth={1} />
-            <text x={ml - 10} y={y(v) + 5} textAnchor="end" fontSize={16} fill="#64748b">{v}</text>
+            <text x={ml - 10} y={y(v) + 5} textAnchor="end" fontSize={16} fill="#64748b">{fmtCurto(v)}</text>
           </g>
         ))}
-        <text x={ml - 10} y={mt - 8} textAnchor="end" fontSize={13} fill="#64748b">min</text>
         {resumo.barras.map((b, i) => {
           const cx = ml + passo * i + passo / 2;
           const cor = b.media === null ? "#334155" : b.media > meta ? "#ef4444" : "#10b981";
@@ -1298,7 +1304,7 @@ function GraficoTmaMeta({ resumo }: { resumo: ReturnType<typeof resumoTma> }) {
                 <>
                   <rect x={cx - barra / 2} y={y(b.media)} width={barra} height={Math.max(2, mt + altura - y(b.media))} rx={4} fill={cor} />
                   <text x={cx} y={y(b.media) - 8} textAnchor="middle" fontSize={18} fontWeight={700} fill="#e2e8f0">
-                    {Math.round(b.media)}
+                    {fmtCurto(b.media)}
                   </text>
                 </>
               )}

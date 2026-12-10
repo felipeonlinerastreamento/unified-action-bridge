@@ -1,5 +1,6 @@
 // Estoque › Chips: cadastro dos chips (planilha exportada do GSystem), com vínculo a equipamento gravado no GSystem.
 import { useMemo, useRef, useState } from "react";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
@@ -19,11 +20,15 @@ import { ColumnFilterHeader } from "@/components/data-table/column-filter-header
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { equipamentoDoChip, lerPlanilhaChips, type ChipPlanilha } from "@/lib/estoque-chips";
 import { fetchAll, LinkChipDialog, type Row as EquipRow } from "@/components/estoque/equip-chips-tab";
+import { hasChip } from "@/lib/estoque-kpis";
+import { separarChip } from "@/lib/chip-fornecedor";
 
 const db = supabase as any;
 const PAGE = 100;
 
-export type ChipEstoque = ChipPlanilha & { equipamento_codigo: number | null; updated_at: string; equip?: EquipRow | null };
+export type ChipEstoque = ChipPlanilha & { equipamento_codigo: number | null; updated_at: string; equip?: EquipRow | null;
+  /** Chip que só existe num equipamento do GSystem (não está na planilha de chips do Gestão). */
+  soGsystem?: boolean };
 
 export function useChipsEstoque() {
   return useQuery({
@@ -67,9 +72,29 @@ export function ChipsEstoqueTab() {
   const [page, setPage] = useState(0);
   const [importar, setImportar] = useState(false);
   const [editar, setEditar] = useState<ChipEstoque | null>(null);
+  const mov = useMovimentacoesItem();
   const [vincular, setVincular] = useState<ChipEstoque | null>(null);
 
-  const comEquip = useMemo(() => chips.map((c) => ({ ...c, equip: equipamentoDoChip(c, equipamentos) })), [chips, equipamentos]);
+  const [incluirGsystem, setIncluirGsystem] = useState(true);
+  const [vincularLivre, setVincularLivre] = useState(false);
+  const comEquip = useMemo(() => {
+    const daPlanilha: ChipEstoque[] = chips.map((c) => ({ ...c, equip: equipamentoDoChip(c, equipamentos) }));
+    if (!incluirGsystem) return daPlanilha;
+    // Chips que estão em equipamentos do GSystem mas não foram importados pela planilha também aparecem.
+    const usados = new Set(daPlanilha.map((c) => c.equip?.codigo).filter((x) => x != null));
+    const conhecidos = new Set(daPlanilha.map((c) => c.iccid));
+    const extras: ChipEstoque[] = [];
+    for (const e of equipamentos as EquipRow[]) {
+      if (!hasChip(e.raw ?? {}) || usados.has(e.codigo)) continue;
+      const { iccid, numero } = separarChip(e.raw?.Chip);
+      if (iccid && conhecidos.has(iccid)) continue;
+      extras.push({
+        iccid: iccid || String(e.raw?.Chip ?? ""), numero: numero || null, status: "No equipamento (GSystem)", fornecedor: null, operadora: null,
+        apn: null, plano: null, observacao: null, data_ativacao: null, equipamento_codigo: e.codigo, updated_at: "", equip: e, soGsystem: true,
+      });
+    }
+    return [...daPlanilha, ...extras];
+  }, [chips, equipamentos, incluirGsystem]);
   const filtrados = useMemo(() => {
     const t = q.trim().toLowerCase();
     const d = t.replace(/\D/g, "");
@@ -90,9 +115,9 @@ export function ChipsEstoqueTab() {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-3 gap-2 max-w-xl">
-        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Chips</div><div className="text-xl font-semibold">{chips.length}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Chips</div><div className="text-xl font-semibold">{comEquip.length}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Sem equipamento</div><div className="text-xl font-semibold">{livres}</div></CardContent></Card>
-        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Vinculados</div><div className="text-xl font-semibold">{chips.length - livres}</div></CardContent></Card>
+        <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Vinculados</div><div className="text-xl font-semibold">{comEquip.length - livres}</div></CardContent></Card>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[220px]">
@@ -107,6 +132,11 @@ export function ChipsEstoqueTab() {
             <SelectItem value="vinculado">Vinculados</SelectItem>
           </SelectContent>
         </Select>
+        <label className="flex items-center gap-2 text-sm text-muted-foreground" title="Inclui os chips que estão em equipamentos do GSystem e não vieram na planilha de chips">
+          <input type="checkbox" checked={incluirGsystem} onChange={(e) => { setIncluirGsystem(e.target.checked); setPage(0); }} />
+          Incluir chips dos equipamentos (GSystem)
+        </label>
+        <Button variant="outline" onClick={() => setVincularLivre(true)}><Cpu className="h-4 w-4 mr-1" />Vincular equipamento</Button>
         <Button onClick={() => setImportar(true)}><Upload className="h-4 w-4 mr-1" />Importar planilha</Button>
       </div>
       <TableToolbar state={table} fileName="estoque-chips" count={linhas.length} />
@@ -142,11 +172,11 @@ export function ChipsEstoqueTab() {
                   acoes: (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
                       {!c.equip && <Button size="sm" variant="outline" className="h-7 mr-1" onClick={() => setVincular(c)}><Cpu className="h-3.5 w-3.5 mr-1" />Vincular equipamento</Button>}
-                      <Button size="icon" variant="ghost" className="h-7 w-7" title="Editar" onClick={() => setEditar(c)}><Pencil className="h-3.5 w-3.5" /></Button>
+                      {!c.soGsystem && <Button size="icon" variant="ghost" className="h-7 w-7" title="Editar" onClick={() => setEditar(c)}><Pencil className="h-3.5 w-3.5" /></Button>}
                     </TableCell>
                   ),
                 };
-                return <TableRow key={c.iccid}>{table.visibleColumns.map((col) => cel[col.id])}</TableRow>;
+                return <TableRow key={c.soGsystem ? `gs-${c.equipamento_codigo}` : c.iccid} {...mov.linha({ titulo: `Chip ${c.iccid ?? c.numero ?? ""}`, subtitulo: c.numero ? `Linha ${c.numero}` : null, chip: [c.iccid, c.numero], codigo: c.equipamento_codigo })}>{table.visibleColumns.map((col) => cel[col.id])}</TableRow>;
               })}
             </TableBody>
           </Table>
@@ -161,6 +191,17 @@ export function ChipsEstoqueTab() {
       )}
       {importar && <ImportarChipsDialog onClose={() => setImportar(false)} existentes={chips} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
       {editar && <EditarChipDialog chip={editar} onClose={() => setEditar(null)} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
+      {vincularLivre && (
+        <LinkChipDialog
+          row={null}
+          chip={null}
+          onClose={() => setVincularLivre(false)}
+          onDone={() => {
+            setVincularLivre(false);
+            ["estoque-chips", "estoque-equip-chips", "estoque-historico"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+          }}
+        />
+      )}
       {vincular && (
         <LinkChipDialog
           row={null}
@@ -172,6 +213,7 @@ export function ChipsEstoqueTab() {
           }}
         />
       )}
+      {mov.dialog}
     </div>
   );
 }
