@@ -15,8 +15,14 @@ describe("validarSolicitacao", () => {
     expect(f).toEqual(["endereço completo", "nome do contato responsável", "telefone do contato responsável com DDD", "placa válida"]);
   });
   test("retirada exige equipamento e local de ocultação", () => {
-    expect(validarSolicitacao("retirada", base)).toEqual(["ID do equipamento", "local de ocultação"]);
-    expect(validarSolicitacao("retirada", { ...base, equipamentoId: "202604-0001", localOcultacao: "atrás do painel" })).toEqual([]);
+    expect(validarSolicitacao("retirada", base)).toEqual(["ID do equipamento", "local de ocultação", "data prevista de retorno ao Laboratório"]);
+    expect(validarSolicitacao("retirada", { ...base, equipamentoId: "202604-0001", localOcultacao: "atrás do painel", retornoPrevisto: "2026-12-15" })).toEqual([]);
+  });
+  test("itens do laboratório e retorno entram no checklist", () => {
+    const t = textoChecklist("retirada", { ...base, equipamentoId: "1", localOcultacao: "painel", retornoPrevisto: "2026-12-15",
+      itensLaboratorio: [{ itemId: null, itemName: "J16 4G", quantity: 2 }] });
+    expect(t).toContain("• Itens para o Laboratório: 2x J16 4G");
+    expect(t).toContain("• Retorno previsto ao Laboratório: 15/12/2026");
   });
   test("manutenção exige os procedimentos e motivo quando não foi possível", () => {
     const d = { ...base, equipamentoId: "1", localOcultacao: "painel", procedimentos: procedimentosIniciais() };

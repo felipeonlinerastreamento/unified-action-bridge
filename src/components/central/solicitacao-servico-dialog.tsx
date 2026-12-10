@@ -9,7 +9,10 @@ import { useTiposServicoSi } from "@/hooks/use-tipos-servico-si";
 import { escolherTipoServico } from "@/lib/solicitacao-si";
 import { textoDoPadrao } from "@/lib/padrao-servicos";
 import { useServerFn } from "@tanstack/react-start";
-import { Loader2 } from "lucide-react";
+import { Loader2, Package, Plus, Trash2 } from "lucide-react";
+import { useLiberacaoCatalog } from "@/hooks/use-liberacao-equipamento";
+import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
+import { disponibilidadeDoItem, textoDisponibilidade } from "@/lib/laboratorio-itens";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -100,7 +103,7 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
     queryFn: async () => {
       const { data } = await supabase.from("company_service_templates" as any)
         .select("id, name, description, position, liberacao_item_id").eq("company_id", companyId!).order("position");
-      return ((data as any[]) ?? []).map((t) => ({ id: String(t.id), texto: textoDoPadrao(t) })).filter((t) => t.texto);
+      return ((data as any[]) ?? []).map((t) => ({ id: String(t.id), texto: textoDoPadrao(t), liberacaoItemId: t.liberacao_item_id ?? null })).filter((t) => t.texto);
     },
   });
   const itensPadrao = padrao.data ?? [];
@@ -116,6 +119,25 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
     const novo = atual.includes(texto) ? atual.filter((x) => x !== texto) : [...atual, texto];
     set({ equipamentosPadrao: itensPadrao.map((t) => t.texto).filter((x) => novo.includes(x)) });
   };
+  // Itens para o Laboratório: instalação já vem com os itens do padrão do cliente; disponibilidade pelo estoque físico.
+  const catalogo = useLiberacaoCatalog(true);
+  const estoque = useDisponibilidade(true);
+  const itensLab = d.itensLaboratorio ?? [];
+  const [novoItem, setNovoItem] = useState("");
+  const [novaQtd, setNovaQtd] = useState(1);
+  const [itensIniciados, setItensIniciados] = useState(false);
+  useEffect(() => {
+    if (itensIniciados || !tipoEscolhido || tipo !== "instalacao" || !padrao.data || !catalogo.data) return;
+    setItensIniciados(true);
+    const ids = [...new Set(((padrao.data as any[]) ?? []).map((t) => t.liberacaoItemId).filter(Boolean))] as string[];
+    const doPadrao = ids.map((id) => catalogo.data!.find((c) => c.id === id)).filter(Boolean)
+      .map((c) => ({ itemId: c!.id, itemName: c!.name, quantity: 1 }));
+    if (doPadrao.length && !itensLab.length) set({ itensLaboratorio: doPadrao });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tipoEscolhido, tipo, padrao.data, catalogo.data]);
+  const dispo = (nome: string, qtd = 1) => textoDisponibilidade(disponibilidadeDoItem(nome, estoque.data ?? []), qtd);
+  const corDispo = (tom: string) => (tom === "falta" ? "text-destructive" : tom === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground");
+  const setItem = (i: number, q: number) => set({ itensLaboratorio: itensLab.map((x, j) => (j === i ? { ...x, quantity: Math.max(1, Math.min(99, q || 1)) } : x)) });
   const faltam = validarSolicitacao(tipo, d);
   const comEquipamento = precisaEquipamento(tipo);
 
@@ -243,6 +265,51 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
             <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1.5 text-xs font-semibold text-destructive">
               Este cliente não tem padrão de serviços cadastrado (Contatos › Empresas › Padrão de serviços). CADASTRE POR FAVOR.
             </p>
+          )}
+
+          {tipoEscolhido && (
+            <section className="space-y-2 rounded-md border p-2">
+              <Label className="flex items-center gap-1.5"><Package className="h-4 w-4" /> {tipo === "retirada" ? "Equipamentos que voltam ao Laboratório" : "Itens para o Laboratório liberar"}</Label>
+              {itensLab.length === 0 && <p className="text-xs text-muted-foreground">Nenhum item. Adicione abaixo o que o Laboratório precisa {tipo === "retirada" ? "receber" : "separar"}.</p>}
+              {itensLab.map((i, idx) => {
+                const r = dispo(i.itemName, i.quantity);
+                return (
+                  <div key={`${i.itemId}-${idx}`} className="flex flex-wrap items-center gap-2 text-sm">
+                    <Input type="number" min={1} max={99} value={i.quantity} onChange={(e) => setItem(idx, Number(e.target.value))} className="h-8 w-16" aria-label={`Quantidade de ${i.itemName}`} />
+                    <span className="flex-1 min-w-[8rem]">{i.itemName}</span>
+                    {tipo !== "retirada" && <span className={`text-xs ${corDispo(r.tom)}`}>{r.texto}</span>}
+                    <button type="button" aria-label={`Remover ${i.itemName}`} onClick={() => set({ itensLaboratorio: itensLab.filter((_, j) => j !== idx) })}>
+                      <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                    </button>
+                  </div>
+                );
+              })}
+              <div className="flex flex-wrap items-center gap-2">
+                <Select value={novoItem} onValueChange={setNovoItem}>
+                  <SelectTrigger className="h-8 flex-1 min-w-[12rem]" aria-label="Item"><SelectValue placeholder={catalogo.isLoading ? "Carregando itens…" : "Escolha o equipamento ou acessório"} /></SelectTrigger>
+                  <SelectContent>
+                    {(catalogo.data ?? []).map((c) => (
+                      <SelectItem key={c.id} value={c.id}>{c.name}{tipo !== "retirada" ? ` — ${dispo(c.name).texto}` : ""}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Input type="number" min={1} max={99} value={novaQtd} onChange={(e) => setNovaQtd(Math.max(1, Math.min(99, Number(e.target.value) || 1)))} className="h-8 w-16" aria-label="Quantidade" />
+                <Button type="button" size="sm" variant="outline" disabled={!novoItem} onClick={() => {
+                  const c = (catalogo.data ?? []).find((x) => x.id === novoItem);
+                  if (!c) return;
+                  set({ itensLaboratorio: [...itensLab, { itemId: c.id, itemName: c.name, quantity: novaQtd }] });
+                  setNovoItem("");
+                  setNovaQtd(1);
+                }}><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
+              </div>
+              {tipo === "retirada" && (
+                <div className="space-y-1 pt-1">
+                  <Label className="text-xs">Data prevista de retorno ao Laboratório</Label>
+                  <Input type="date" value={d.retornoPrevisto ?? ""} onChange={(e) => set({ retornoPrevisto: e.target.value })} className="h-8 w-44" />
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">O chamado entra também na fila do Laboratório com estes itens{tipo === "retirada" ? " e a data de retorno" : ""}. Disponibilidade: Estoque › Disponibilidade Física.</p>
+            </section>
           )}
 
           <section className="space-y-2">

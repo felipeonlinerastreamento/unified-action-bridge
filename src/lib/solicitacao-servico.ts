@@ -34,6 +34,10 @@ export type DadosSolicitacao = {
   localizacao?: string;
   localOcultacao?: string;
   procedimentos?: Procedimento[];
+  /** Itens que o Laboratório precisa liberar (catálogo Liberação de Equipamento): o chamado entra na fila do Laboratório. */
+  itensLaboratorio?: { itemId: string | null; itemName: string; quantity: number }[];
+  /** Retirada: data prevista de retorno do equipamento ao Laboratório (AAAA-MM-DD). */
+  retornoPrevisto?: string;
 };
 
 /** Tipo de serviço de um termo cadastrado: o padrão dele ou, sem padrão, pelo nome (Instalação Externas → instalação). */
@@ -79,6 +83,7 @@ export function validarSolicitacao(tipo: TipoSolicitacao, d: DadosSolicitacao): 
     if (!String(d.equipamentoId ?? "").trim()) faltam.push("ID do equipamento");
     if (String(d.localOcultacao ?? "").trim().length < 3) faltam.push("local de ocultação");
   }
+  if (tipo === "retirada" && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.retornoPrevisto ?? ""))) faltam.push("data prevista de retorno ao Laboratório");
   return faltam;
 }
 
@@ -103,6 +108,9 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
     linhas.push(`• ${ids.includes(",") ? "IDs dos equipamentos" : "ID do equipamento"}: ${ids}`);
     linhas.push(`• Local de ocultação: ${String(d.localOcultacao ?? "").trim()}`);
   }
+  const itens = (d.itensLaboratorio ?? []).filter((i) => String(i.itemName ?? "").trim() && i.quantity > 0);
+  if (itens.length) linhas.push(`• Itens para o Laboratório: ${itens.map((i) => `${i.quantity}x ${String(i.itemName).trim()}`).join(", ")}`);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(d.retornoPrevisto ?? ""))) linhas.push(`• Retorno previsto ao Laboratório: ${String(d.retornoPrevisto).split("-").reverse().join("/")}`);
   return linhas.join("\n");
 }
 

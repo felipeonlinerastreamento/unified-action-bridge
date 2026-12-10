@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { normalizarItens } from "./laboratorio-itens";
 import { NOMES_SOLICITACAO, todasPlacas, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
@@ -23,6 +24,12 @@ const dadosSchema = z.object({
   equipamentoId: z.string().max(100).optional(),
   localOcultacao: z.string().max(300).optional(),
   localizacao: z.string().max(500).optional(),
+  itensLaboratorio: z.array(z.object({
+    itemId: z.string().uuid().nullable(),
+    itemName: z.string().trim().min(1).max(200),
+    quantity: z.number().int().min(1).max(99),
+  })).max(20).optional(),
+  retornoPrevisto: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   procedimentos: z.array(z.object({
     item: z.string().max(100),
     situacao: z.enum(["feito", "nao_foi_possivel", ""]),
@@ -120,6 +127,17 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
       plate: ticket.plate || dados.placa,
     }).eq("id", ticket.id);
     await admin.from("ticket_comments").insert({ ticket_id: ticket.id, user_id: context.userId, comment_type: "comentario", content: texto });
+    // Pedido ao Laboratório: itens pendentes no chamado (aparece também na fila do Laboratório) e retorno previsto da retirada.
+    const itensLab = normalizarItens(dados.itensLaboratorio ?? []);
+    if (itensLab.length) {
+      const { error: ie } = await admin.from("ticket_liberacao_items").insert(
+        itensLab.map((i) => ({ ticket_id: ticket.id, item_id: i.itemId, item_name: i.itemName, quantity: i.quantity, status: "pendente" })),
+      );
+      if (ie) console.error("[solicitacao] itens do laboratório:", ie.message);
+    }
+    if (tipo === "retirada" && dados.retornoPrevisto) {
+      await admin.from("service_tickets").update({ retorno_previsto: dados.retornoPrevisto }).eq("id", ticket.id);
+    }
     await admin.from("solicitacoes_servico").insert({
       chat_id: data.chatId, ticket_id: ticket.id, term_id: termo.id, tipo, dados, setor_origem: setorOrigem, criado_por: context.userId,
     });
