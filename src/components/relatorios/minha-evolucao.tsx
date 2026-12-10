@@ -1,0 +1,171 @@
+import { CartesianGrid, Line, LineChart, XAxis, YAxis, Tooltip } from "recharts";
+import { ArrowDownRight, ArrowUpRight, Minus, Printer, TrendingDown, TrendingUp } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { ChartContainer, type ChartConfig } from "@/components/ui/chart";
+import { InfoTip } from "@/components/ui/info-tip";
+import { formatDuration } from "@/lib/operator-metrics";
+import { METRICAS, formatarValor, tendenciaPeriodo, type MetricaId, type Tendencia, type ValoresOperador } from "@/lib/operator-scorecard";
+import type { PorCategoria, PorHora, Semana } from "./operator-scorecard-views";
+
+type Valores = ValoresOperador["valores"];
+
+/** Métricas que entram no "melhorando ou piorando" (as de foto do momento ficam de fora). */
+const NA_TENDENCIA: MetricaId[] = ["resolvidos", "tma", "tmpr", "inicio", "csat", "reabertura", "porHora", "mensagens", "ociosidade", "oportunidades", "posvenda", "horas"];
+
+const COR = {
+  melhorando: "text-green-600",
+  piorando: "text-destructive",
+  estavel: "text-muted-foreground",
+  sem_dados: "text-muted-foreground",
+} as const;
+
+function Selo({ t }: { t: Tendencia }) {
+  if (t.situacao === "sem_dados") return <span className="text-[11px] text-muted-foreground">Sem dado para comparar</span>;
+  const pct = t.variacao != null ? ` ${t.variacao > 0 ? "+" : ""}${(t.variacao * 100).toFixed(0)}%` : "";
+  const Icone = t.situacao === "melhorando" ? ArrowUpRight : t.situacao === "piorando" ? ArrowDownRight : Minus;
+  const texto = t.situacao === "melhorando" ? "Melhorando" : t.situacao === "piorando" ? "Piorando" : "Estável";
+  return <span className={`inline-flex items-center gap-1 text-[11px] font-medium ${COR[t.situacao]}`}><Icone className="h-3.5 w-3.5" />{texto}{pct}</span>;
+}
+
+function nomeAnterior(de: string, ate: string) {
+  const dias = Math.round((Date.parse(`${ate}T12:00:00Z`) - Date.parse(`${de}T12:00:00Z`)) / 86_400_000) + 1;
+  return dias === 1 ? "ontem" : `os ${dias} dias anteriores`;
+}
+
+const fmtRotulo = (k: string) => k.split("-").reverse().slice(0, 2).join("/");
+
+export function MinhaEvolucao({ valores, anterior, carregandoAnterior, detalhe, dateFrom, dateTo }: {
+  valores: Valores | null;
+  anterior: Valores | null;
+  carregandoAnterior: boolean;
+  detalhe: { semanas: Semana[]; dias: Semana[]; categorias: PorCategoria[]; horas: PorHora[] };
+  dateFrom: string;
+  dateTo: string;
+}) {
+  const hoje = dateFrom === dateTo;
+  const ref = nomeAnterior(dateFrom, dateTo);
+  const dias = Math.round((Date.parse(`${dateTo}T12:00:00Z`) - Date.parse(`${dateFrom}T12:00:00Z`)) / 86_400_000) + 1;
+  const serie = dias <= 31 ? detalhe.dias : detalhe.semanas;
+  const metricas = METRICAS.filter((m) => NA_TENDENCIA.includes(m.id));
+  const tendencias = metricas.map((m) => ({ m, t: tendenciaPeriodo(valores?.[m.id], anterior?.[m.id], m.sentido) }));
+  const melhorando = tendencias.filter((x) => x.t.situacao === "melhorando");
+  const piorando = tendencias.filter((x) => x.t.situacao === "piorando");
+
+  if (!valores) {
+    return <p className="text-sm text-muted-foreground">Ainda não há atendimentos seus {hoje ? "hoje" : "no período"} para montar o desempenho.</p>;
+  }
+
+  const resumo = carregandoAnterior
+    ? "Comparando com o período anterior…"
+    : !anterior
+      ? `Sem atendimentos seus em ${ref} para comparar.`
+      : melhorando.length > piorando.length
+        ? `No geral, você está melhorando em relação a ${ref}.`
+        : piorando.length > melhorando.length
+          ? `No geral, alguns números pioraram em relação a ${ref}. Veja abaixo onde focar.`
+          : `No geral, você está estável em relação a ${ref}.`;
+  const IconeResumo = melhorando.length > piorando.length ? TrendingUp : piorando.length > melhorando.length ? TrendingDown : Minus;
+  const corResumo = melhorando.length > piorando.length ? "text-green-600" : piorando.length > melhorando.length ? "text-destructive" : "text-muted-foreground";
+
+  const graficos: { chave: "resolvidos" | "tma" | "tmpr" | "csat"; titulo: string; valor: (s: Semana) => number | null; id: MetricaId }[] = [
+    { chave: "resolvidos", titulo: "Finalizados", valor: (s) => s.resolvidos, id: "resolvidos" },
+    { chave: "tma", titulo: "Tempo médio de atendimento (h)", valor: (s) => (s.tmaMs != null ? +(s.tmaMs / 3_600_000).toFixed(1) : null), id: "tma" },
+    { chave: "tmpr", titulo: "Primeira resposta (min)", valor: (s) => (s.tmprMs != null ? +(s.tmprMs / 60_000).toFixed(1) : null), id: "tmpr" },
+    { chave: "csat", titulo: "Satisfação (CSAT)", valor: (s) => (s.csat != null ? +s.csat.toFixed(2) : null), id: "csat" },
+  ];
+  const cfg: ChartConfig = { v: { label: "Valor", color: "hsl(var(--chart-1))" } };
+
+  return (
+    <div className="space-y-4 print:space-y-2">
+      <Card>
+        <CardContent className="pt-4 flex flex-wrap items-center gap-4">
+          <IconeResumo className={`h-8 w-8 ${corResumo}`} />
+          <div className="flex-1 min-w-[240px]">
+            <div className="font-semibold">{resumo}</div>
+            <div className="text-xs text-muted-foreground">
+              Comparação só com você mesmo: {hoje ? "hoje" : "este período"} × {ref}. {!carregandoAnterior && anterior ? `${melhorando.length} melhoraram, ${piorando.length} pioraram.` : ""}
+            </div>
+          </div>
+          <Button variant="outline" size="sm" className="print:hidden" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" />Imprimir / salvar PDF</Button>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-3 grid-cols-2 md:grid-cols-4 lg:grid-cols-6">
+        {tendencias.map(({ m, t }) => (
+          <Card key={m.id}>
+            <CardContent className="p-3 space-y-1">
+              <div className="flex items-start justify-between gap-1 text-[11px] text-muted-foreground leading-tight"><span>{m.rotulo}</span><InfoTip titulo={m.rotulo}>{m.legenda}</InfoTip></div>
+              <div className="text-lg font-semibold">{formatarValor(valores[m.id], m.formato)}</div>
+              <div className="text-[11px] text-muted-foreground">{hoje ? "Ontem" : "Antes"}: {carregandoAnterior ? "…" : formatarValor(anterior?.[m.id], m.formato)}</div>
+              {!carregandoAnterior && m.sentido !== "neutra" && <Selo t={t} />}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {!carregandoAnterior && piorando.length > 0 && (
+        <Card>
+          <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><TrendingDown className="h-4 w-4 text-destructive" />Onde focar</CardTitle></CardHeader>
+          <CardContent className="text-sm space-y-2">
+            {piorando.map(({ m }) => (
+              <div key={m.id}>
+                <div>• <b>{m.rotulo}</b>: {formatarValor(anterior?.[m.id], m.formato)} → {formatarValor(valores[m.id], m.formato)}</div>
+                {m.sugestao && <div className="text-xs text-muted-foreground pl-3">Sugestão: {m.sugestao}</div>}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {!hoje && (
+        <div className="grid gap-4 md:grid-cols-2">
+          {graficos.map((g) => {
+            const dados = serie.map((s) => ({ x: fmtRotulo(s.semana), v: g.valor(s) }));
+            const def = METRICAS.find((m) => m.id === g.id)!;
+            const t = tendencias.find((x) => x.m.id === g.id)?.t;
+            return (
+              <Card key={g.chave}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center justify-between gap-2">
+                    <span>{g.titulo} — {dias <= 31 ? "por dia" : "por semana"}</span>
+                    {t && !carregandoAnterior && <Selo t={t} />}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {dados.some((d) => d.v != null) ? (
+                    <ChartContainer config={cfg} className="h-[200px] w-full">
+                      <LineChart data={dados}>
+                        <CartesianGrid strokeDasharray="3 3" />
+                        <XAxis dataKey="x" fontSize={11} />
+                        <YAxis fontSize={11} />
+                        <Tooltip formatter={(v: any) => [v, def.rotulo]} />
+                        <Line type="monotone" dataKey="v" name={def.rotulo} stroke="hsl(var(--chart-1))" strokeWidth={2} dot connectNulls />
+                      </LineChart>
+                    </ChartContainer>
+                  ) : <p className="text-xs text-muted-foreground">Sem dados no período.</p>}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Card>
+        <CardHeader className="pb-2"><CardTitle className="text-sm">Por categoria de chamado</CardTitle></CardHeader>
+        <CardContent className="text-sm">
+          {detalhe.categorias.length ? (
+            <div className="space-y-1">
+              {detalhe.categorias.map((c) => (
+                <div key={c.categoria} className="flex justify-between gap-2 text-xs border-b py-1">
+                  <span>{c.categoria}</span>
+                  <span className="text-muted-foreground">{c.qtd} finalizados · TMA {c.tmaMs != null ? formatDuration(c.tmaMs) : "—"}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-xs text-muted-foreground">Sem chamados finalizados no período.</p>}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

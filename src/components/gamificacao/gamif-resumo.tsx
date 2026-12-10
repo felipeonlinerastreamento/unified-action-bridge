@@ -8,7 +8,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { useMyUserId, useRanking, useGamifSettings, fmtDate } from "@/components/gamificacao/gamif-data";
 
 /** Resumo da Gamificação de um usuário (o logado, se userId não vier): saldo, XP, nível, lançamentos e missões. */
-export function GamifResumo({ userId, limite = 10 }: { userId?: string; limite?: number } = {}) {
+export function GamifResumo({ userId, limite = 10, semRanking = false }: { userId?: string; limite?: number; /** Meu Desempenho: sem posição no ranking. */ semRanking?: boolean } = {}) {
   const { data: eu } = useMyUserId();
   const me = userId ?? eu;
   const { data: ranking = [] } = useRanking();
@@ -29,19 +29,22 @@ export function GamifResumo({ userId, limite = 10 }: { userId?: string; limite?:
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-4">
         <Stat icon={Coins} label={settings?.coin_name ?? "AtentaCoins"} value={mine?.coins ?? 0} legenda="Saldo de moedas ganhas nas metas, missões e lançamentos da gamificação, menos o que você já trocou na loja de prêmios." />
-        <Stat icon={Sparkles} label="XP" value={mine?.xp ?? 0} legenda="Pontos de experiência acumulados. Sobem junto com as moedas, mas não são gastos na loja: servem para o nível e o ranking." />
-        <Stat icon={Trophy} label="Posição no ranking" value={pos > 0 ? `${pos}º` : "—"} legenda="Sua colocação entre os colaboradores pela quantidade de XP." />
+        <Stat icon={Sparkles} label="XP" value={mine?.xp ?? 0} legenda={semRanking ? "Pontos de experiência acumulados. Sobem junto com as moedas, mas não são gastos na loja: servem para o nível." : "Pontos de experiência acumulados. Sobem junto com as moedas, mas não são gastos na loja: servem para o nível e o ranking."} />
+        {!semRanking && <Stat icon={Trophy} label="Posição no ranking" value={pos > 0 ? `${pos}º` : "—"} legenda="Sua colocação entre os colaboradores pela quantidade de XP." />}
         <Card><CardContent className="pt-6 space-y-2"><div className="flex items-center gap-1 text-sm text-muted-foreground">Nível {level}<InfoTip titulo="Nível">{`O nível sobe a cada ${settings?.xp_per_level ?? "certa quantidade de"} XP. A barra mostra quanto falta para o próximo nível.`}</InfoTip></div><Progress value={progress * 100} /></CardContent></Card>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle className="text-base flex items-center gap-2">Últimos lançamentos<InfoTip titulo="Últimos lançamentos">Moedas e XP mais recentes que você recebeu, com a data e o motivo (meta ou lançamento do gestor).</InfoTip></CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base flex items-center gap-2">Últimos lançamentos<InfoTip titulo="Últimos lançamentos">Moedas e XP mais recentes que você recebeu, com a data, o motivo (meta ou lançamento do gestor) e a observação do lançamento.</InfoTip></CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {entries.length === 0 && <p className="text-sm text-muted-foreground">Nenhum lançamento ainda.</p>}
             {entries.map((e) => (
-              <div key={e.id} className="flex justify-between text-sm border-b pb-1">
-                <span>{fmtDate(e.entry_date)} · {e.metric_name ?? "Lançamento"}</span>
-                <span className="font-medium">{e.coins} moedas · {e.xp} XP</span>
+              <div key={e.id} className="text-sm border-b pb-1">
+                <div className="flex justify-between gap-2">
+                  <span>{fmtDate(e.entry_date)} · {e.metric_name ?? "Lançamento"}</span>
+                  <span className="font-medium whitespace-nowrap">{e.coins} moedas · {e.xp} XP</span>
+                </div>
+                {e.notes && <div className="text-xs text-muted-foreground">Observação: {e.notes}</div>}
               </div>
             ))}
           </CardContent>

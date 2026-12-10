@@ -268,3 +268,32 @@ export function comparacaoMedia(v: number | null | undefined, media: number | un
   const maior = v > media;
   return (sentido === "maior") === maior ? "melhor" : "pior";
 }
+
+/** Dia (AAAA-MM-DD) de uma data ISO, no fuso de São Paulo. */
+export function diaDe(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+export type Tendencia = { situacao: "melhorando" | "piorando" | "estavel" | "sem_dados"; variacao: number | null };
+
+/**
+ * Meu Desempenho: compara o operador com ele mesmo no período anterior de mesmo tamanho.
+ * Variação abaixo de 5% conta como estável; métricas neutras não têm melhor/pior.
+ */
+export function tendenciaPeriodo(atual: number | null | undefined, anterior: number | null | undefined, sentido: DefMetrica["sentido"]): Tendencia {
+  if (!temValor(atual) || !temValor(anterior)) return { situacao: "sem_dados", variacao: null };
+  const variacao = anterior === 0 ? (atual === 0 ? 0 : null) : (atual - anterior) / Math.abs(anterior);
+  const c = comparacaoMedia(atual, anterior, sentido);
+  if (c === "melhor") return { situacao: "melhorando", variacao };
+  if (c === "pior") return { situacao: "piorando", variacao };
+  return { situacao: "estavel", variacao };
+}
+
+/** Período anterior de mesmo tamanho (datas AAAA-MM-DD, inclusivas). */
+export function periodoAnterior(de: string, ate: string): { de: string; ate: string } {
+  const dia = 86_400_000;
+  const ini = Date.parse(`${de}T12:00:00Z`), fim = Date.parse(`${ate}T12:00:00Z`);
+  const n = Math.round((fim - ini) / dia) + 1;
+  const f = (t: number) => new Date(t).toISOString().slice(0, 10);
+  return { de: f(ini - n * dia), ate: f(ini - dia) };
+}
