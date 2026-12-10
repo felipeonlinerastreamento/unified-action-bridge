@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useMetrics, useRanking, useSectors, fmtDate, useMyUserId } from "@/components/gamificacao/gamif-data";
 import { Relatorios, Avisos, DuelosAdmin, Conquistas, Auditoria, Configuracoes, AnalisesIa } from "@/components/gamificacao/admin-extra";
 import { ImportacaoTop } from "@/components/gamificacao/admin-import";
+import { MetasOpcionaisAdmin } from "@/components/gamificacao/metas-opcionais-admin";
 
 export const Route = createFileRoute("/gamificacao/admin")({
   head: () => ({ meta: [{ title: "Admin da Gamificação | Gestão Online" }, { name: "description", content: "Lançamentos, métricas, missões, loja, resgates, relatórios, duelos, auditoria e análises da IA." }, { property: "og:title", content: "Admin da Gamificação | Gestão Online" }, { property: "og:description", content: "Administração da gamificação." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -33,6 +34,7 @@ function AdminPage() {
         <TabsTrigger value="metricas">Métricas</TabsTrigger>
         <TabsTrigger value="regras">Regras automáticas</TabsTrigger>
         <TabsTrigger value="missoes">Missões</TabsTrigger>
+        <TabsTrigger value="metas">Metas opcionais</TabsTrigger>
         <TabsTrigger value="loja">Loja</TabsTrigger>
         <TabsTrigger value="resgates">Resgates</TabsTrigger>
         <TabsTrigger value="sugestoes">Sugestões</TabsTrigger>
@@ -50,6 +52,7 @@ function AdminPage() {
       <TabsContent value="metricas"><Metricas /></TabsContent>
       <TabsContent value="regras"><Regras /></TabsContent>
       <TabsContent value="missoes"><Missoes /></TabsContent>
+      <TabsContent value="metas"><MetasOpcionaisAdmin /></TabsContent>
       <TabsContent value="loja"><Loja /></TabsContent>
       <TabsContent value="resgates"><Resgates /></TabsContent>
       <TabsContent value="sugestoes"><Sugestoes /></TabsContent>
