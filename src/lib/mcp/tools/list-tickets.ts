@@ -1,6 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
-import { supabaseForUser } from "../supabase";
+import { clienteComMenu } from "./permissao";
 
 export default defineTool({
   name: "list_tickets",
@@ -18,10 +18,9 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
-    if (!ctx.isAuthenticated()) {
-      return { content: [{ type: "text", text: "Não autenticado" }], isError: true };
-    }
-    const supabase = supabaseForUser(ctx);
+    const c = await clienteComMenu(ctx, "atendimentos");
+    if ("error" in c) return { content: [{ type: "text", text: c.error }], isError: true };
+    const supabase = c.supabase;
     let query = supabase
       .from("service_tickets")
       .select(

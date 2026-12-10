@@ -1,6 +1,6 @@
 import { defineTool, ToolError } from "@lovable.dev/mcp-js";
 import { z } from "zod";
-import { supabaseForUser } from "../supabase";
+import { clienteComMenu } from "./permissao";
 
 export default defineTool({
   name: "get_ticket",
@@ -12,13 +12,12 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
-    if (!ctx.isAuthenticated()) {
-      return { content: [{ type: "text", text: "Não autenticado" }], isError: true };
-    }
     if (!input.protocol_number && !input.ticket_id) {
       throw new ToolError("Informe protocol_number ou ticket_id.");
     }
-    const supabase = supabaseForUser(ctx);
+    const c = await clienteComMenu(ctx, "atendimentos");
+    if ("error" in c) return { content: [{ type: "text", text: c.error }], isError: true };
+    const supabase = c.supabase;
     let query = supabase.from("service_tickets").select("*").limit(1);
     if (input.ticket_id) query = query.eq("id", input.ticket_id);
     else query = query.eq("protocol_number", input.protocol_number!);
