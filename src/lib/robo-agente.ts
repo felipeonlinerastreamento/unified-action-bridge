@@ -226,7 +226,7 @@ Como conduzir:
 
 Padrão de escrita:
 ${padraoOuPadrao(p.padraoEscrita)}
-${String(p.orientacao ?? "").trim() ? `\nOrientação do operador para ESTA conversa (é o objetivo agora; siga-a a partir do ponto em que a conversa está, sem repetir o que já foi dito):\n${String(p.orientacao).trim()}\n` : ""}${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (use como referência de tom e conteúdo, adaptando à conversa):\n${exemplos}\n` : ""}`;
+${String(p.orientacao ?? "").trim() ? `\nOrientação do operador para ESTA conversa (é o objetivo agora; siga-a a partir do ponto em que a conversa está, sem repetir o que já foi dito):\n${String(p.orientacao).trim()}\n` : ""}${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (banco de respostas: use uma só quando o assunto do cliente for o mesmo do exemplo, entendendo a frase inteira, nunca por uma palavra solta; adapte à conversa e não peça CNPJ, CPF ou placa que o cadastro já informa):\n${exemplos}\n` : ""}`;
 }
 
 /** Ferramentas oferecidas à IA (formato da Messages API da Anthropic). */

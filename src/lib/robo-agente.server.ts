@@ -167,7 +167,7 @@ async function mensagensDaConversa(chatId: string): Promise<MensagemConversa[]> 
 }
 
 /** Empresa do telefone: company_phones primeiro, depois os contatos da empresa. */
-async function identificarCliente(telefone: string): Promise<ClienteIdentificado> {
+export async function identificarCliente(telefone: string): Promise<ClienteIdentificado> {
   const variacoes = variacoesTelefone(telefone);
   if (!variacoes.length) return null;
   const { data: fones } = await db.from("company_phones").select("company_id, contact_name, phone_number").in("phone_number", variacoes).limit(5);

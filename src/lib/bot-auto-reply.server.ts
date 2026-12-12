@@ -5,6 +5,7 @@ import { assinarComoResponsavel } from "@/lib/bot-aprendizado";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadZapiChannel, zapiSendText } from "./zapi.server";
 import { escolherVariacao } from "./bot-aprendizado";
+import { assuntoClaro, ehAssuntoBoleto, respostaBoleto, unificarBoleto } from "./robo-assunto";
 
 export type BotSettings = {
   id: string;
@@ -373,7 +374,10 @@ export async function classifyWithAI(
               "Escolha, entre os assuntos do catálogo, o único que responde a mensagem. " +
               "Cumprimentos e pedidos vagos de ajuda (ex.: 'oi', 'pode me ajudar?', 'preciso de suporte') " +
               "devem ir para o assunto de saudação/abertura de atendimento do catálogo. " +
-              "Só responda id null quando a mensagem tiver vários pedidos distintos ao mesmo tempo " +
+              "Entenda a frase inteira: escolha um assunto só quando o cliente PEDE exatamente aquilo. " +
+              "Recados e comentários sobre um serviço já combinado (ex.: 'pede para não atrasar', " +
+              "'o caminhão voltou da manutenção') não são pedido de agendamento nem de horário: responda id null. " +
+              "Responda id null também quando a mensagem tiver vários pedidos distintos ao mesmo tempo " +
               "ou não couber em nenhum assunto. " +
               'Responda SOMENTE JSON: {"id":"<id ou null>","confidence":0.0}\n\nCATÁLOGO:\n' +
               catalog,
@@ -605,21 +609,24 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
     }
 
     const isMedia = isMediaMarker(incomingText);
-    const matches = isMedia ? [] : matchRules(incomingText, rules);
+    // As automações de boleto (2ª via, nota fiscal, financeiro) contam como um assunto só.
+    const matches = isMedia ? [] : unificarBoleto(matchRules(incomingText, rules));
 
     const matched = matches[0] || null;
     const fallbackEnabled = settings.fallback_enabled !== false;
     const fallbackText = (settings.fallback_text || DEFAULT_FALLBACK_TEXT).trim();
     const isGreetingMatch = !!matched?.is_greeting;
+    const especificas = matches.filter((r) => !r.is_greeting);
 
-    // Dúvida: texto longo/multi-assunto, ou vários assuntos casados, ou nada
-    // casou mas o cliente claramente pediu algo.
+    // Dúvida: a palavra-chave não basta para saber o assunto (frase longa, vários
+    // assuntos casados) ou nada casou mas o cliente claramente pediu algo.
     const openQuestion = looksLikeOpenQuestion(incomingText);
-    const ambiguous = !isGreetingMatch && !!matched && (matches.length > 1 || openQuestion);
+    const ambiguous = !isGreetingMatch && !!matched && (openQuestion || !assuntoClaro(incomingText, especificas));
     const unmatchedButAsking = !matched && (openQuestion || seemsToNeedHelp(incomingText));
 
     // A IA entra quando as palavras-chave não resolveram: nada casou, casou só
-    // a saudação genérica, ou casou mais de um assunto.
+    // a saudação genérica, ou o assunto não está claro. Com palavra-chave, ela só
+    // confirma entre os assuntos que casaram (consulta curta).
     let aiPicked: BotRule | null = null;
     let aiConfidence = 0;
     const needsAI =
@@ -627,7 +634,7 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
       (!matched || isGreetingMatch || ambiguous) &&
       !isMedia;
     if (needsAI) {
-      const ai = await classifyWithAI(incomingText, rules);
+      const ai = await classifyWithAI(incomingText, ambiguous ? especificas : rules);
       const minConf = Number(settings.ai_min_confidence ?? 0.6);
       if (ai.ruleId && ai.confidence >= minConf) {
         aiPicked = rules.find((r) => r.id === ai.ruleId) || null;
@@ -643,7 +650,8 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
       (isMedia || ambiguous || unmatchedButAsking);
 
 
-    if (!matched && !aiPicked && !useFallback) {
+    // Assunto não confirmado e sem resposta de espera: melhor não responder do que responder fora de contexto.
+    if ((!matched || ambiguous) && !aiPicked && !useFallback) {
       await supabaseAdmin.from("bot_auto_reply_log").insert({
         chat_id: chatId,
         channel_id: channelId,
@@ -671,7 +679,18 @@ export async function evaluateInboundForAutoReply(params: InboundParams): Promis
       ticket_priority: "media",
     };
 
-    const rule: BotRule = aiPicked || (useFallback ? fallbackRule : (matched as BotRule));
+    let rule: BotRule = aiPicked || (useFallback ? fallbackRule : (matched as BotRule));
+    // Boleto: um texto só; com cliente cadastrado pelo telefone não pede nada que o cadastro já tem.
+    if (rule.id !== FALLBACK_RULE_ID && ehAssuntoBoleto(rule)) {
+      const { identificarCliente } = await import("@/lib/robo-agente.server");
+      const cliente = await identificarCliente(phone).catch(() => null);
+      rule = {
+        ...rule,
+        reply_text: respostaBoleto(!!cliente, !!collectFields(incomingText).cpf_cnpj),
+        reply_text_complete: null,
+        required_fields: [],
+      };
+    }
     // rule_id é uuid no log: a resposta de dúvida não tem automação.
     const logRuleId: string | null =
       rule.id === FALLBACK_RULE_ID || rule.id.startsWith(CATALOG_RULE_PREFIX) ? null : rule.id;
