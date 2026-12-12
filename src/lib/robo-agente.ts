@@ -4,8 +4,9 @@
  *
  * Como funciona: a cada mensagem do cliente o robô lê a conversa inteira, pode consultar os dados
  * do cliente (ferramentas) e termina sempre com UMA ação: responder ao cliente ou chamar o operador.
- * Quando chama o operador, o cliente não é avisado: aparece um pop-up para a equipe e o robô pausa
- * nessa conversa até alguém devolver para ele.
+ * Quando chama o operador, o cliente recebe só um aviso curto de espera (uma vez por atendimento, sem
+ * falar em robô nem em transferência), aparece um pop-up para a equipe e o robô pausa nessa conversa
+ * até alguém devolver para ele.
  */
 
 import { padraoOuPadrao } from "@/lib/bot-aprendizado";
@@ -52,12 +53,16 @@ export type EstadoAgente = {
   notificados?: string[];
   /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
   escalado_em?: string | null;
+  /** Quando o cliente recebeu o aviso de espera ao chamar o operador (no máximo um por atendimento). */
+  aviso_espera_em?: string | null;
   /** Orientação do operador ao ligar/devolver o robô nesta conversa (ex.: "agendar manutenção de duas placas"). */
   orientacao?: string | null;
   /** Rodada pedida pelo operador: o robô fala mesmo sem mensagem nova do cliente. */
   forcar?: boolean;
   /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
   modo?: "atendimento" | "agendamento";
+  /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
+  historico?: { empresa_id: string; texto: string | null; em: string } | null;
   /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
   deslocamento?: {
     endereco: string; lat: number; lng: number; distanciaIdaKm: number; estimada: boolean;
@@ -142,7 +147,44 @@ export type ClienteIdentificado = {
   nome: string;
   cnpj: string | null;
   contato: string | null;
+  /** Resumo das solicitações do cliente (chamados recentes), para o robô atender já sabendo o histórico. */
+  historico?: string | null;
 } | null;
+
+export type ChamadoHistorico = { category: string | null; status: string | null; created_at: string; plate?: string | null };
+
+const ABERTOS = new Set(["aberto", "em_andamento", "reaberto"]);
+
+/**
+ * Resumo das solicitações do cliente nos últimos `dias` dias (padrão 30): total, assuntos mais
+ * comuns, chamados em aberto e o último pedido. Vazio quando não há chamados no período.
+ */
+export const DIAS_HISTORICO = 30;
+
+export function resumoHistorico(chamados: ChamadoHistorico[], agora: Date, dias = DIAS_HISTORICO): string | null {
+  const desde = agora.getTime() - dias * 86_400_000;
+  const lista = chamados.filter((c) => {
+    const t = Date.parse(c.created_at);
+    return Number.isFinite(t) && t >= desde && t <= agora.getTime();
+  });
+  if (!lista.length) return null;
+  const porAssunto = new Map<string, number>();
+  for (const c of lista) {
+    const k = String(c.category ?? "").trim() || "Sem categoria";
+    porAssunto.set(k, (porAssunto.get(k) ?? 0) + 1);
+  }
+  const top = [...porAssunto.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
+    .map(([k, n]) => `${k} (${n})`).join(", ");
+  const abertos = lista.filter((c) => ABERTOS.has(String(c.status ?? ""))).length;
+  const ultimo = [...lista].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const dataUltimo = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(ultimo.created_at));
+  return [
+    `${lista.length} ${lista.length === 1 ? "solicitação" : "solicitações"} nos últimos ${dias} dias`,
+    `mais comuns: ${top}`,
+    abertos ? `${abertos} em aberto agora` : "nenhuma em aberto agora",
+    `última em ${dataUltimo}: ${String(ultimo.category ?? "").trim() || "sem categoria"}`,
+  ].join("; ") + ".";
+}
 
 /** Instruções do robô (prompt de sistema). */
 export function promptAgente(p: {
@@ -163,7 +205,7 @@ export function promptAgente(p: {
   const cliente = outra
     ? `Esta conversa é do WhatsApp da ${outra}. Não há consulta de faturas, placas ou chamados aqui. Para agendar, pergunte o nome do cliente (e da empresa, se for o caso); CNPJ não é obrigatório.${p.nomeContato ? ` Nome no WhatsApp: ${p.nomeContato}.` : ""}`
     : p.cliente
-    ? `Cliente identificado pelo telefone: ${p.cliente.nome}${p.cliente.cnpj ? ` (CNPJ ${p.cliente.cnpj})` : ""}${p.cliente.contato ? `, contato ${p.cliente.contato}` : ""}.`
+    ? `Cliente identificado pelo telefone: ${p.cliente.nome}${p.cliente.cnpj ? ` (CNPJ ${p.cliente.cnpj})` : ""}${p.cliente.contato ? `, contato ${p.cliente.contato}` : ""}. O cadastro já está identificado: NÃO peça CNPJ, CPF, razão social nem nome da empresa para identificar o cliente (as ferramentas já usam o cadastro). Peça a placa só quando ela for necessária para o pedido, não para identificar.${p.cliente.historico ? `\nHistórico de solicitações deste cliente: ${p.cliente.historico} Use para entender o pedido e não perguntar o que já se sabe; não leia o histórico para o cliente.` : ""}`
     : `O telefone NÃO está cadastrado em nenhuma empresa${p.nomeContato ? ` (nome no WhatsApp: ${p.nomeContato})` : ""}. Pergunte o nome da empresa ou o CNPJ antes de tratar de dados. Sem cliente identificado, não informe faturas, placas, chamados nem posições.`;
   const exemplos = (p.exemplos ?? []).slice(0, 25)
     .map((e) => `- ${e.assunto}: ${e.resposta.replace(/\n+/g, " / ")}`).join("\n");
@@ -184,7 +226,7 @@ Como conduzir:
 
 Padrão de escrita:
 ${padraoOuPadrao(p.padraoEscrita)}
-${String(p.orientacao ?? "").trim() ? `\nOrientação do operador para ESTA conversa (é o objetivo agora; siga-a a partir do ponto em que a conversa está, sem repetir o que já foi dito):\n${String(p.orientacao).trim()}\n` : ""}${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (use como referência de tom e conteúdo, adaptando à conversa):\n${exemplos}\n` : ""}`;
+${String(p.orientacao ?? "").trim() ? `\nOrientação do operador para ESTA conversa (é o objetivo agora; siga-a a partir do ponto em que a conversa está, sem repetir o que já foi dito):\n${String(p.orientacao).trim()}\n` : ""}${instrucoes ? `\nInstruções da gestão (valem mais que as regras acima quando houver conflito, exceto nunca inventar dados):\n${instrucoes}\n` : ""}${exemplos ? `\nRespostas aprovadas pela equipe (banco de respostas: use uma só quando o assunto do cliente for o mesmo do exemplo, entendendo a frase inteira, nunca por uma palavra solta; adapte à conversa e não peça CNPJ, CPF ou placa que o cadastro já informa):\n${exemplos}\n` : ""}`;
 }
 
 /** Ferramentas oferecidas à IA (formato da Messages API da Anthropic). */
@@ -220,7 +262,7 @@ export const FERRAMENTAS_AGENTE = [
   },
   {
     name: "chamar_operador",
-    description: "Chama uma pessoa da equipe para assumir a conversa (o cliente não é avisado). Encerra a sua vez.",
+    description: "Chama uma pessoa da equipe para assumir a conversa. O sistema manda ao cliente só um aviso curto de espera, sem falar em transferência. Encerra a sua vez.",
     input_schema: {
       type: "object",
       properties: {
@@ -257,6 +299,44 @@ export function lerDecisao(nome: string | null | undefined, entrada: any): Decis
     };
   }
   return { acao: "chamar_operador", motivo: "O robô não chegou a uma resposta", resumo: "", setor: null, mensagemAoCliente: "" };
+}
+
+/**
+ * Histórico já calculado neste atendimento para a mesma empresa (texto, que pode ser null), ou
+ * undefined quando é preciso calcular de novo. Evita consultar os chamados a cada mensagem.
+ */
+export function historicoGuardado(
+  estado: Pick<EstadoAgente, "historico">,
+  empresaId: string,
+  inicioAtendimento: string | null | undefined,
+): string | null | undefined {
+  const h = estado.historico;
+  if (!h || h.empresa_id !== empresaId) return undefined;
+  const em = Date.parse(String(h.em ?? ""));
+  const inicio = Date.parse(String(inicioAtendimento ?? ""));
+  if (!Number.isFinite(em) || (Number.isFinite(inicio) && em < inicio)) return undefined;
+  return h.texto ?? null;
+}
+
+/** Aviso ao cliente quando o robô chama o operador: parece a mesma pessoa pedindo um instante. */
+export const AVISO_ESPERA = "Só um minutinho, já estou analisando sua situação e te atualizo.";
+
+/**
+ * O que mandar ao cliente quando o robô chama o operador. Usa a mensagem da IA quando ela já coletou
+ * tudo (ex.: "Certo, já gero e te envio aqui."); senão o aviso de espera. No máximo uma mensagem por
+ * atendimento: se o cliente já recebeu um aviso depois do início do atendimento atual, não manda nada.
+ */
+export function mensagemAoChamarOperador(
+  estado: Pick<EstadoAgente, "aviso_espera_em">,
+  inicioAtendimento: string | null | undefined,
+  mensagemDaIa: string | null | undefined,
+): string | null {
+  const ja = Date.parse(String(estado.aviso_espera_em ?? ""));
+  const inicio = Date.parse(String(inicioAtendimento ?? ""));
+  if (Number.isFinite(ja) && (!Number.isFinite(inicio) || ja >= inicio)) return null;
+  const daIa = String(mensagemDaIa ?? "").trim();
+  if (daIa && respostaPermitida(daIa)) return daIa;
+  return AVISO_ESPERA;
 }
 
 /** Respostas que denunciam o robô ou dizem que não entendeu: viram chamada ao operador. */
