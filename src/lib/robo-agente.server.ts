@@ -33,6 +33,8 @@ import {
   situacaoAgente,
   variacoesTelefone,
   resumoHistorico,
+  historicoGuardado,
+  DIAS_HISTORICO,
   type ChamadoHistorico,
   type ClienteIdentificado,
   type DecisaoAgente,
@@ -189,22 +191,35 @@ async function identificarCliente(telefone: string): Promise<ClienteIdentificado
   if (!empresaId) return null;
   const { data: emp } = await db.from("companies").select("id, name, cnpj").eq("id", empresaId).maybeSingle();
   if (!emp) return null;
-  const historico = await historicoDoCliente(emp.id).catch((e) => {
-    console.error("[robo-agente] histórico do cliente", e);
-    return null;
-  });
-  return { empresaId: emp.id, nome: emp.name, cnpj: emp.cnpj ? String(emp.cnpj).replace(/\D/g, "") || null : null, contato, historico };
+  return { empresaId: emp.id, nome: emp.name, cnpj: emp.cnpj ? String(emp.cnpj).replace(/\D/g, "") || null : null, contato };
 }
 
-/** Solicitações (chamados) dos últimos 180 dias do cliente, resumidas para o robô. Só leitura. */
+/**
+ * Solicitações (chamados) dos últimos 30 dias do cliente, resumidas para o robô. Só leitura, três
+ * colunas e no máximo 100 linhas; chamado uma vez por atendimento (ver historicoGuardado).
+ */
 async function historicoDoCliente(empresaId: string): Promise<string | null> {
   const agora = new Date();
-  const desde = new Date(agora.getTime() - 180 * 86_400_000).toISOString();
+  const desde = new Date(agora.getTime() - DIAS_HISTORICO * 86_400_000).toISOString();
   const { data } = await db.from("service_tickets")
     .select("category, status, created_at")
     .eq("company_id", empresaId).gte("created_at", desde)
-    .order("created_at", { ascending: false }).limit(500);
+    .order("created_at", { ascending: false }).limit(100);
   return resumoHistorico((data ?? []) as ChamadoHistorico[], agora);
+}
+
+/** Usa o histórico já guardado neste atendimento; só consulta os chamados na primeira vez. */
+async function comHistorico(chatId: string, cliente: ClienteIdentificado, estado: EstadoAgente, inicio: string | null): Promise<{ cliente: ClienteIdentificado; estado: EstadoAgente }> {
+  if (!cliente) return { cliente, estado };
+  const guardado = historicoGuardado(estado, cliente.empresaId, inicio);
+  if (guardado !== undefined) return { cliente: { ...cliente, historico: guardado }, estado };
+  const texto = await historicoDoCliente(cliente.empresaId).catch((e) => {
+    console.error("[robo-agente] histórico do cliente", e);
+    return null;
+  });
+  const novo: EstadoAgente = { ...estado, historico: { empresa_id: cliente.empresaId, texto, em: new Date().toISOString() } };
+  await gravarEstado(chatId, novo);
+  return { cliente: { ...cliente, historico: texto }, estado: novo };
 }
 
 async function exemplosAprovados(): Promise<{ assunto: string; resposta: string }[]> {
@@ -557,7 +572,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     const { agente, chat } = await lerEstado(chatId);
     if (!chat || !agente.pendente_ate) return;
     if (Date.now() + 500 < Number(agente.pendente_ate)) return; // chegou mensagem nova: a rodada seguinte responde
-    const limpo: EstadoAgente = { ...agente, pendente_ate: null, forcar: false };
+    let limpo: EstadoAgente = { ...agente, pendente_ate: null, forcar: false };
     await gravarEstado(chatId, limpo);
     if (!cfg || !agenteDisponivel(cfg)) return;
 
@@ -585,7 +600,9 @@ export async function processarAgente(chatId: string): Promise<void> {
     const textoCliente = String(ultimaDoCliente?.transcricao || ultimaDoCliente?.text || "");
 
     const max = Number(cfg.agente_max_respostas ?? 20) || 20;
-    const cliente = emp.outra ? null : await identificarCliente(chat.phone);
+    const identificado = emp.outra ? null : await identificarCliente(chat.phone);
+    const { cliente, estado: comHist } = await comHistorico(chatId, identificado, limpo, mensagens[0]?.created_at ?? null);
+    limpo = comHist;
     let decisao = await decidir(cfg, chat, mensagens, cliente, limpo, emp);
     if ((limpo.respostas ?? 0) >= max && decisao.acao === "responder") {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };

@@ -3,6 +3,7 @@ import {
   AVISO_ESPERA,
   mensagemAoChamarOperador,
   resumoHistorico,
+  historicoGuardado,
   clienteEsperandoResposta,
   esperaAgente,
   historicoParaIa,
@@ -264,37 +265,55 @@ describe("cliente já cadastrado", () => {
   });
 
   test("histórico entra no prompt quando existe", () => {
-    const p = promptAgente({ cliente: { ...cliente, historico: "3 solicitações nos últimos 6 meses." }, agora });
+    const p = promptAgente({ cliente: { ...cliente, historico: "3 solicitações nos últimos 30 dias." }, agora });
     expect(p).toContain("Histórico de solicitações deste cliente: 3 solicitações");
   });
 });
 
-describe("resumo do histórico de solicitações", () => {
+describe("resumo do histórico de solicitações (30 dias)", () => {
   const agora = new Date("2026-12-12T15:00:00Z");
 
-  test("sem chamados no período, não há resumo", () => {
+  test("sem chamados nos últimos 30 dias, não há resumo", () => {
     expect(resumoHistorico([], agora)).toBeNull();
-    expect(resumoHistorico([{ category: "Manutenção", status: "finalizado", created_at: "2025-01-01T12:00:00Z" }], agora)).toBeNull();
+    expect(resumoHistorico([{ category: "Manutenção", status: "finalizado", created_at: "2026-11-01T12:00:00Z" }], agora)).toBeNull();
   });
 
-  test("conta, faz a média por mês, lista os assuntos e os abertos", () => {
+  test("conta, lista os assuntos, os abertos e o último", () => {
     const r = resumoHistorico([
-      { category: "Manutenção", status: "finalizado", created_at: "2026-11-01T12:00:00Z" },
-      { category: "Manutenção", status: "finalizado", created_at: "2026-10-01T12:00:00Z" },
+      { category: "Manutenção", status: "finalizado", created_at: "2026-11-20T12:00:00Z" },
+      { category: "Manutenção", status: "em_andamento", created_at: "2026-12-01T12:00:00Z" },
       { category: "Relatório", status: "aberto", created_at: "2026-12-10T12:00:00Z" },
-      { category: null, status: "finalizado", created_at: "2026-08-01T12:00:00Z" },
-      { category: "Manutenção", status: "em_andamento", created_at: "2026-07-01T12:00:00Z" },
-      { category: "Instalação", status: "finalizado", created_at: "2026-09-01T12:00:00Z" },
+      { category: null, status: "finalizado", created_at: "2026-11-25T12:00:00Z" },
+      { category: "Instalação", status: "finalizado", created_at: "2026-10-01T12:00:00Z" },
     ], agora)!;
-    expect(r).toContain("6 solicitações nos últimos 6 meses (média de 1 por mês)");
-    expect(r).toContain("mais comuns: Manutenção (3)");
+    expect(r).toContain("4 solicitações nos últimos 30 dias");
+    expect(r).toContain("mais comuns: Manutenção (2)");
+    expect(r).not.toContain("Instalação");
     expect(r).toContain("2 em aberto agora");
     expect(r).toContain("última em 10/12/2026: Relatório");
   });
 
-  test("pouco movimento mostra menos de 1 por mês", () => {
+  test("uma só solicitação fica no singular", () => {
     const r = resumoHistorico([{ category: "Retirada", status: "finalizado", created_at: "2026-12-01T12:00:00Z" }], agora)!;
-    expect(r).toContain("média de menos de 1 por mês");
+    expect(r).toContain("1 solicitação nos últimos 30 dias");
     expect(r).toContain("nenhuma em aberto agora");
+  });
+});
+
+describe("histórico calculado uma vez por atendimento", () => {
+  const h = { empresa_id: "e1", texto: "2 solicitações nos últimos 30 dias.", em: "2026-12-12T14:00:00Z" };
+
+  test("reaproveita no mesmo atendimento", () => {
+    expect(historicoGuardado({ historico: h }, "e1", "2026-12-12T13:50:00Z")).toBe(h.texto);
+  });
+
+  test("reaproveita também quando não havia chamados (null)", () => {
+    expect(historicoGuardado({ historico: { ...h, texto: null } }, "e1", "2026-12-12T13:50:00Z")).toBeNull();
+  });
+
+  test("calcula de novo em novo atendimento, outra empresa ou sem nada guardado", () => {
+    expect(historicoGuardado({ historico: h }, "e1", "2026-12-12T14:30:00Z")).toBeUndefined();
+    expect(historicoGuardado({ historico: h }, "e2", "2026-12-12T13:50:00Z")).toBeUndefined();
+    expect(historicoGuardado({}, "e1", null)).toBeUndefined();
   });
 });

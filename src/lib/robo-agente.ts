@@ -61,6 +61,8 @@ export type EstadoAgente = {
   forcar?: boolean;
   /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
   modo?: "atendimento" | "agendamento";
+  /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
+  historico?: { empresa_id: string; texto: string | null; em: string } | null;
   /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
   deslocamento?: {
     endereco: string; lat: number; lng: number; distanciaIdaKm: number; estimada: boolean;
@@ -154,19 +156,18 @@ export type ChamadoHistorico = { category: string | null; status: string | null;
 const ABERTOS = new Set(["aberto", "em_andamento", "reaberto"]);
 
 /**
- * Resumo das solicitações do cliente nos últimos `dias` dias: total, média por mês, assuntos mais
+ * Resumo das solicitações do cliente nos últimos `dias` dias (padrão 30): total, assuntos mais
  * comuns, chamados em aberto e o último pedido. Vazio quando não há chamados no período.
  */
-export function resumoHistorico(chamados: ChamadoHistorico[], agora: Date, dias = 180): string | null {
+export const DIAS_HISTORICO = 30;
+
+export function resumoHistorico(chamados: ChamadoHistorico[], agora: Date, dias = DIAS_HISTORICO): string | null {
   const desde = agora.getTime() - dias * 86_400_000;
   const lista = chamados.filter((c) => {
     const t = Date.parse(c.created_at);
     return Number.isFinite(t) && t >= desde && t <= agora.getTime();
   });
   if (!lista.length) return null;
-  const meses = dias / 30;
-  const media = lista.length / meses;
-  const mediaTxt = media >= 1 ? media.toFixed(1).replace(".0", "").replace(".", ",") : "menos de 1";
   const porAssunto = new Map<string, number>();
   for (const c of lista) {
     const k = String(c.category ?? "").trim() || "Sem categoria";
@@ -178,7 +179,7 @@ export function resumoHistorico(chamados: ChamadoHistorico[], agora: Date, dias 
   const ultimo = [...lista].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
   const dataUltimo = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(ultimo.created_at));
   return [
-    `${lista.length} solicitações nos últimos ${Math.round(meses)} meses (média de ${mediaTxt} por mês)`,
+    `${lista.length} ${lista.length === 1 ? "solicitação" : "solicitações"} nos últimos ${dias} dias`,
     `mais comuns: ${top}`,
     abertos ? `${abertos} em aberto agora` : "nenhuma em aberto agora",
     `última em ${dataUltimo}: ${String(ultimo.category ?? "").trim() || "sem categoria"}`,
@@ -298,6 +299,23 @@ export function lerDecisao(nome: string | null | undefined, entrada: any): Decis
     };
   }
   return { acao: "chamar_operador", motivo: "O robô não chegou a uma resposta", resumo: "", setor: null, mensagemAoCliente: "" };
+}
+
+/**
+ * Histórico já calculado neste atendimento para a mesma empresa (texto, que pode ser null), ou
+ * undefined quando é preciso calcular de novo. Evita consultar os chamados a cada mensagem.
+ */
+export function historicoGuardado(
+  estado: Pick<EstadoAgente, "historico">,
+  empresaId: string,
+  inicioAtendimento: string | null | undefined,
+): string | null | undefined {
+  const h = estado.historico;
+  if (!h || h.empresa_id !== empresaId) return undefined;
+  const em = Date.parse(String(h.em ?? ""));
+  const inicio = Date.parse(String(inicioAtendimento ?? ""));
+  if (!Number.isFinite(em) || (Number.isFinite(inicio) && em < inicio)) return undefined;
+  return h.texto ?? null;
 }
 
 /** Aviso ao cliente quando o robô chama o operador: parece a mesma pessoa pedindo um instante. */
