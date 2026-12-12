@@ -4,7 +4,8 @@
  * Fluxo: o webhook chama `agendarAgente` a cada mensagem do cliente; depois de alguns segundos
  * (para juntar mensagens seguidas) `processarAgente` lê a conversa, consulta os dados do cliente
  * com ferramentas e faz UMA coisa: responde (assinado como o responsável pela conversa) ou chama
- * o operador por pop-up, sem avisar o cliente, e pausa nesta conversa até alguém devolver.
+ * o operador por pop-up (o cliente recebe só um aviso curto de espera, uma vez por atendimento)
+ * e pausa nesta conversa até alguém devolver.
  * O scanner de um minuto (`processarAgentesPendentes`) é a rede de segurança se o servidor reiniciar.
  * Regras puras em robo-agente.ts.
  */
@@ -24,12 +25,15 @@ import {
   mensagensDoAtendimentoAtual,
   lerCoordenadas,
   lerDecisao,
+  mensagemAoChamarOperador,
   precisaEscalar,
   mesmoTelefone,
   promptAgente,
   respostaPermitida,
   situacaoAgente,
   variacoesTelefone,
+  resumoHistorico,
+  type ChamadoHistorico,
   type ClienteIdentificado,
   type DecisaoAgente,
   type EstadoAgente,
@@ -185,7 +189,22 @@ async function identificarCliente(telefone: string): Promise<ClienteIdentificado
   if (!empresaId) return null;
   const { data: emp } = await db.from("companies").select("id, name, cnpj").eq("id", empresaId).maybeSingle();
   if (!emp) return null;
-  return { empresaId: emp.id, nome: emp.name, cnpj: emp.cnpj ? String(emp.cnpj).replace(/\D/g, "") || null : null, contato };
+  const historico = await historicoDoCliente(emp.id).catch((e) => {
+    console.error("[robo-agente] histórico do cliente", e);
+    return null;
+  });
+  return { empresaId: emp.id, nome: emp.name, cnpj: emp.cnpj ? String(emp.cnpj).replace(/\D/g, "") || null : null, contato, historico };
+}
+
+/** Solicitações (chamados) dos últimos 180 dias do cliente, resumidas para o robô. Só leitura. */
+async function historicoDoCliente(empresaId: string): Promise<string | null> {
+  const agora = new Date();
+  const desde = new Date(agora.getTime() - 180 * 86_400_000).toISOString();
+  const { data } = await db.from("service_tickets")
+    .select("category, status, created_at")
+    .eq("company_id", empresaId).gte("created_at", desde)
+    .order("created_at", { ascending: false }).limit(500);
+  return resumoHistorico((data ?? []) as ChamadoHistorico[], agora);
 }
 
 async function exemplosAprovados(): Promise<{ assunto: string; resposta: string }[]> {
@@ -458,7 +477,7 @@ async function enviarAoCliente(chat: any, texto: string): Promise<void> {
 }
 
 /** Pop-up para quem vai assumir: o responsável da conversa; sem responsável, quem o setor indicar; senão a gestão. */
-async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado): Promise<string[]> {
+async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado, avisoAoCliente: string | null): Promise<string[]> {
   if (d.setor && !chat.assigned_to) await assignIfNeeded(chat.id, d.setor);
   const { data: atual } = await db.from("zapi_chats").select("assigned_to").eq("id", chat.id).maybeSingle();
   let destinos: string[] = atual?.assigned_to ? [atual.assigned_to] : [];
@@ -467,7 +486,8 @@ async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "cham
     destinos = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
   }
   const quem = cliente?.nome || chat.contact_name || chat.phone;
-  const mensagem = [`Motivo: ${d.motivo}`, d.resumo ? `\n${d.resumo}` : "", "\nO cliente não foi avisado. Ao entrar na conversa, você decide se devolve ao robô ou segue no atendimento."].join("");
+  const aviso = avisoAoCliente ? `\nO cliente recebeu: "${avisoAoCliente}"` : "\nO cliente não recebeu mensagem agora (já tinha recebido o aviso de espera neste atendimento).";
+  const mensagem = [`Motivo: ${d.motivo}`, d.resumo ? `\n${d.resumo}` : "", aviso, "\nAo entrar na conversa, você decide se devolve ao robô ou segue no atendimento."].join("");
   if (destinos.length) {
     await db.from("notifications").insert(destinos.map((user_id) => ({
       user_id,
@@ -594,12 +614,23 @@ export async function processarAgente(chatId: string): Promise<void> {
       return;
     }
 
-    if (decisao.mensagemAoCliente && respostaPermitida(decisao.mensagemAoCliente)) {
-      await enviarAoCliente(chat, decisao.mensagemAoCliente);
+    // Cliente nunca fica no silêncio: um aviso curto de espera, no máximo um por atendimento.
+    const aviso = mensagemAoChamarOperador(limpo, mensagens[0]?.created_at ?? null, decisao.mensagemAoCliente);
+    let avisoEnviado: string | null = null;
+    if (aviso) {
+      try {
+        await enviarAoCliente(chat, aviso);
+        avisoEnviado = aviso;
+      } catch (e) {
+        console.error("[robo-agente] aviso de espera falhou", chatId, e);
+      }
     }
     const pausadoEm = new Date().toISOString();
-    await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: true, motivo: decisao.motivo, resumo: decisao.resumo || null, pausado_em: pausadoEm, escalado_em: null });
-    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente);
+    await gravarEstado(chatId, {
+      ...limpo, pausado: true, chamou_operador: true, motivo: decisao.motivo, resumo: decisao.resumo || null, pausado_em: pausadoEm, escalado_em: null,
+      aviso_espera_em: avisoEnviado ? pausadoEm : (limpo.aviso_espera_em ?? null),
+    });
+    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente, avisoEnviado);
     const { agente: depois } = await lerEstado(chatId);
     await gravarEstado(chatId, { ...depois, notificados });
     await registrar(chat, textoCliente, "handoff", {
