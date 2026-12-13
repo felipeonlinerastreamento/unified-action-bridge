@@ -1,0 +1,171 @@
+/**
+ * Leitura do Google Drive fora do Lovable: conta de serviço Google (JSON da chave em
+ * GOOGLE_SERVICE_ACCOUNT_JSON no ambiente ou em integracoes_segredos, salva por admin em
+ * CRM › Pós-venda › Reuniões). A pasta precisa estar compartilhada com o e-mail da conta de serviço.
+ * Sem conta de serviço, usa o connector-gateway do Lovable (google-drive.server.ts), se configurado.
+ */
+const CHAVE = "GOOGLE_SERVICE_ACCOUNT_JSON";
+const API = "https://www.googleapis.com";
+const GATEWAY = "https://connector-gateway.lovable.dev/google_drive";
+
+type ContaServico = { client_email: string; private_key: string; token_uri?: string };
+
+export type ArquivoDrive = {
+  id: string;
+  name: string;
+  mimeType: string;
+  createdTime?: string;
+  modifiedTime?: string;
+  webViewLink?: string;
+};
+
+let cache: { conta: ContaServico | null; em: number } | null = null;
+let token: { valor: string; expira: number; email: string } | null = null;
+
+async function adminDb(): Promise<any> {
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+}
+
+export function lerContaServico(json: string): ContaServico | null {
+  try {
+    const j = JSON.parse(String(json || "").trim());
+    if (j && typeof j.client_email === "string" && typeof j.private_key === "string" && j.private_key.includes("PRIVATE KEY")) {
+      return { client_email: j.client_email, private_key: j.private_key, token_uri: j.token_uri };
+    }
+  } catch { /* inválido */ }
+  return null;
+}
+
+async function contaServico(): Promise<ContaServico | null> {
+  if (cache && Date.now() - cache.em < 60_000) return cache.conta;
+  let bruto = process.env[CHAVE] || "";
+  if (!bruto) {
+    const { data } = await (await adminDb()).from("integracoes_segredos").select("valor").eq("chave", CHAVE).maybeSingle();
+    bruto = data?.valor || "";
+  }
+  const conta = bruto ? lerContaServico(bruto) : null;
+  cache = { conta, em: Date.now() };
+  return conta;
+}
+
+export function limparCacheDriveLeitura() { cache = null; token = null; }
+
+const b64url = (bytes: Uint8Array | string) => {
+  const b = typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes;
+  let s = "";
+  for (const x of b) s += String.fromCharCode(x);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+
+async function tokenContaServico(conta: ContaServico): Promise<string> {
+  if (token && token.email === conta.client_email && token.expira > Date.now() + 60_000) return token.valor;
+  const pem = conta.private_key.replace(/\\n/g, "\n").replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), (c) => c.charCodeAt(0));
+  const chave = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const agora = Math.floor(Date.now() / 1000);
+  const aud = conta.token_uri || "https://oauth2.googleapis.com/token";
+  const corpo = `${b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64url(JSON.stringify({
+    iss: conta.client_email, scope: "https://www.googleapis.com/auth/drive.readonly", aud, iat: agora, exp: agora + 3600,
+  }))}`;
+  const assinatura = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", chave, new TextEncoder().encode(corpo)));
+  const res = await fetch(aud, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${corpo}.${b64url(assinatura)}` }),
+  });
+  const j: any = await res.json().catch(() => null);
+  if (!res.ok || !j?.access_token) throw new Error(`Google recusou a conta de serviço: ${j?.error_description || j?.error || `HTTP ${res.status}`}`);
+  token = { valor: j.access_token, expira: Date.now() + (Number(j.expires_in) || 3600) * 1000, email: conta.client_email };
+  return token.valor;
+}
+
+/** Como o Drive será lido agora: conta de serviço, gateway do Lovable ou nenhum. */
+export async function modoDriveLeitura(): Promise<{ modo: "conta_servico" | "lovable" | "nenhum"; email: string | null }> {
+  const conta = await contaServico();
+  if (conta) return { modo: "conta_servico", email: conta.client_email };
+  if (process.env.LOVABLE_API_KEY && process.env.GOOGLE_DRIVE_API_KEY) return { modo: "lovable", email: null };
+  return { modo: "nenhum", email: null };
+}
+
+async function driveFetch(caminho: string): Promise<Response> {
+  const conta = await contaServico();
+  if (conta) {
+    const t = await tokenContaServico(conta);
+    return fetch(`${API}${caminho}`, { headers: { Authorization: `Bearer ${t}` } });
+  }
+  const lk = process.env.LOVABLE_API_KEY, dk = process.env.GOOGLE_DRIVE_API_KEY;
+  if (lk && dk) return fetch(`${GATEWAY}${caminho}`, { headers: { Authorization: `Bearer ${lk}`, "X-Connection-Api-Key": dk } });
+  throw new Error("Google Drive não configurado: cadastre a chave da conta de serviço Google em CRM › Pós-venda › Reuniões.");
+}
+
+async function erroDrive(res: Response, oque: string): Promise<never> {
+  const txt = await res.text().catch(() => "");
+  let msg = txt.slice(0, 200);
+  try { msg = JSON.parse(txt)?.error?.message || msg; } catch { /* */ }
+  if (res.status === 404) msg = "pasta ou arquivo não encontrado (confira se foi compartilhado com a conta de serviço)";
+  throw new Error(`Google Drive (${oque}): ${msg || `HTTP ${res.status}`}`);
+}
+
+/** Arquivos (não pastas) da pasta, mais recentes primeiro. */
+export async function listarArquivosPasta(pastaId: string, limite = 200): Promise<ArquivoDrive[]> {
+  const out: ArquivoDrive[] = [];
+  let pagina: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      q: `'${pastaId.replace(/'/g, "\\'")}' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'`,
+      fields: "nextPageToken, files(id,name,mimeType,createdTime,modifiedTime,webViewLink)",
+      pageSize: "100",
+      orderBy: "createdTime desc",
+      includeItemsFromAllDrives: "true",
+      supportsAllDrives: "true",
+    });
+    if (pagina) params.set("pageToken", pagina);
+    const res = await driveFetch(`/drive/v3/files?${params}`);
+    if (!res.ok) await erroDrive(res, "listar pasta");
+    const j: any = await res.json();
+    out.push(...((j?.files ?? []) as ArquivoDrive[]));
+    pagina = j?.nextPageToken;
+  } while (pagina && out.length < limite);
+  return out.slice(0, limite);
+}
+
+/** Confere se a pasta existe e é acessível; devolve o nome. */
+export async function nomeDaPasta(pastaId: string): Promise<string> {
+  const res = await driveFetch(`/drive/v3/files/${encodeURIComponent(pastaId)}?fields=id,name,mimeType&supportsAllDrives=true`);
+  if (!res.ok) await erroDrive(res, "abrir pasta");
+  const j: any = await res.json();
+  if (j?.mimeType !== "application/vnd.google-apps.folder") throw new Error("O link informado não é de uma pasta do Drive.");
+  return String(j.name || "");
+}
+
+/** Texto do arquivo (Google Docs exportado como texto; .txt/.md lidos direto). null = formato que não dá para ler. */
+export async function textoDoArquivo(arq: ArquivoDrive, maxChars = 120_000): Promise<string | null> {
+  let caminho: string;
+  if (arq.mimeType === "application/vnd.google-apps.document") {
+    caminho = `/drive/v3/files/${arq.id}/export?mimeType=${encodeURIComponent("text/plain")}`;
+  } else if (arq.mimeType.startsWith("text/") || arq.mimeType.includes("json")) {
+    caminho = `/drive/v3/files/${arq.id}?alt=media&supportsAllDrives=true`;
+  } else {
+    return null;
+  }
+  const res = await driveFetch(caminho);
+  if (!res.ok) await erroDrive(res, "ler arquivo");
+  return (await res.text()).slice(0, maxChars);
+}
+
+/** Salva (ou apaga, com "") a chave da conta de serviço. Quem chama já conferiu que é admin. */
+export async function salvarContaServico(json: string, userId: string): Promise<{ email: string | null }> {
+  const db = await adminDb();
+  if (!json.trim()) {
+    await db.from("integracoes_segredos").delete().eq("chave", CHAVE);
+    limparCacheDriveLeitura();
+    return { email: null };
+  }
+  const conta = lerContaServico(json);
+  if (!conta) throw new Error("Esse não parece o arquivo JSON da chave da conta de serviço (faltam client_email/private_key).");
+  const { error } = await db.from("integracoes_segredos").upsert({ chave: CHAVE, valor: json.trim(), updated_by: userId, updated_at: new Date().toISOString() });
+  if (error) throw new Error(`Não foi possível salvar: ${error.message}`);
+  limparCacheDriveLeitura();
+  await tokenContaServico(conta); // confere na hora se o Google aceita
+  return { email: conta.client_email };
+}
