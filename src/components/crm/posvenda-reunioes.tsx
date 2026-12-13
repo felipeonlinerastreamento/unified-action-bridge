@@ -225,7 +225,7 @@ function ConfigReunioes() {
       <CardHeader className="pb-2"><CardTitle className="text-base">Leitura das reuniões do tl;dv</CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          No tl;dv, ligue a integração com o Google Drive para salvar cada reunião numa pasta. O sistema lê essa pasta a cada 15 minutos,
+          No tl;dv, ligue a integração com o Google Drive para salvar cada reunião numa pasta. O sistema lê essa pasta uma vez por dia, às 7h10 da manhã (ou na hora, pelo botão),
           liga a reunião ao cliente pelo e-mail dos participantes (ou pelo nome do cliente no título) e a IA anota o resumo e as pendências.
         </p>
         <div className="rounded-md border p-2 space-y-1">

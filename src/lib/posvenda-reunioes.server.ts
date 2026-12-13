@@ -1,5 +1,5 @@
 /**
- * Importa as reuniões do tl;dv salvas na pasta do Google Drive (rotina a cada 15 min ou botão).
+ * Importa as reuniões do tl;dv salvas na pasta do Google Drive (rotina diária às 07:10 ou botão).
  * Cada arquivo novo vira uma linha de crm_posvenda_reunioes; a IA tira resumo/pendências e a
  * reunião é ligada ao cliente da carteira quando dá para reconhecer (regras em posvenda-reunioes.ts).
  * Ligada ao cliente, também entra como contato (canal "Reunião online") no histórico do pós-venda.
@@ -10,8 +10,8 @@ import {
   type ClienteParaVinculo, type Pendencia,
 } from "@/lib/posvenda-reunioes";
 
-const POR_RODADA = 8;
-const TEMPO_MAX_MS = 90_000;
+const POR_RODADA = 25;
+const TEMPO_MAX_MS = 240_000;
 
 async function adminDb(): Promise<any> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
