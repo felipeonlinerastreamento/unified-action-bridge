@@ -60,11 +60,11 @@ CREATE POLICY "Only active staff" ON public.crm_posvenda_reunioes_config AS REST
 GRANT SELECT ON public.crm_posvenda_reunioes_config TO authenticated;
 GRANT ALL ON public.crm_posvenda_reunioes_config TO service_role;
 
--- Rotina: a cada 15 minutos, só com a leitura ligada.
+-- Rotina: uma vez por dia de manhã (07:10 em São Paulo = 10:10 UTC), só com a leitura ligada.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN RETURN; END IF;
   PERFORM cron.unschedule('posvenda-reunioes-tldv') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'posvenda-reunioes-tldv');
-  PERFORM cron.schedule('posvenda-reunioes-tldv', '4,19,34,49 * * * *',
-    $cmd$SELECT net.http_post(url := 'https://gestao.onlinerastreamento.com.br/api/public/hooks/posvenda-reunioes', headers := jsonb_build_object('Content-Type', 'application/json', 'x-app-cron-token', (SELECT token FROM public.app_cron_token WHERE id = 1)), body := '{}'::jsonb, timeout_milliseconds := 120000) WHERE EXISTS (SELECT 1 FROM public.crm_posvenda_reunioes_config WHERE id = 1 AND ativo)$cmd$);
+  PERFORM cron.schedule('posvenda-reunioes-tldv', '10 10 * * *',
+    $cmd$SELECT net.http_post(url := 'https://gestao.onlinerastreamento.com.br/api/public/hooks/posvenda-reunioes', headers := jsonb_build_object('Content-Type', 'application/json', 'x-app-cron-token', (SELECT token FROM public.app_cron_token WHERE id = 1)), body := '{}'::jsonb, timeout_milliseconds := 300000) WHERE EXISTS (SELECT 1 FROM public.crm_posvenda_reunioes_config WHERE id = 1 AND ativo)$cmd$);
 END $$;

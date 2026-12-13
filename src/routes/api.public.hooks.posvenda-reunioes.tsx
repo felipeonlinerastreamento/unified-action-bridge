@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { cronAutorizado, unauthorizedCronResponse } from "@/lib/cron-auth.server";
 
-/** Rotina (pg_cron "posvenda-reunioes-tldv", a cada 15 min): lê as reuniões do tl;dv salvas no Google Drive. */
+/** Rotina (pg_cron "posvenda-reunioes-tldv", todo dia às 07:10): lê as reuniões do tl;dv salvas no Google Drive. */
 export const Route = createFileRoute("/api/public/hooks/posvenda-reunioes")({
   server: {
     handlers: {
