@@ -119,7 +119,7 @@ export function ReunioesDoCliente({ carteiraId }: { carteiraId: string }) {
     <div className="space-y-2">
       <div className="text-sm font-medium flex items-center gap-1"><Video className="h-4 w-4" />Reuniões gravadas (tl;dv)</div>
       {q.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : q.error ? (
-        <p className="text-sm text-muted-foreground">Reuniões indisponíveis (migração 0127 ainda não aplicada?).</p>
+        <p className="text-sm text-muted-foreground">Reuniões indisponíveis (migração 0144 ainda não aplicada?).</p>
       ) : (q.data ?? []).length === 0 ? (
         <p className="text-sm text-muted-foreground">Nenhuma reunião gravada com este cliente.</p>
       ) : (

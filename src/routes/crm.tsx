@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
@@ -36,7 +36,10 @@ import { CrmPosVendaTab } from "@/components/crm/crm-posvenda-tab";
 import { ContactChatActions } from "@/components/contatos/contact-chat-actions";
 
 export const Route = createFileRoute("/crm")({
-  validateSearch: (s: Record<string, unknown>): { tab?: string } => (typeof s["tab"] === "string" ? { tab: s["tab"] as string } : {}),
+  validateSearch: (s: Record<string, unknown>): { tab?: string; opp?: string } => ({
+    ...(typeof s["tab"] === "string" ? { tab: s["tab"] as string } : {}),
+    ...(typeof s["opp"] === "string" ? { opp: s["opp"] as string } : {}),
+  }),
   component: CrmPage,
 });
 
@@ -65,11 +68,13 @@ const CRM_TAB_ICONS: Record<string, typeof Tag> = {
 };
 
 function CrmPage() {
-  const { tab: initialTab } = Route.useSearch();
+  const { tab: initialTab, opp: abrirOportunidade } = Route.useSearch();
   // Cada aba do CRM é liberada por grupo de setor; admin/gestor veem todas.
   const { canSeeMenu, isLoading: permsLoading } = useUserPermissions();
   const allowedTabs = allowedCrmTabs(canSeeMenu);
   const [requestedTab, setRequestedTab] = useState<string | undefined>(initialTab);
+  // Um atalho dentro do CRM (ex.: abrir a oportunidade a partir da ficha do Pós-venda) troca a aba pelo endereço.
+  useEffect(() => { if (initialTab) setRequestedTab(initialTab); }, [initialTab, abrirOportunidade]);
   const activeTab = resolveCrmTab(requestedTab, allowedTabs);
   const { isAuthenticated, isLoading } = useAuth();
   const queryClient = useQueryClient();
@@ -308,7 +313,7 @@ function CrmPage() {
           </TabsList>
 
           <TabsContent value="posvenda" className="mt-4"><CrmPosVendaTab /></TabsContent>
-          <TabsContent value="pipeline" className="mt-4"><CrmPipelineTab /></TabsContent>
+          <TabsContent value="pipeline" className="mt-4"><CrmPipelineTab abrirId={abrirOportunidade} /></TabsContent>
           <TabsContent value="fluxos" className="mt-4"><CrmFlowsTab /></TabsContent>
           <TabsContent value="aniversarios" className="mt-4"><CrmBirthdaysTab /></TabsContent>
 
