@@ -19,6 +19,8 @@ import financeiroTotaisTool from "./tools/financeiro-totais";
 import financeiroLancamentosTool from "./tools/financeiro-lancamentos";
 import chatInternoConversasTool from "./tools/chat-interno-conversas";
 import chatInternoEnviarTool from "./tools/chat-interno-enviar";
+import crmLembretesTool from "./tools/crm-lembretes";
+import crmLembreteConcluirTool from "./tools/crm-lembrete-concluir";
 
 const projectRef = import.meta.env['VITE_SUPABASE_PROJECT_ID'] ?? "project-ref-unset";
 
@@ -32,6 +34,7 @@ export default defineMcp({
     "Chat interno da equipe (menu Comunicação interna › Chat): `chat_interno_conversas` (ler) e `chat_interno_enviar`; antes de enviar, mostre ao usuário o destinatário e o texto exato e só envie depois que ele confirmar. " +
     "Estoque (menu Estoque): `estoque_resumo`, `estoque_buscar`, `estoque_historico`, `estoque_tecnicos`, `estoque_movimentar`, `estoque_acessorios` e `estoque_entrada_acessorio`; o usuário costuma falar por áudio, então confirme série, situação e técnico antes de gravar. " +
     "Financeiro (só quem tem acesso ao Financeiro): `financeiro_categorias`, `financeiro_documentos_registrados`, `financeiro_registrar_documento` e `financeiro_criar_categoria`; para análise (só leitura): `financeiro_dre` (DRE do período, resultado operacional separado de empréstimos/aportes/retiradas, com avisos de qualidade dos dados), `financeiro_totais` (por categoria, fornecedor ou centro de custo) e `financeiro_lancamentos` (lista filtrada). " +
+    "CRM › Oportunidades: `crm_lembretes` (lembretes marcados nas notas das oportunidades; use periodo=hoje para a agenda do dia e atrasados para o que passou) e `crm_lembrete_concluir` (confirme com o usuário antes). " +
     "Todos os dados respeitam as permissões do usuário conectado, as mesmas da tela.",
   auth: auth.oauth.issuer({
     issuer: `https://${projectRef}.supabase.co/auth/v1`,
@@ -40,5 +43,5 @@ export default defineMcp({
   tools: [whoamiTool, listTicketsTool, getTicketTool, listChatsTool, financeiroCategoriasTool, financeiroRegistradosTool, financeiroRegistrarTool, financeiroCriarCategoriaTool,
     financeiroDreTool, financeiroTotaisTool, financeiroLancamentosTool,
     estoqueResumoTool, estoqueBuscarTool, estoqueHistoricoTool, estoqueTecnicosTool, estoqueMovimentarTool, estoqueAcessoriosTool, estoqueEntradaAcessorioTool,
-    chatInternoConversasTool, chatInternoEnviarTool],
+    chatInternoConversasTool, chatInternoEnviarTool, crmLembretesTool, crmLembreteConcluirTool],
 });
