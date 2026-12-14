@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { codigoTipoOportunidade } from "./crm-tipo-oportunidade";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
@@ -94,7 +95,7 @@ const oppInput = z.object({
   expected_close_date: z.string().nullable().optional(),
   owner_id: optionalUuid,
   source: z.string().max(40).default("manual"),
-  opportunity_type: z.enum(["new", "upsell", "renewal", "recovery"]).default("new"),
+  opportunity_type: z.string().max(80).default("new").transform(codigoTipoOportunidade),
   notes: z.string().max(4000).default(""),
   contact_name: z.string().max(200).nullable().optional(),
   company_name: z.string().max(200).nullable().optional(),
