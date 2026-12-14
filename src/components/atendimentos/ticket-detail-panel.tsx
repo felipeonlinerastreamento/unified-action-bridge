@@ -83,6 +83,7 @@ import {
 import { syncTicketToGsystem } from "@/lib/ticket-finalize.functions";
 import { finalizeTicketWithFlow, finalizeTicketStandalone } from "@/lib/ticket-finalize-flow";
 import { escalateToGestao as escalateToGestaoHelper } from "@/lib/escalate-gestao";
+import { ConfirmarEscalarGestao } from "@/components/atendimentos/confirmar-escalar-gestao";
 import { Cloud, RefreshCcw, Mail } from "lucide-react";
 
 interface TicketDetailPanelProps {
@@ -1738,10 +1739,10 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
                   </Button>
                 )}
                 {isAdmin && ticket.status !== "finalizado" && !ticket.escalated_to_gestao && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={async () => {
+                  <ConfirmarEscalarGestao
+                    protocolo={formatTicketProtocol(ticket as any, ticket.id)}
+                    contato={ticket.contact_name || ticket.contact_phone || null}
+                    onConfirmar={async () => {
                       const protocolBase = formatTicketProtocol(ticket as any, ticket.id);
                       const res = await escalateToGestaoHelper({
                         channelId: ticket.channel_id || null,
@@ -1755,17 +1756,18 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
                       });
                       if (res.success) {
                         if (res.jaExistia) toast.info(`Já existe um chamado aberto no setor ${res.sectorName} para este atendimento.`);
-                                else toast.success(`Chamado aberto para o setor ${res.sectorName}`);
+                        else toast.success(`Chamado aberto para o setor ${res.sectorName}`);
                         queryClient.invalidateQueries({ queryKey: ["service-tickets"] });
                         onRefetch();
                       } else {
                         toast.error(res.error || "Falha ao abrir chamado de Gestão");
                       }
                     }}
-                    className="gap-1"
                   >
-                    <ShieldAlert className="h-3.5 w-3.5" /> Gestão
-                  </Button>
+                    <Button size="sm" variant="outline" className="gap-1" title="Encaminhar para o setor Gestão (pede confirmação)">
+                      <ShieldAlert className="h-3.5 w-3.5" /> Gestão
+                    </Button>
+                  </ConfirmarEscalarGestao>
                 )}
                 {canFinalize && (
                   <Button size="sm" variant="default" onClick={() => setConfirmFinalizeOpen(true)} className="gap-1">
