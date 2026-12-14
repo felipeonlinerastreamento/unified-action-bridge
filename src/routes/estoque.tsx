@@ -65,7 +65,7 @@ const CHIP_CANDIDATES = ["Chips", "Chip", "SIM", "SimCard", "Linhas", "Linha"];
 function EstoquePage() {
   const { isAuthenticated, isLoading, hasRole } = useAuth();
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("disponivel");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [tab, setTab] = useState("equipchips");
   const [filtroEquipChips, setFiltroEquipChips] = useState<FiltroEquipChips | null>(null);
