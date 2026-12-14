@@ -14,7 +14,7 @@ export default defineTool({
     const supabase = supabaseForUser(ctx);
     const userId = ctx.getUserId();
 
-    const [{ data: profile }, { data: roles }, { data: sectors }, estoque, atendimentos, central, financeiro] = await Promise.all([
+    const [{ data: profile }, { data: roles }, { data: sectors }, estoque, atendimentos, central, chatInterno, financeiro] = await Promise.all([
       supabase.from("profiles").select("name, is_active, panel_only").eq("user_id", userId!).maybeSingle(),
       supabase.from("user_roles").select("role").eq("user_id", userId!),
       supabase
@@ -24,6 +24,7 @@ export default defineTool({
       supabase.rpc("menu_liberado", { _slug: "estoque" }),
       supabase.rpc("menu_liberado", { _slug: "atendimentos" }),
       supabase.rpc("menu_liberado", { _slug: "central" }),
+      supabase.rpc("menu_liberado", { _slug: "chat-operadores" }),
       supabase.rpc("can_access_finance"),
     ]);
 
@@ -39,6 +40,7 @@ export default defineTool({
         estoque: estoque.data === true,
         atendimentos: atendimentos.data === true,
         conversas: central.data === true,
+        chat_interno: chatInterno.data === true,
         financeiro: financeiro.data === true,
       },
     };
