@@ -67,7 +67,51 @@ export function somarDias(dia: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export type EventoLiberacao = { serie: string; created_at: string; user_nome: string | null; modelo?: string | null };
+export type EventoLiberacao = {
+  serie: string;
+  created_at: string;
+  user_nome: string | null;
+  modelo?: string | null;
+  /** "estoque": passou para Disponível na Disponibilidade Física; "chamado": item liberado para um chamado. */
+  tipo?: "estoque" | "chamado";
+  protocolo?: number | string | null;
+  quantidade?: number;
+};
+
+/** Item de chamado liberado pelo Laboratório (ticket_liberacao_items), já com nome e séries reservadas. */
+export type LiberacaoChamado = {
+  id: string;
+  item_name: string | null;
+  quantity: number | null;
+  liberado_at: string;
+  liberado_por: string | null;
+  protocolo: number | string | null;
+  series: string[];
+};
+
+/** Liberações de chamado no formato da lista de liberados do dia (uma linha por item). */
+export function eventosDeChamado(itens: LiberacaoChamado[]): EventoLiberacao[] {
+  return itens.map((i) => ({
+    serie: i.series.join(", "),
+    created_at: i.liberado_at,
+    user_nome: i.liberado_por,
+    modelo: i.item_name,
+    tipo: "chamado" as const,
+    protocolo: i.protocolo,
+    quantidade: Math.max(1, Number(i.quantity) || 1),
+  }));
+}
+
+/** Totais do dia: unidades liberadas para chamados e equipamentos que ficaram Disponíveis no estoque. */
+export function totaisLiberados(eventos: EventoLiberacao[]) {
+  let chamados = 0;
+  let estoque = 0;
+  for (const e of eventos) {
+    if (e.tipo === "chamado") chamados += Math.max(1, Number(e.quantidade) || 1);
+    else estoque++;
+  }
+  return { chamados, estoque, total: chamados + estoque };
+}
 
 /** Liberados no dia agrupados por operador (mais liberações primeiro; dentro, por horário). */
 export function liberadosPorOperador(eventos: EventoLiberacao[]) {
