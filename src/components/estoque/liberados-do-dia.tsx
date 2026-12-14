@@ -82,7 +82,8 @@ export function LiberadosDoDia() {
       const [estoque, chamados] = await Promise.all([liberadosNoEstoque(de, ate), liberadosParaChamados(de, ate)]);
       return [...chamados, ...estoque];
     },
-    refetchInterval: 30_000,
+    // Reserva: a tela já recarrega ao liberar/reservar aqui e ao voltar para a aba.
+    refetchInterval: 5 * 60_000,
   });
   const grupos = liberadosPorOperador(data);
   const totais = totaisLiberados(data);
