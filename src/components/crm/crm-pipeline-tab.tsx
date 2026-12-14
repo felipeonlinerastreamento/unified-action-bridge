@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { rotuloTipoOportunidade } from "@/lib/crm-tipo-oportunidade";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -39,7 +40,7 @@ type ContractItem = {
 const emptyForm = {
   title: "",
   probability: 25,
-  opportunity_type: "new",
+  opportunity_type: "Nova venda",
   notes: "",
   contact_name: "",
   company_id: "",
@@ -400,7 +401,7 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
     setForm({
       title: o.title || "",
       probability: o.probability ?? 25,
-      opportunity_type: o.opportunity_type || "new",
+      opportunity_type: rotuloTipoOportunidade(o.opportunity_type),
       notes: o.notes || "",
       contact_name: o.contact_name || "",
       company_id: o.company_id || "",
