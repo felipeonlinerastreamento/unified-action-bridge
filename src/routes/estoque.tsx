@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -650,7 +650,13 @@ function CadastrosTable({
     : cadastroColumns(identifierLabel, kind), [identifierLabel, kind, equipDe]);
   const table = useTableColumns(`estoque-${kind}-v3`, columns, items);
   const mov = useMovimentacoesItem();
-  const rows = table.filteredRows;
+  // Paginado de 100 em 100: milhares de linhas deixavam a tela lenta e o filtro parecia não responder.
+  const todas = table.filteredRows;
+  const [pagina, setPagina] = useState(0);
+  useEffect(() => { setPagina(0); }, [table.filters, items]);
+  const totalPaginas = Math.max(1, Math.ceil(todas.length / 100));
+  const p = Math.min(pagina, totalPaginas - 1);
+  const rows = todas.slice(p * 100, p * 100 + 100);
 
   if (error) {
     return (
@@ -727,7 +733,7 @@ function CadastrosTable({
         </div>
       )}
       <div className="p-3 border-b">
-        <TableToolbar state={table} fileName={`estoque-${kind}s`} count={rows.length} />
+        <TableToolbar state={table} fileName={`estoque-${kind}s`} count={todas.length} />
       </div>
       <CardContent className="p-0 overflow-x-auto">
         <Table>
@@ -780,6 +786,14 @@ function CadastrosTable({
             )}
           </TableBody>
         </Table>
+        {totalPaginas > 1 && (
+          <div className="flex items-center justify-end gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+            <span>{p * 100 + 1}–{Math.min(todas.length, (p + 1) * 100)} de {todas.length}</span>
+            <Button size="sm" variant="outline" disabled={p === 0} onClick={() => setPagina(p - 1)}>Anterior</Button>
+            <span>Página {p + 1} de {totalPaginas}</span>
+            <Button size="sm" variant="outline" disabled={p >= totalPaginas - 1} onClick={() => setPagina(p + 1)}>Próxima</Button>
+          </div>
+        )}
       </CardContent>
       {mov.dialog}
     </Card>
