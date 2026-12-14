@@ -69,7 +69,7 @@ function EstoquePage() {
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [tab, setTab] = useState("equipchips");
   const [filtroEquipChips, setFiltroEquipChips] = useState<FiltroEquipChips | null>(null);
-  const [incluirComChip, setIncluirComChip] = useState(false);
+  const [soSemChip, setSoSemChip] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagResult, setDiagResult] = useState<any>(null);
@@ -298,8 +298,8 @@ function EstoquePage() {
     return m;
   }, [mirrorQuery.data]);
 
-  // Equipamento com chip fica em "Equipamentos e Chips"; aqui aparece quando se pesquisa ou com "Incluir os com chip".
-  const equipFiltered = filterCadastros(equipItems).filter((it) => incluirComChip || search.trim() !== "" || !isPairedEquip(it));
+  // Mostra todos os equipamentos, como no GSystem (com e sem chip); "Só os sem chip" esconde os que já têm chip.
+  const equipFiltered = filterCadastros(equipItems).filter((it) => !soSemChip || search.trim() !== "" || !isPairedEquip(it));
   // Chip: a situação vem do vínculo, não só do status do GSystem (que usa nomes variados, como "Ativo" ou "Habilitado"
   // para linha ligada). Em uso = está num equipamento do espelho ou o próprio GSystem aponta equipamento/placa.
   const temId = (v: any): boolean => {
@@ -550,8 +550,8 @@ function EstoquePage() {
             </Select>
             {tab === "equipamentos" && (
               <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                <input type="checkbox" checked={incluirComChip} onChange={(e) => setIncluirComChip(e.target.checked)} />
-                Incluir os que já têm chip
+                <input type="checkbox" checked={soSemChip} onChange={(e) => setSoSemChip(e.target.checked)} />
+                Só os sem chip
               </label>
             )}
           </div>
