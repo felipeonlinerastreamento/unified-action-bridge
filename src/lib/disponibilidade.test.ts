@@ -55,3 +55,23 @@ describe("técnico no estoque", () => {
     expect(tecnicoNoEstoque(null, "com_tecnico")).toBeNull();
   });
 });
+
+import { eventosDeChamado, totaisLiberados } from "./disponibilidade";
+describe("liberados do dia com chamados", () => {
+  test("liberação de chamado entra com protocolo, item, séries e quantidade", () => {
+    const ev = eventosDeChamado([
+      { id: "a", item_name: "JC400D / AD", quantity: 1, liberado_at: "2026-12-14T13:33:17Z", liberado_por: "Kaua", protocolo: 12411, series: [] },
+      { id: "b", item_name: "Bafometro", quantity: 2, liberado_at: "2026-12-14T14:00:00Z", liberado_por: "Kaua", protocolo: 12412, series: ["111", "222"] },
+    ]);
+    expect(ev[0]).toMatchObject({ tipo: "chamado", protocolo: 12411, modelo: "JC400D / AD", serie: "", quantidade: 1, user_nome: "Kaua" });
+    expect(ev[1].serie).toBe("111, 222");
+  });
+  test("totais somam unidades dos chamados e equipamentos do estoque", () => {
+    const ev = [
+      ...eventosDeChamado([{ id: "b", item_name: "Bafometro", quantity: 2, liberado_at: "2026-12-14T14:00:00Z", liberado_por: null, protocolo: null, series: [] }]),
+      { serie: "9", created_at: "2026-12-14T12:00:00Z", user_nome: "Davi", tipo: "estoque" as const },
+      { serie: "8", created_at: "2026-12-14T12:05:00Z", user_nome: "Davi" },
+    ];
+    expect(totaisLiberados(ev)).toEqual({ chamados: 2, estoque: 2, total: 4 });
+  });
+});
