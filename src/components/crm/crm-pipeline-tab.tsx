@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { gravarLembrete, LembretesOportunidade, type LembretePendente } from "./oportunidade-lembretes";
 import { rotuloTipoOportunidade } from "@/lib/crm-tipo-oportunidade";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -58,8 +59,10 @@ const emptyForm = {
 export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
   const qc = useQueryClient();
   const { user, hasRole } = useAuth();
+  const [lembretePendente, setLembretePendente] = useState<LembretePendente | null>(null);
   const isPrivileged = hasRole("admin") || hasRole("gestor");
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (!open) setLembretePendente(null); }, [open]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<any>(emptyForm);
   const [catDraft, setCatDraft] = useState("");
@@ -332,7 +335,7 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
     mutationFn: async () => {
       const stage = stages[0];
       const items = form.items.filter((i: ContractItem) => i.categoryId || (i.name || "").trim());
-      await upsertOpportunity({
+      const salvo: any = await upsertOpportunity({
         data: {
           id: editingId || undefined,
           title: form.title,
@@ -354,8 +357,14 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
           contract_items: items,
         } as any,
       });
+      // Lembrete preenchido antes da oportunidade existir: grava agora com o id dela.
+      if (lembretePendente && salvo?.id) {
+        try { await gravarLembrete(salvo.id, lembretePendente); }
+        catch (e: any) { toast.error(`Oportunidade salva, mas o lembrete não: ${e.message}`); }
+      }
     },
     onSuccess: () => {
+      setLembretePendente(null);
       toast.success(editingId ? "Oportunidade atualizada" : "Oportunidade criada");
       setOpen(false);
       setEditingId(null);
@@ -1065,6 +1074,13 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
             </div>
 
             <div><Label>Notas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+            <LembretesOportunidade
+              opportunityId={editingId}
+              pessoas={allProfiles as any}
+              padraoUserId={form.owner_id || user?.id || ""}
+              pendente={lembretePendente}
+              onPendente={setLembretePendente}
+            />
             {editingId && <PosVendaDaOportunidade opportunityId={editingId} />}
 
               </TabsContent>
