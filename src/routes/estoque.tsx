@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -18,8 +18,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { ChipsEstoqueTab } from "@/components/estoque/chips-estoque-tab";
-import { DisponibilidadeTab } from "@/components/estoque/disponibilidade-tab";
+import { DisponibilidadeTab, useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
 import { LiberadosDoDia } from "@/components/estoque/liberados-do-dia";
+import { chaveSerie, rotuloSituacao } from "@/lib/disponibilidade";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
 import { EquipChipsTab, type FiltroEquipChips, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
@@ -51,6 +52,9 @@ type CadastroItem = {
   serie?: string;
   status: string;
   vinculo: string | null;
+  /** Situação física (aba Disponibilidade) e técnico com quem está. */
+  situacao?: string;
+  tecnico?: string;
 };
 
 const EQUIP_CANDIDATES = [
@@ -65,7 +69,8 @@ const CHIP_CANDIDATES = ["Chips", "Chip", "SIM", "SimCard", "Linhas", "Linha"];
 function EstoquePage() {
   const { isAuthenticated, isLoading, hasRole } = useAuth();
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("disponivel");
+  // "Todos" por padrão: com "Disponível" a tabela escondia os demais e o filtro da coluna Status parecia não funcionar.
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [tab, setTab] = useState("equipchips");
   const [filtroEquipChips, setFiltroEquipChips] = useState<FiltroEquipChips | null>(null);
@@ -249,9 +254,19 @@ function EstoquePage() {
   }
 
   // Aba Equipamentos: vem do espelho (todos os equipamentos, inclusive os disponíveis sem chip).
+  const disp = useDisponibilidade(tab === "equipamentos");
+  const dispPorSerie = useMemo(() => {
+    const m = new Map<string, { situacao: string; tecnico: string | null }>();
+    for (const d of disp.data ?? []) m.set(chaveSerie(d.serie), { situacao: rotuloSituacao(d.situacao), tecnico: d.tecnico_nome });
+    return m;
+  }, [disp.data]);
+  const tecnicoNome = (t: unknown) => (!t ? "" : typeof t === "string" ? t : String((t as any).DisplayName ?? (t as any).Nome ?? (t as any).Name ?? ""));
   const mirrorEquipItems = useMemo<CadastroItem[]>(() => (mirrorQuery.data ?? []).map((r) => {
     const id = String(r.equipamento ?? r.raw?.Equipamento ?? r.serie ?? r.codigo);
+    const d = [r.equipamento, r.raw?.Equipamento, r.serie].map((x) => dispPorSerie.get(chaveSerie(x))).find(Boolean);
     return {
+      situacao: d?.situacao ?? "",
+      tecnico: d?.tecnico || tecnicoNome(r.raw?.Tecnico),
       key: String(r.codigo),
       descricao: id,
       modelo: String(r.raw?.Modelo ?? ""),
@@ -260,7 +275,8 @@ function EstoquePage() {
       status: String(r.raw?.Status ?? ""),
       vinculo: r.raw?.Placa ?? r.raw?.Cliente ?? null,
     } as CadastroItem;
-  }), [mirrorQuery.data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [mirrorQuery.data, dispPorSerie]);
   const equipItems: CadastroItem[] = mirrorHasData ? mirrorEquipItems : (equipQuery.data?.items ?? []);
   const chipItems: CadastroItem[] = chipsQuery.data?.items ?? [];
 
@@ -644,7 +660,13 @@ function CadastrosTable({
   const columns = useMemo(() => cadastroColumns(identifierLabel, kind), [identifierLabel, kind]);
   const table = useTableColumns(`estoque-${kind}-v2`, columns, items);
   const mov = useMovimentacoesItem();
-  const rows = table.filteredRows;
+  const todas = table.filteredRows;
+  // Páginas de 100: com milhares de linhas a tela travava e o filtro parecia não responder.
+  const [pagina, setPagina] = useState(0);
+  useEffect(() => { setPagina(0); }, [table.filters, items]);
+  const totalPaginas = Math.max(1, Math.ceil(todas.length / 100));
+  const p = Math.min(pagina, totalPaginas - 1);
+  const rows = todas.slice(p * 100, p * 100 + 100);
 
   if (error) {
     return (
@@ -721,7 +743,7 @@ function CadastrosTable({
         </div>
       )}
       <div className="p-3 border-b">
-        <TableToolbar state={table} fileName={`estoque-${kind}s`} count={rows.length} />
+        <TableToolbar state={table} fileName={`estoque-${kind}s`} count={todas.length} />
       </div>
       <CardContent className="p-0 overflow-x-auto">
         <Table>
@@ -765,6 +787,8 @@ function CadastrosTable({
                     </TableCell>
                   ),
                   vinculo: <TableCell key="vinculo" className="text-sm text-muted-foreground">{vinculoText(it.vinculo) || "—"}</TableCell>,
+                  situacao: <TableCell key="situacao" className="text-sm">{it.situacao || "—"}</TableCell>,
+                  tecnico: <TableCell key="tecnico" className="text-sm">{it.tecnico || "—"}</TableCell>,
                   key: <TableCell key="key" className="font-mono text-xs">{it.key || "—"}</TableCell>,
                   acoes: (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
@@ -786,6 +810,14 @@ function CadastrosTable({
             )}
           </TableBody>
         </Table>
+        {totalPaginas > 1 && (
+          <div className="flex items-center justify-end gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
+            <span>{p * 100 + 1}–{Math.min(todas.length, (p + 1) * 100)} de {todas.length}</span>
+            <Button size="sm" variant="outline" disabled={p === 0} onClick={() => setPagina(p - 1)}>Anterior</Button>
+            <span>Página {p + 1} de {totalPaginas}</span>
+            <Button size="sm" variant="outline" disabled={p >= totalPaginas - 1} onClick={() => setPagina(p + 1)}>Próxima</Button>
+          </div>
+        )}
       </CardContent>
       {mov.dialog}
     </Card>
@@ -803,6 +835,8 @@ function cadastroColumns(identifierLabel: string, kind?: string): TableColumn<Ca
     { id: "descricao", label: "Descrição", value: (it) => it.descricao },
     { id: "modelo", label: "Modelo", value: (it) => it.modelo },
     { id: "status", label: "Status", value: (it) => it.status },
+    { id: "situacao", label: "Situação física", value: (it) => it.situacao ?? "" },
+    { id: "tecnico", label: "Técnico", value: (it) => it.tecnico ?? "" },
     { id: "vinculo", label: "Vínculo", value: (it) => vinculoText(it.vinculo) },
     { id: "key", label: "Código interno", value: (it) => it.key, defaultHidden: true },
     { id: "acoes", label: "Ações", value: () => "", data: false },

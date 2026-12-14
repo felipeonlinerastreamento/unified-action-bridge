@@ -1,5 +1,5 @@
 // Estoque › Chips: cadastro dos chips (planilha exportada do GSystem), com vínculo a equipamento gravado no GSystem.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -108,8 +108,11 @@ export function ChipsEstoqueTab() {
   }, [comEquip, q, fSit]);
   const table = useTableColumns("estoque-chips-v1", COLUNAS, filtrados);
   const linhas = table.filteredRows;
-  const pagina = linhas.slice(page * PAGE, (page + 1) * PAGE);
+  // Ao filtrar uma coluna volta para a 1ª página; antes a página atual ficava vazia e o filtro parecia não funcionar.
+  useEffect(() => { setPage(0); }, [table.filters]);
   const paginas = Math.max(1, Math.ceil(linhas.length / PAGE));
+  const pg = Math.min(page, paginas - 1);
+  const pagina = linhas.slice(pg * PAGE, (pg + 1) * PAGE);
   const livres = comEquip.filter((c) => !c.equip).length;
 
   return (
@@ -184,9 +187,9 @@ export function ChipsEstoqueTab() {
       </Card>
       {paginas > 1 && (
         <div className="flex items-center justify-end gap-2 text-sm">
-          <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Anterior</Button>
-          <span>{page + 1} / {paginas}</span>
-          <Button size="sm" variant="outline" disabled={page >= paginas - 1} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
+          <Button size="sm" variant="outline" disabled={pg === 0} onClick={() => setPage(pg - 1)}>Anterior</Button>
+          <span>{pg + 1} / {paginas}</span>
+          <Button size="sm" variant="outline" disabled={pg >= paginas - 1} onClick={() => setPage(pg + 1)}>Próxima</Button>
         </div>
       )}
       {importar && <ImportarChipsDialog onClose={() => setImportar(false)} existentes={chips} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
