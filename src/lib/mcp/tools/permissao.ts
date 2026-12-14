@@ -2,7 +2,7 @@ import type { ToolContext } from "@lovable.dev/mcp-js";
 import { supabaseForUser } from "../supabase";
 
 /** Rótulo do menu para a mensagem de bloqueio. */
-const ROTULO: Record<string, string> = { estoque: "Estoque", atendimentos: "Atendimentos", central: "Chat / Central de Atendimento" };
+const ROTULO: Record<string, string> = { estoque: "Estoque", atendimentos: "Atendimentos", central: "Chat / Central de Atendimento", "chat-operadores": "Comunicação interna › Chat" };
 
 /**
  * Cliente do usuário conectado, só se o menu estiver liberado para ele (mesma regra da tela,
