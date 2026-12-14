@@ -23,7 +23,8 @@ import { chaveSerie, tecnicoNoEstoque } from "@/lib/disponibilidade";
 import { sincronizarDevolucoesSeuInstalador } from "@/lib/seu-instalador.functions";
 import { computeKpis, summaryByModel, isReady, hasTecnico, hasChip, normStatus } from "@/lib/estoque-kpis";
 import { vincularPlaca, desvincularChip, vincularChip, mapaPlacasEquipamentos } from "@/lib/estoque.functions";
-import type { TableColumn } from "@/lib/table-columns";
+import { cellText, type TableColumn } from "@/lib/table-columns";
+import { colunasEquipamento, nomeTecnico } from "@/lib/estoque-colunas";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
@@ -70,19 +71,7 @@ function tecName(t: unknown): string {
 }
 
 const COLUMNS: TableColumn<Row>[] = [
-  { id: "cliente", label: "Cliente", value: (r) => r.raw?.Cliente ?? r.clienteVeiculo ?? r.raw?.Empresa },
-  { id: "placa", label: "Placa", value: (r) => r.placa ?? r.raw?.Placa },
-  { id: "status", label: "Status", value: (r) => r.raw?.Status },
-  { id: "equipamento", label: "Equipamento", value: (r) => r.equipamento ?? r.raw?.Equipamento ?? "" },
-  { id: "serie", label: "Número de série", value: (r) => r.serie ?? r.raw?.Serie ?? "" },
-  { id: "chip", label: "ICCID", value: (r) => separarChip(r.raw?.Chip).iccid },
-  { id: "linha", label: "Número da linha", value: (r) => separarChip(r.raw?.Chip).numero },
-  { id: "fornecedor_chip", label: "Fornecedor do chip", value: (r) => r.fornecedorChip || "" },
-  { id: "operadora", label: "Operadora", value: (r) => r.operadoraChip || "" },
-  { id: "modelo", label: "Modelo", value: (r) => r.raw?.Modelo },
-  { id: "acessorios", label: "Acessórios", value: (r) => r.acessorios || "" },
-  { id: "plataforma", label: "Plataforma", value: (r) => r.raw?.Plataforma },
-  { id: "tecnico", label: "Técnico", value: (r) => tecName(r.raw?.Tecnico) },
+  ...colunasEquipamento<Row>((r) => r),
   { id: "acoes", label: "Ações", value: () => "", data: false },
 ];
 
@@ -120,12 +109,10 @@ export async function fetchAll(): Promise<Row[]> {
 export type FiltroEquipChips = { status?: string; modelo?: string; tec?: string; n: number };
 
 /**
- * modo "tabela": só a tabela (aba Equipamentos e Chips). modo "resumo": só os números e o resumo por modelo
- * (aba Resumo); clicar num número abre a tabela já filtrada (onFiltro).
+ * Equipamentos do espelho do GSystem completados pelo Gestão (placa, fornecedor/operadora do chip, acessórios,
+ * técnico escondido quando devolvido na base). Usado por todas as abas do Estoque.
  */
-export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
-  modo?: "tabela" | "resumo"; filtro?: FiltroEquipChips | null; onFiltro?: (f: Omit<FiltroEquipChips, "n">) => void;
-} = {}) {
+export function useEquipamentosCompletos() {
   const qc = useQueryClient();
   const { data: mirror = [], isLoading } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const { map: placaMap, isLoading: placasLoading } = usePlacaMap();
@@ -150,7 +137,6 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
     },
   });
   const fornecedorPorIccid = chipsPorIccid.fornecedor;
-  const [editarFornecedores, setEditarFornecedores] = useState(false);
   const { data: kitPorEquip = {} } = useKitPorEquipamento();
   // Situação física (Disponibilidade): devolvido na base = sem técnico, mesmo que o GSystem ainda mostre.
   const { data: situacaoPorSerie = new Map<string, string>() } = useQuery({
@@ -181,6 +167,42 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
     const raw = tecnico === (r.raw?.Tecnico ?? null) ? r.raw : { ...r.raw, Tecnico: null, TecnicoGsystem: r.raw?.Tecnico };
     return { ...r, raw, placa: p?.placa ?? r.raw?.Placa ?? null, clienteVeiculo: p?.cliente ?? null, fornecedorChip: fornecedorPorIccid[iccidDe(r.raw?.Chip)] || fornecedorDoChip(r.raw?.Chip, mapaFornecedor), operadoraChip: chipsPorIccid.operadora[iccidDe(r.raw?.Chip)] || r.raw?.Operadora || "", acessorios: textoKit(kitPorEquip[String(r.codigo)]) };
   }), [mirror, placaMap, mapaFornecedor, chipsPorIccid, kitPorEquip, situacaoPorSerie]);
+  const porChave = useMemo(() => {
+    const m = new Map<string, Row>();
+    for (const r of rows) for (const v of [r.codigo, r.equipamento, r.serie]) {
+      const k = chaveSerie(String(v ?? ""));
+      if (k && !m.has(k)) m.set(k, r);
+    }
+    return m;
+  }, [rows]);
+  return { rows, porChave, isLoading, placasLoading, mapaFornecedor };
+}
+
+/** Equipamento completo por código, série ou IMEI. */
+export function acharEquipamento(porChave: Map<string, Row>, ids: unknown[]): Row | null {
+  for (const id of ids) {
+    const k = chaveSerie(String(id ?? ""));
+    if (k && porChave.has(k)) return porChave.get(k)!;
+  }
+  return null;
+}
+
+/** Célula padrão para colunas sem desenho próprio (texto do valor da coluna). */
+export function celulaPadrao<T>(c: TableColumn<T>, linha: T): React.ReactNode {
+  const t = cellText(c.value(linha));
+  return <TableCell key={c.id} className="text-xs max-w-[220px] truncate" title={t}>{t || "—"}</TableCell>;
+}
+
+/**
+ * modo "tabela": só a tabela (aba Equipamentos e Chips). modo "resumo": só os números e o resumo por modelo
+ * (aba Resumo); clicar num número abre a tabela já filtrada (onFiltro).
+ */
+export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
+  modo?: "tabela" | "resumo"; filtro?: FiltroEquipChips | null; onFiltro?: (f: Omit<FiltroEquipChips, "n">) => void;
+} = {}) {
+  const qc = useQueryClient();
+  const { rows, isLoading, placasLoading, mapaFornecedor } = useEquipamentosCompletos();
+  const [editarFornecedores, setEditarFornecedores] = useState(false);
   const mov = useMovimentacoesItem();
   const [q, setQ] = useState("");
   const [fStatus, setFStatus] = useState("all");
@@ -209,7 +231,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
     });
   }, [pairs, q, fStatus, fModelo, fTec]);
 
-  const table = useTableColumns("estoque-equip-chips-v6", COLUMNS, filtered);
+  const table = useTableColumns("estoque-equip-chips-v7", COLUMNS, filtered);
   const finalRows = table.filteredRows;
   useEffect(() => { setPage(0); }, [table.filters]);
 
@@ -332,7 +354,7 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
                     </TableCell>
                   ),
                 };
-                return <TableRow key={r.codigo} {...mov.linha({ titulo: String(r.equipamento ?? r.serie ?? r.codigo), subtitulo: r.raw?.Modelo ?? null, codigo: r.codigo, serie: r.equipamento ?? r.serie, chip: [r.raw?.Chip, r.serie], placa: r.placa ?? r.raw?.Placa })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                return <TableRow key={r.codigo} {...mov.linha({ titulo: String(r.equipamento ?? r.serie ?? r.codigo), subtitulo: r.raw?.Modelo ?? null, codigo: r.codigo, serie: r.equipamento ?? r.serie, chip: [r.raw?.Chip, r.serie], placa: r.placa ?? r.raw?.Placa })}>{table.visibleColumns.map((c) => cells[c.id] ?? celulaPadrao(c, r))}</TableRow>;
               })}
             </TableBody>
           </Table>

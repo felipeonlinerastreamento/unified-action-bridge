@@ -185,6 +185,7 @@ import {
 import { isLiberacaoCategory, useSubcategoryEquipmentModelsWithFallback } from "@/hooks/use-liberacao-equipamento";
 
 import { escalateToGestao as escalateToGestaoHelper } from "@/lib/escalate-gestao";
+import { ConfirmarEscalarGestao } from "@/components/atendimentos/confirmar-escalar-gestao";
 import { TechnicalTermDialog, type TermTicketPrefill } from "@/components/crm/technical-term-dialog";
 import { ChatTermButton } from "@/components/crm/chat-term-button";
 import { allowedServiceTypes, fixedServiceLabel, type FixedServiceType, TERM_STATUS_LABELS, type TechnicalServiceType, type TechnicalTermStatus } from "@/lib/technical-terms";
@@ -3981,11 +3982,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Histórico</span>
                         </Button>
                         {isAdmin && !ehOutraEmpresa && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            title="Abrir chamado imediato para o setor Gestão"
-                            onClick={async () => {
+                          <ConfirmarEscalarGestao
+                            protocolo={chatDetail?.protocol || null}
+                            contato={chatDetail?.contact?.name || chatDetail?.description || contactPhone || null}
+                            onConfirmar={async () => {
                               const res = await escalateToGestaoHelper({
                                 channelId: selectedChannelId || null,
                                 companyId: companyLookup?.id || null,
@@ -4002,12 +4002,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                                 toast.error(res.error || "Falha ao abrir chamado de Gestão");
                               }
                             }}
-                            className="gap-1 h-8"
                           >
-                            <ShieldAlert className="h-4 w-4" />
-                            <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Gestão</span>
-                          </Button>
-                         )}
+                            <Button variant="outline" size="sm" title="Encaminhar para o setor Gestão (pede confirmação)" className="gap-1 h-8">
+                              <ShieldAlert className="h-4 w-4" />
+                              <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Gestão</span>
+                            </Button>
+                          </ConfirmarEscalarGestao>
+                        )}
                         {session?.user?.id && assignedOperatorId !== session.user.id && (
                           <Button
                             variant="outline"

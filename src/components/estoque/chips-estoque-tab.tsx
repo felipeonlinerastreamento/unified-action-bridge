@@ -19,7 +19,8 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { equipamentoDoChip, lerPlanilhaChips, type ChipPlanilha } from "@/lib/estoque-chips";
-import { fetchAll, LinkChipDialog, type Row as EquipRow } from "@/components/estoque/equip-chips-tab";
+import { fetchAll, LinkChipDialog, type Row as EquipRow, useEquipamentosCompletos, acharEquipamento, celulaPadrao } from "@/components/estoque/equip-chips-tab";
+import { colunasEquipamento } from "@/lib/estoque-colunas";
 import { hasChip } from "@/lib/estoque-kpis";
 import { separarChip } from "@/lib/chip-fornecedor";
 
@@ -60,7 +61,6 @@ const COLUNAS: TableColumn<ChipEstoque>[] = [
   { id: "plano", label: "Plano", value: (c) => c.plano },
   { id: "observacao", label: "Observação", value: (c) => c.observacao },
   { id: "data_ativacao", label: "Data de Ativação", value: (c) => dataBR(c.data_ativacao) },
-  { id: "acoes", label: "Ações", value: () => "", data: false },
 ];
 
 export function ChipsEstoqueTab() {
@@ -106,7 +106,18 @@ export function ChipsEstoqueTab() {
       return txt.includes(t) || (d.length >= 4 && `${c.iccid}${String(c.numero ?? "").replace(/\D/g, "")}`.includes(d));
     });
   }, [comEquip, q, fSit]);
-  const table = useTableColumns("estoque-chips-v1", COLUNAS, filtrados);
+  // Colunas do equipamento em que o chip está (as mesmas da aba Equipamentos e Chips).
+  const { porChave } = useEquipamentosCompletos();
+  const colunas = useMemo<TableColumn<ChipEstoque>[]>(() => [
+    ...COLUNAS,
+    ...colunasEquipamento<ChipEstoque>((c) => (c.equip ? acharEquipamento(porChave, [c.equip.codigo, c.equip.equipamento, c.equip.serie]) ?? c.equip : null), {
+      sem: ["equipamento", "chip", "linha", "fornecedor_chip", "operadora", "status"],
+      prefixo: "eq_",
+      rotulos: { observacao: "Observação do equipamento" },
+    }),
+    { id: "acoes", label: "Ações", value: () => "", data: false },
+  ], [porChave]);
+  const table = useTableColumns("estoque-chips-v2", colunas, filtrados);
   const linhas = table.filteredRows;
   // Ao filtrar uma coluna volta para a 1ª página; antes a página atual ficava vazia e o filtro parecia não funcionar.
   useEffect(() => { setPage(0); }, [table.filters]);
@@ -179,7 +190,7 @@ export function ChipsEstoqueTab() {
                     </TableCell>
                   ),
                 };
-                return <TableRow key={c.soGsystem ? `gs-${c.equipamento_codigo}` : c.iccid} {...mov.linha({ titulo: `Chip ${c.iccid ?? c.numero ?? ""}`, subtitulo: c.numero ? `Linha ${c.numero}` : null, chip: [c.iccid, c.numero], codigo: c.equipamento_codigo })}>{table.visibleColumns.map((col) => cel[col.id])}</TableRow>;
+                return <TableRow key={c.soGsystem ? `gs-${c.equipamento_codigo}` : c.iccid} {...mov.linha({ titulo: `Chip ${c.iccid ?? c.numero ?? ""}`, subtitulo: c.numero ? `Linha ${c.numero}` : null, chip: [c.iccid, c.numero], codigo: c.equipamento_codigo })}>{table.visibleColumns.map((col) => cel[col.id] ?? celulaPadrao(col, c))}</TableRow>;
               })}
             </TableBody>
           </Table>
