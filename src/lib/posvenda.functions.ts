@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 /** Atualiza a carteira do Pós-venda a partir do GSystem e das faturas. Quem tem a aba Pós-venda. */
@@ -21,4 +22,71 @@ export const recalcularRisco = createServerFn({ method: "POST" })
     if (error || data !== true) throw new Error("Você não tem acesso ao Pós-venda.");
     const { atualizarRiscoCancelamento } = await import("@/lib/risco-margem.server");
     return atualizarRiscoCancelamento();
+  });
+
+const novaOportunidadeInput = z.object({
+  carteira_id: z.string().uuid(),
+  titulo: z.string().max(200).default(""),
+  valor_mensal: z.number().min(0).nullable().optional(),
+  observacao: z.string().max(4000).default(""),
+});
+
+/**
+ * Cria no funil de Oportunidades uma oportunidade (Upsell) já ligada ao cliente da carteira.
+ * Quem tem a aba Pós-venda (não precisa da aba Oportunidades); a oportunidade fica com o usuário
+ * como responsável, então ele a vê no funil pelas regras de acesso da própria crm_opportunities.
+ */
+export const criarOportunidadePosVenda = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(novaOportunidadeInput.parse)
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    const { data: ok, error: errAcesso } = await supabase.rpc("crm_tab_allowed", { _tab: "posvenda" });
+    if (errAcesso || ok !== true) throw new Error("Você não tem acesso ao Pós-venda.");
+    const { mascaraDocumento, soDigitos, tituloOportunidadePosVenda } = await import("@/lib/crm-oportunidade-posvenda");
+
+    const { data: cli, error: errCli } = await supabase
+      .from("crm_posvenda_carteira").select("id, nome, documento").eq("id", data.carteira_id).maybeSingle();
+    if (errCli) throw new Error(errCli.message);
+    if (!cli) throw new Error("Cliente não encontrado na carteira.");
+
+    const { data: etapa } = await supabase
+      .from("crm_pipeline_stages").select("id, default_probability")
+      .eq("is_active", true).eq("is_won", false).eq("is_lost", false)
+      .order("position").limit(1).maybeSingle();
+
+    // Empresa do cadastro com o mesmo documento (só para mostrar o vínculo no funil; sem ela segue pelo nome).
+    let companyId: string | null = null;
+    const doc = soDigitos(cli.documento);
+    if (doc) {
+      const { data: emps } = await supabase
+        .from("companies").select("id").or(`cnpj.eq.${doc},cnpj.eq.${mascaraDocumento(doc)}`).limit(1);
+      companyId = emps?.[0]?.id ?? null;
+    }
+
+    const { data: row, error } = await supabase
+      .from("crm_opportunities")
+      .insert({
+        title: tituloOportunidadePosVenda(data.titulo, cli.nome),
+        carteira_id: cli.id,
+        company_id: companyId,
+        company_name: cli.nome,
+        cnpj: cli.documento,
+        stage_id: etapa?.id ?? null,
+        probability: etapa?.default_probability ?? 0,
+        expected_value: data.valor_mensal ?? 0,
+        opportunity_type: "upsell",
+        source: "posvenda",
+        status: "open",
+        notes: data.observacao.trim(),
+        created_by: userId,
+        owner_id: userId,
+      })
+      .select("id")
+      .single();
+    if (error) {
+      const semMigracao = /carteira_id/.test(error.message);
+      throw new Error(semMigracao ? "Falta aplicar a migração 0145 no banco." : error.message);
+    }
+    return { id: row!.id as string };
   });

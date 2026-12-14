@@ -17,8 +17,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatBRL, formatDataBR, hojeSP } from "@/lib/finance";
-import { atualizarCarteira, recalcularRisco } from "@/lib/posvenda.functions";
+import { atualizarCarteira, criarOportunidadePosVenda, recalcularRisco } from "@/lib/posvenda.functions";
+import { lerValorReais } from "@/lib/crm-oportunidade-posvenda";
+import { OportunidadesDoCliente } from "@/components/crm/oportunidade-posvenda";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
+import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -139,6 +142,7 @@ function CrmPosVendaCarteira() {
             <TabsTrigger value="carteira">Carteira</TabsTrigger>
             <TabsTrigger value="painel">Painel</TabsTrigger>
             <TabsTrigger value="historico">Histórico</TabsTrigger>
+            <TabsTrigger value="reunioes">Reuniões</TabsTrigger>
             <TabsTrigger value="roteiros">Roteiros</TabsTrigger>
           </TabsList>
           <TabsContent value="agenda" className="mt-4"><Agenda carteira={carteira} hoje={hoje} onRegistrar={(cli, roteiro) => setRegistrar({ cli, roteiro })} onAbrir={setDetalhe} /></TabsContent>
@@ -146,6 +150,7 @@ function CrmPosVendaCarteira() {
           <TabsContent value="carteira" className="mt-4"><Carteira carteira={carteira} hoje={hoje} onAbrir={setDetalhe} /></TabsContent>
           <TabsContent value="painel" className="mt-4"><Painel carteira={carteira} contatos={contatos} hoje={hoje} /></TabsContent>
           <TabsContent value="historico" className="mt-4"><Historico carteira={carteira} contatos={contatos} /></TabsContent>
+          <TabsContent value="reunioes" className="mt-4"><ReunioesPosVendaAba clientes={carteira} onAbrirCliente={(id) => { const c = carteira.find((x) => x.id === id); if (c) setDetalhe(c); }} /></TabsContent>
           <TabsContent value="roteiros" className="mt-4"><Roteiros /></TabsContent>
         </Tabs>
       )}
@@ -460,6 +465,7 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
     decisor_nome: cli.decisor_nome ?? "",
     decisor_telefone: cli.decisor_telefone ?? "",
     interesses: (cli.interesses ?? []) as string[],
+    criar_no_funil: true,
   });
   const [salvando, setSalvando] = useState(false);
   const set = (k: keyof typeof f, v: any) => setF((p) => ({ ...p, [k]: v }));
@@ -469,6 +475,20 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
   const salvar = async () => {
     if (f.resultado === "realizado" && !f.resumo.trim()) { toast.error("Escreva o resumo do contato."); return; }
     setSalvando(true);
+    const oferecido = f.resultado === "realizado" ? f.oportunidade.trim() : "";
+    const valorOferta = f.resultado === "realizado" ? lerValorReais(f.oportunidade_valor) : null;
+    // Oferta feita ao cliente: cria a oportunidade (Upsell) no funil, ligada a este cliente, para acompanhar a negociação.
+    let opportunityId: string | null = null;
+    if (oferecido && f.criar_no_funil) {
+      try {
+        const r = await criarOportunidadePosVenda({ data: { carteira_id: cli.id, titulo: oferecido, valor_mensal: valorOferta, observacao: f.resumo.trim() } });
+        opportunityId = r.id;
+      } catch (e: any) {
+        setSalvando(false);
+        toast.error(`Oportunidade não criada: ${e?.message ?? "erro"}. Desmarque "Acompanhar no funil" para salvar só o contato.`);
+        return;
+      }
+    }
     const { data: sess } = await supabase.auth.getSession();
     const { error } = await db.from("crm_posvenda_contatos").insert({
       carteira_id: cli.id,
@@ -481,8 +501,9 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
       nps: f.nps === "" ? null : Number(f.nps),
       proximo_passo: f.proximo_passo.trim() || null,
       proximo_contato_em: f.proximo_contato_em || null,
-      oportunidade: f.oportunidade.trim() || null,
-      oportunidade_valor: f.oportunidade_valor ? Number(f.oportunidade_valor.replace(/\./g, "").replace(",", ".")) : null,
+      oportunidade: oferecido || null,
+      oportunidade_valor: oferecido ? valorOferta : null,
+      ...(opportunityId ? { opportunity_id: opportunityId } : {}),
       frota_total: f.frota_total ? Number(f.frota_total) : null,
       decisor_nome: f.decisor_nome.trim() || null,
       decisor_telefone: f.decisor_telefone.trim() || null,
@@ -490,8 +511,8 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
       user_id: sess.session?.user.id,
     });
     setSalvando(false);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Contato registrado.");
+    if (error) { toast.error(opportunityId ? `Oportunidade criada no funil, mas o contato não foi salvo: ${error.message}` : error.message); return; }
+    toast.success(opportunityId ? "Contato registrado e oportunidade criada no funil." : "Contato registrado.");
     onSalvo();
     onClose();
   };
@@ -546,6 +567,12 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
             </div>
             <div><Label>Oportunidade (solução oferecida)</Label><Input value={f.oportunidade} onChange={(e) => set("oportunidade", e.target.value)} placeholder="Ex.: 5 câmeras veiculares" /></div>
             <div><Label>Valor estimado (R$/mês)</Label><Input inputMode="decimal" value={f.oportunidade_valor} onChange={(e) => set("oportunidade_valor", e.target.value)} /></div>
+            {f.oportunidade.trim() && (
+              <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+                <Checkbox checked={f.criar_no_funil} onCheckedChange={(v) => set("criar_no_funil", v === true)} />
+                Acompanhar no funil de Oportunidades (cria uma oportunidade de Upsell ligada a este cliente)
+              </label>
+            )}
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -603,8 +630,10 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
           </div>
           <div className="sm:col-span-2"><Label>Observações</Label><Input value={obs} onChange={(e) => setObs(e.target.value)} /></div>
         </div>
+        <OportunidadesDoCliente carteiraId={cli.id} />
         <LembretesPosVenda carteiraId={cli.id} nomeCliente={cli.nome} />
         <AnexosPosVenda carteiraId={cli.id} />
+        <ReunioesDoCliente carteiraId={cli.id} />
         <div className="space-y-1">
           <div className="text-sm font-medium flex items-center gap-1"><History className="h-4 w-4" />Histórico de contatos</div>
           {contatos.length === 0 && <p className="text-sm text-muted-foreground">Nenhum contato registrado.</p>}
