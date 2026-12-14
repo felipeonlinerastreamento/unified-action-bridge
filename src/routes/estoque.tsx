@@ -22,7 +22,8 @@ import { DisponibilidadeTab } from "@/components/estoque/disponibilidade-tab";
 import { LiberadosDoDia } from "@/components/estoque/liberados-do-dia";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
-import { EquipChipsTab, type FiltroEquipChips, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
+import { EquipChipsTab, type FiltroEquipChips, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow, useEquipamentosCompletos, acharEquipamento, celulaPadrao } from "@/components/estoque/equip-chips-tab";
+import { colunasEquipamento } from "@/lib/estoque-colunas";
 import { AccessoryCatalogTab } from "@/components/estoque/accessory-catalog-tab";
 import { VinculosHistoricoTab } from "@/components/estoque/vinculos-historico-tab";
 import { History, Boxes } from "lucide-react";
@@ -641,8 +642,13 @@ function CadastrosTable({
   kind: string;
   mirrorIndex?: Map<string, MirrorRow>;
 }) {
-  const columns = useMemo(() => cadastroColumns(identifierLabel, kind), [identifierLabel, kind]);
-  const table = useTableColumns(`estoque-${kind}-v2`, columns, items);
+  // Mesmas colunas da aba Equipamentos e Chips (todas as do GSystem), lidas do equipamento completo.
+  const { porChave } = useEquipamentosCompletos();
+  const equipDe = useCallback((it: CadastroItem) => acharEquipamento(porChave, [it.key, it.identificador, it.descricao, it.serie]), [porChave]);
+  const columns = useMemo<TableColumn<CadastroItem>[]>(() => kind === "equipamento"
+    ? [...colunasEquipamento<CadastroItem>(equipDe), { id: "acoes", label: "Ações", value: () => "", data: false }]
+    : cadastroColumns(identifierLabel, kind), [identifierLabel, kind, equipDe]);
+  const table = useTableColumns(`estoque-${kind}-v3`, columns, items);
   const mov = useMovimentacoesItem();
   const rows = table.filteredRows;
 
@@ -754,7 +760,7 @@ function CadastrosTable({
                   cls === "vinculado" ? "bg-amber-100 text-amber-700 hover:bg-amber-100" :
                   cls === "inativo" ? "bg-muted text-muted-foreground" :
                   "bg-secondary text-secondary-foreground";
-                const cells: Record<string, React.ReactNode> = {
+                const cells: Record<string, React.ReactNode> = kind === "equipamento" ? { acoes: acoesDe(it) } : {
                   identificador: <TableCell key="identificador" className="font-mono text-sm">{it.identificador || it.key || "—"}</TableCell>,
                   serie: <TableCell key="serie" className="font-mono text-sm">{it.serie || "—"}</TableCell>,
                   descricao: <TableCell key="descricao" className="font-medium">{it.descricao || "—"}</TableCell>,
@@ -766,7 +772,21 @@ function CadastrosTable({
                   ),
                   vinculo: <TableCell key="vinculo" className="text-sm text-muted-foreground">{vinculoText(it.vinculo) || "—"}</TableCell>,
                   key: <TableCell key="key" className="font-mono text-xs">{it.key || "—"}</TableCell>,
-                  acoes: (
+                  acoes: acoesDe(it),
+                };
+                void badgeClass;
+                return <TableRow key={it.key} {...mov.linha(kind === "chip" ? { titulo: `Chip ${it.identificador || it.descricao || it.key}`, chip: [it.identificador, it.descricao, it.key] } : { titulo: it.identificador || it.key, subtitulo: it.modelo, codigo: it.key, serie: it.identificador, placa: typeof it.vinculo === "string" ? it.vinculo : null })}>{table.visibleColumns.map((c) => cells[c.id] ?? celulaPadrao(c, it))}</TableRow>;
+              })
+            )}
+          </TableBody>
+        </Table>
+      </CardContent>
+      {mov.dialog}
+    </Card>
+  );
+
+  function acoesDe(it: CadastroItem) {
+    return (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
                       {kind === "chip" ? (
                         <EditMenu chip={it.identificador || it.descricao || it.key} />
@@ -779,17 +799,8 @@ function CadastrosTable({
                           : <span className="text-xs text-muted-foreground" title="Equipamento ainda não está no espelho. Rode a sincronização.">—</span>;
                       })()}
                     </TableCell>
-                  ),
-                };
-                return <TableRow key={it.key} {...mov.linha(kind === "chip" ? { titulo: `Chip ${it.identificador || it.descricao || it.key}`, chip: [it.identificador, it.descricao, it.key] } : { titulo: it.identificador || it.key, subtitulo: it.modelo, codigo: it.key, serie: it.identificador, placa: typeof it.vinculo === "string" ? it.vinculo : null })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
-              })
-            )}
-          </TableBody>
-        </Table>
-      </CardContent>
-      {mov.dialog}
-    </Card>
-  );
+    );
+  }
 }
 
 function vinculoText(v: unknown): string {
