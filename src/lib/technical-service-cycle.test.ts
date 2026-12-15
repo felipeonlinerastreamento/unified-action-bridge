@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { categoriaTravaAResolver, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, filtroBuscaProtocolo, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
@@ -60,5 +60,17 @@ describe("Agendamento fica a resolver", () => {
     assert.equal(categoriaTravaAResolver("Envio correio/Agendamento"), false);
     assert.equal(categoriaTravaAResolver("Teste de Equipamento"), false);
     assert.equal(categoriaTravaAResolver(null), false);
+  });
+});
+
+describe("busca do protocolo de abertura", () => {
+  it("número busca o protocolo por igualdade (protocol_number é inteiro)", () => {
+    assert.equal(filtroBuscaProtocolo("12426"), "protocol_number.eq.12426,plate.ilike.%12426%,contact_name.ilike.%12426%");
+    assert.equal(filtroBuscaProtocolo("#12426")?.startsWith("protocol_number.eq.12426,"), true);
+  });
+  it("placa ou nome não usa protocol_number; placa com hífen também busca sem", () => {
+    assert.equal(filtroBuscaProtocolo("UAG-7F62"), "plate.ilike.%UAG-7F62%,contact_name.ilike.%UAG-7F62%,plate.ilike.%UAG7F62%");
+    assert.equal(filtroBuscaProtocolo("Via, (x)"), "plate.ilike.%Via x%,contact_name.ilike.%Via x%,plate.ilike.%Viax%");
+    assert.equal(filtroBuscaProtocolo("   "), null);
   });
 });

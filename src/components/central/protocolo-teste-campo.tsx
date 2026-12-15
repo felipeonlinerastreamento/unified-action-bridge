@@ -21,7 +21,7 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
 }) {
   const [q, setQ] = useState("");
   const buscar = useServerFn(searchTechProtocols);
-  const { data: lista = [], isFetching } = useQuery({
+  const { data: lista = [], isFetching, error } = useQuery({
     queryKey: ["tech-protocol-search", q],
     enabled: !protocolo && q.trim().length >= 2,
     queryFn: () => buscar({ data: { q } }),
@@ -37,7 +37,8 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
       />
       {!protocolo && q.trim().length >= 2 && (
         <div className="max-h-40 overflow-auto rounded border bg-background text-xs">
-          {lista.length === 0 && <p className="px-2 py-1 text-muted-foreground">{isFetching ? "Buscando…" : "Nenhum protocolo de serviço técnico aberto encontrado."}</p>}
+          {error && <p className="px-2 py-1 text-destructive">Erro na busca: {(error as Error).message}</p>}
+          {!error && lista.length === 0 && <p className="px-2 py-1 text-muted-foreground">{isFetching ? "Buscando…" : "Nenhum protocolo de serviço técnico aberto encontrado."}</p>}
           {lista.map((r: any) => (
             <button key={r.id} type="button" className="block w-full px-2 py-1 text-left hover:bg-muted"
               onClick={() => onChange({ id: r.id, protocol_number: r.protocol_number, plate: r.plate }, resultado)}>

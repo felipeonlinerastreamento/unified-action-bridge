@@ -687,8 +687,9 @@ export const searchTechProtocols = createServerFn({ method: "POST" })
     let q = context.supabase.from("service_tickets")
       .select("id, protocol_number, plate, contact_name, category, tech_stage, status, companies(name)")
       .not("tech_stage", "is", null).neq("status", "finalizado").order("created_at", { ascending: false }).limit(20);
-    const s = data.q.replace(/[%,()]/g, "");
-    if (s) q = q.or(`protocol_number.ilike.%${s}%,plate.ilike.%${s}%,contact_name.ilike.%${s}%`);
+    const { filtroBuscaProtocolo } = await import("./technical-service-cycle");
+    const filtro = filtroBuscaProtocolo(data.q);
+    if (filtro) q = q.or(filtro);
     const { data: rows, error } = await q;
     if (error) throw new Error(error.message);
     return (rows || []) as any[];

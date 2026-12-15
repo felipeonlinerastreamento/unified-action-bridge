@@ -65,6 +65,21 @@ export function protocolAcceptsTest(p: { status?: string | null; tech_stage?: st
   return null;
 }
 
+/**
+ * Filtro `or` do PostgREST para achar o protocolo de abertura (teste de equipamento).
+ * protocol_number é inteiro: compara por igualdade quando o texto é só número
+ * (ilike em inteiro dá erro no banco e a busca inteira voltava vazia).
+ */
+export function filtroBuscaProtocolo(texto: string): string | null {
+  const s = texto.replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").trim().replace(/^#/, "").trim();
+  if (!s) return null;
+  const partes = [`plate.ilike.%${s}%`, `contact_name.ilike.%${s}%`];
+  const semHifen = s.replace(/[-\s]/g, "");
+  if (semHifen !== s && semHifen) partes.push(`plate.ilike.%${semHifen}%`);
+  if (/^\d{1,9}$/.test(s)) partes.unshift(`protocol_number.eq.${Number(s)}`);
+  return partes.join(",");
+}
+
 export type TestResult = "parcial" | "concluido";
 /** Efeito do resultado do teste no protocolo original. */
 export function protocolAfterTest(result: TestResult): { finalize: boolean; stage: TechStage | null } {
