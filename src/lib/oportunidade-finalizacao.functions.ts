@@ -11,9 +11,10 @@ const soDigitos = (s: unknown) => String(s ?? "").replace(/\D/g, "");
  */
 export const lancarOportunidadeFinalizacao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { ticketId: string; observacao?: string }) => {
+  .inputValidator((input: { ticketId: string; observacao?: string; responsavelId?: string }) => {
     if (!input?.ticketId || typeof input.ticketId !== "string") throw new Error("ticketId obrigatório");
-    return { ticketId: input.ticketId, observacao: String(input.observacao ?? "").slice(0, 2000) };
+    const resp = typeof input.responsavelId === "string" && /^[0-9a-f-]{36}$/i.test(input.responsavelId) ? input.responsavelId : null;
+    return { ticketId: input.ticketId, observacao: String(input.observacao ?? "").slice(0, 2000), responsavelId: resp };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context as any;
@@ -64,9 +65,33 @@ export const lancarOportunidadeFinalizacao = createServerFn({ method: "POST" })
     }).select("id").maybeSingle();
     if (error || !opp) throw new Error(`Não foi possível lançar a oportunidade: ${error?.message ?? "sem retorno"}`);
 
+    // Dono = operador com quem o chat estava (ex.: chat na fila do Renato finalizado por outra pessoa).
+    // O insert acima é do próprio usuário (RLS); a troca de dono vai pelo service role, só para perfil ativo.
+    let responsavelNome: string | null = null;
+    if (data.responsavelId && data.responsavelId !== userId) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const adm = supabaseAdmin as any;
+      const { data: resp } = await adm.from("profiles").select("name, is_active").eq("user_id", data.responsavelId).maybeSingle();
+      if (resp && resp.is_active !== false) {
+        const { error: eOwner } = await adm.from("crm_opportunities").update({ owner_id: data.responsavelId }).eq("id", opp.id);
+        if (!eOwner) {
+          responsavelNome = resp.name ?? null;
+          await adm.from("notifications").insert({
+            user_id: data.responsavelId,
+            title: "💼 Oportunidade no CRM",
+            message: `${tituloOportunidade(cliente)} — lançada na finalização do atendimento${protocolo ? ` ${protocolo}` : ""}. Está com você em CRM › Oportunidades.`,
+            type: "crm_oportunidade_chat",
+            show_as_popup: true,
+            ticket_id: ticket.id,
+            metadata: { opportunity_id: opp.id, link: `/crm?tab=pipeline&opp=${opp.id}` },
+          });
+        }
+      }
+    }
+
     await db.from("ticket_comments").insert({
       ticket_id: ticket.id, user_id: userId, comment_type: "system",
-      content: "💼 Oportunidade lançada no CRM pelo atendente (CRM › Oportunidades, em aberto).",
+      content: `💼 Oportunidade lançada no CRM (CRM › Oportunidades, em aberto)${responsavelNome ? ` — responsável: ${responsavelNome}` : ""}.`,
     });
-    return { opportunityId: opp.id as string };
+    return { opportunityId: opp.id as string, responsavelNome };
   });
