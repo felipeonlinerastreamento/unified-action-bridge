@@ -3,6 +3,8 @@ import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
+import { lancarOportunidadeFinalizacao } from "@/lib/oportunidade-finalizacao.functions";
+import { ehAssuntoComercial } from "@/lib/oportunidade-finalizacao";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
@@ -476,6 +478,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [finalizeNotes, setFinalizeNotes] = useState("");
   const [finalizeFinancial, setFinalizeFinancial] = useState(false);
   const [finalizeFinancialNotes, setFinalizeFinancialNotes] = useState("");
+  // "Assuntos comerciais": o atendente pode lançar a oportunidade no CRM (fica com ele).
+  const [finalizeOportunidade, setFinalizeOportunidade] = useState(false);
   const [skipClosingMessage, setSkipClosingMessage] = useState(false);
   const [escalateToGestao, setEscalateToGestao] = useState(false);
   const [finalizeStatus, setFinalizeStatus] = useState<string>("A resolver");
@@ -2343,6 +2347,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         const found = tiposPendencia.find((t) => t.Key === tipoPendencia);
         resolvedCategoryLabel = found?.Descricao || tipoPendencia;
       }
+      const lancarOportunidadeAgora = finalizeOportunidade && !linkedId && ehAssuntoComercial(resolvedCategoryLabel);
 
       // Snapshot de sub-item e modelo de equipamento (capturados do header da Central)
       const resolvedSubId = finalizeSubcategoryId || null;
@@ -3031,7 +3036,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           console.warn("[Finalize] resumo IA falhou:", e?.message),
         );
         // Conversa vira venda: a IA procura oportunidade e cria no CRM (só se ativado no Assistente IA).
-        void detectarOportunidadeChat({ data: { ticketId: ticketForProtocol.id, transcript } }).catch((e: any) =>
+        // Se o atendente já lançou a oportunidade (Assuntos comerciais), a IA não cria outra.
+        if (!lancarOportunidadeAgora) void detectarOportunidadeChat({ data: { ticketId: ticketForProtocol.id, transcript } }).catch((e: any) =>
           console.warn("[Finalize] oportunidade IA falhou:", e?.message),
         );
       }
@@ -3042,6 +3048,11 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       const financialNotesToSave = finalizeFinancialNotes.trim();
       setFinalizeFinancial(false);
       setFinalizeFinancialNotes("");
+      const catFinal = tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao || "";
+      const oportunidadeParaLancar = finalizeOportunidade && !linkedTicketId && ehAssuntoComercial(catFinal)
+        ? { observacao: finalizeNotes.trim() }
+        : null;
+      setFinalizeOportunidade(false);
       // Ensure a local ticket exists (covers groups / race conditions where
       // auto-create didn't finish before the user clicked "Finalizar").
       // IMPORTANT: do NOT filter by status here — the mutationFn just set it
@@ -3124,6 +3135,24 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             } as any)
             .eq("id", ticketRef.id);
           if (finErr) toast.error("Falha ao sinalizar lançamento financeiro: " + finErr.message);
+        }
+      }
+
+      // Assuntos comerciais: lança a oportunidade no CRM em nome do atendente.
+      if (oportunidadeParaLancar) {
+        if (!ticketRef?.id) {
+          toast.error("Não foi possível lançar a oportunidade no CRM: chamado não encontrado.");
+        } else {
+          try {
+            await lancarOportunidadeFinalizacao({
+              data: { ticketId: ticketRef.id, ...oportunidadeParaLancar },
+              ...await getAuthHeaders(),
+            });
+            toast.success("Oportunidade lançada no CRM — ela fica com você em CRM › Oportunidades.");
+            queryClient.invalidateQueries({ queryKey: ["crm-opportunities"] });
+          } catch (e: any) {
+            toast.error(e?.message || "Falha ao lançar a oportunidade no CRM.");
+          }
         }
       }
 
@@ -6066,6 +6095,18 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 </PopoverContent>
               </Popover>
             </div>
+
+            {!linkedTicketId && ehAssuntoComercial(tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao) && (
+              <div className="space-y-1 rounded-md border-2 border-emerald-500/40 bg-emerald-500/5 p-3">
+                <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
+                  <Checkbox checked={finalizeOportunidade} onCheckedChange={(v) => setFinalizeOportunidade(v === true)} />
+                  Lançar CRM
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Deixa uma oportunidade em aberto em CRM › Oportunidades, com você como responsável.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-2">
               <Label className="text-xs font-medium">Placa(s) do veículo (Modelo AAA1111 - Não digitar hífen)</Label>
