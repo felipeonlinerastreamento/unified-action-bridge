@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { CheckCircle2 } from "lucide-react";
+import { protocoloExato } from "@/lib/technical-service-cycle";
 import { searchTechProtocols } from "@/lib/technical-terms.functions";
 import { techStageLabel } from "@/lib/technical-service-cycle";
 
@@ -26,6 +28,13 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
     enabled: !protocolo && q.trim().length >= 2,
     queryFn: () => buscar({ data: { q } }),
   });
+  // Digitou o número exato do protocolo: já seleciona (antes era preciso clicar na lista e,
+  // sem o clique, o Continuar dizia "Informe o protocolo" mesmo com ele aparecendo).
+  useEffect(() => {
+    if (protocolo) return;
+    const r = protocoloExato(q, lista as any[]);
+    if (r) onChange({ id: r.id, protocol_number: r.protocol_number, plate: r.plate }, resultado);
+  }, [lista, q, protocolo]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
       <Label className="text-sm font-medium">Protocolo de abertura do serviço *</Label>
@@ -35,6 +44,15 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
         placeholder="Número do protocolo, placa ou cliente"
         className="h-8 text-xs"
       />
+      {protocolo && (
+        <p className="flex items-center gap-1 text-xs text-primary">
+          <CheckCircle2 className="h-3.5 w-3.5" /> Protocolo #{protocolo.protocol_number} selecionado.
+          <button type="button" className="ml-1 underline text-muted-foreground" onClick={() => { setQ(""); onChange(null, resultado); }}>Trocar</button>
+        </p>
+      )}
+      {!protocolo && q.trim().length >= 2 && lista.length > 0 && (
+        <p className="text-xs text-muted-foreground">Clique no protocolo para selecionar.</p>
+      )}
       {!protocolo && q.trim().length >= 2 && (
         <div className="max-h-40 overflow-auto rounded border bg-background text-xs">
           {error && <p className="px-2 py-1 text-destructive">Erro na busca: {(error as Error).message}</p>}

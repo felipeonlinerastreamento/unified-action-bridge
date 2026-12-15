@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { categoriaTravaAResolver, filtroBuscaProtocolo, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
@@ -72,5 +72,18 @@ describe("busca do protocolo de abertura", () => {
     assert.equal(filtroBuscaProtocolo("UAG-7F62"), "plate.ilike.%UAG-7F62%,contact_name.ilike.%UAG-7F62%,plate.ilike.%UAG7F62%");
     assert.equal(filtroBuscaProtocolo("Via, (x)"), "plate.ilike.%Via x%,contact_name.ilike.%Via x%,plate.ilike.%Viax%");
     assert.equal(filtroBuscaProtocolo("   "), null);
+  });
+});
+
+describe("seleção automática do protocolo", () => {
+  const lista = [{ id: "a", protocol_number: 12426 }, { id: "b", protocol_number: 124260 }];
+  it("número exato seleciona", () => {
+    assert.equal(protocoloExato("12426", lista)?.id, "a");
+    assert.equal(protocoloExato(" #12426 ", lista)?.id, "a");
+  });
+  it("número parcial, placa ou nada não selecionam", () => {
+    assert.equal(protocoloExato("1242", lista), null);
+    assert.equal(protocoloExato("UAG7F62", lista), null);
+    assert.equal(protocoloExato("12426", []), null);
   });
 });
