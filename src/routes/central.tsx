@@ -4,7 +4,7 @@ import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
 import { lancarOportunidadeFinalizacao } from "@/lib/oportunidade-finalizacao.functions";
-import { ehAssuntoComercial, validarOportunidade, FORM_OPORTUNIDADE_VAZIO, type FormOportunidadeFinalizacao } from "@/lib/oportunidade-finalizacao";
+import { ehAssuntoComercial } from "@/lib/oportunidade-finalizacao";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
@@ -480,7 +480,6 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [finalizeFinancialNotes, setFinalizeFinancialNotes] = useState("");
   // "Assuntos comerciais": o atendente pode lançar a oportunidade no CRM (fica com ele).
   const [finalizeOportunidade, setFinalizeOportunidade] = useState(false);
-  const [oportunidadeForm, setOportunidadeForm] = useState<FormOportunidadeFinalizacao>(FORM_OPORTUNIDADE_VAZIO);
   const [skipClosingMessage, setSkipClosingMessage] = useState(false);
   const [escalateToGestao, setEscalateToGestao] = useState(false);
   const [finalizeStatus, setFinalizeStatus] = useState<string>("A resolver");
@@ -3050,9 +3049,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setFinalizeFinancial(false);
       setFinalizeFinancialNotes("");
       const catFinal = tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao || "";
-      const oportunidadeParaLancar = finalizeOportunidade && !linkedTicketId && ehAssuntoComercial(catFinal) ? oportunidadeForm : null;
+      const oportunidadeParaLancar = finalizeOportunidade && !linkedTicketId && ehAssuntoComercial(catFinal)
+        ? { observacao: finalizeNotes.trim() }
+        : null;
       setFinalizeOportunidade(false);
-      setOportunidadeForm(FORM_OPORTUNIDADE_VAZIO);
       // Ensure a local ticket exists (covers groups / race conditions where
       // auto-create didn't finish before the user clicked "Finalizar").
       // IMPORTANT: do NOT filter by status here — the mutationFn just set it
@@ -6097,50 +6097,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
             </div>
 
             {!linkedTicketId && ehAssuntoComercial(tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao) && (
-              <div className="space-y-2 rounded-md border-2 border-emerald-500/40 bg-emerald-500/5 p-3">
+              <div className="space-y-1 rounded-md border-2 border-emerald-500/40 bg-emerald-500/5 p-3">
                 <label className="flex items-center gap-2 text-sm font-semibold cursor-pointer">
                   <Checkbox checked={finalizeOportunidade} onCheckedChange={(v) => setFinalizeOportunidade(v === true)} />
-                  Lançar oportunidade no CRM
+                  Lançar CRM
                 </label>
                 <p className="text-[11px] text-muted-foreground">
-                  A oportunidade entra em CRM › Oportunidades no primeiro estágio, com você como responsável, ligada a este cliente e protocolo.
+                  Deixa uma oportunidade em aberto em CRM › Oportunidades, com você como responsável.
                 </p>
-                {finalizeOportunidade && (
-                  <div className="space-y-2">
-                    <Input
-                      placeholder="O que o cliente quer? Ex.: Rastrear mais 3 caminhões *"
-                      value={oportunidadeForm.titulo}
-                      maxLength={120}
-                      onChange={(e) => setOportunidadeForm((f) => ({ ...f, titulo: e.target.value }))}
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input
-                        placeholder="Valor mensal (R$)"
-                        inputMode="decimal"
-                        value={oportunidadeForm.valorMensal}
-                        onChange={(e) => setOportunidadeForm((f) => ({ ...f, valorMensal: e.target.value }))}
-                      />
-                      <Select
-                        value={oportunidadeForm.categoriaId || "__none__"}
-                        onValueChange={(v) => setOportunidadeForm((f) => ({ ...f, categoriaId: v === "__none__" ? "" : v }))}
-                      >
-                        <SelectTrigger><SelectValue placeholder="Produto" /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">Produto (opcional)</SelectItem>
-                          {(crmCategories as any[]).map((c) => (
-                            <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <Textarea
-                      rows={2}
-                      placeholder="Detalhes para a venda (opcional)..."
-                      value={oportunidadeForm.observacao}
-                      onChange={(e) => setOportunidadeForm((f) => ({ ...f, observacao: e.target.value }))}
-                    />
-                  </div>
-                )}
               </div>
             )}
 
@@ -6288,10 +6252,6 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   toast.error("Informe os detalhes do lançamento financeiro.");
                   return;
                 }
-                if (finalizeOportunidade && !linkedTicketId && ehAssuntoComercial(tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao)) {
-                  const erroOpp = validarOportunidade(oportunidadeForm);
-                  if (erroOpp) { toast.error(erroOpp); return; }
-                }
                 if (!linkedTicketId && !finalizeTipoPendencia) {
                   toast.error("Selecione o tipo de pendência antes de finalizar.");
                   return;
@@ -6402,10 +6362,6 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 if (finalizeFinancial && !finalizeFinancialNotes.trim()) {
                   toast.error("Informe os detalhes do lançamento financeiro.");
                   return;
-                }
-                if (finalizeOportunidade && !linkedTicketId && ehAssuntoComercial(tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao)) {
-                  const erroOpp = validarOportunidade(oportunidadeForm);
-                  if (erroOpp) { toast.error(erroOpp); return; }
                 }
                 const tipoLabel = tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao || "";
                 let notesToSend = finalizeNotes || "";

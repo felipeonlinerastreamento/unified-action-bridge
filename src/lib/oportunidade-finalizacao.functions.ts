@@ -1,27 +1,19 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { lerValor, notasOportunidadeFinalizacao, tituloOportunidade, validarOportunidade } from "@/lib/oportunidade-finalizacao";
+import { notasOportunidadeFinalizacao, tituloOportunidade } from "@/lib/oportunidade-finalizacao";
 
 const soDigitos = (s: unknown) => String(s ?? "").replace(/\D/g, "");
 
 /**
- * Finalização de chat com categoria "Assuntos comerciais": o atendente lança a oportunidade no
- * CRM (Pipeline, origem "chat_comercial") e ela fica com ele (owner = atendente). Usa o cliente
+ * Finalização de chat com categoria "Assuntos comerciais" + "Lançar CRM": deixa uma oportunidade em
+ * aberto no CRM (Pipeline, origem "chat_comercial") com o atendente como responsável. Usa o cliente
  * do usuário (RLS + modo teste marcam o registro), liga contato/empresa do chamado e comenta no protocolo.
  */
 export const lancarOportunidadeFinalizacao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { ticketId: string; titulo: string; valorMensal?: string; categoriaId?: string; observacao?: string }) => {
+  .inputValidator((input: { ticketId: string; observacao?: string }) => {
     if (!input?.ticketId || typeof input.ticketId !== "string") throw new Error("ticketId obrigatório");
-    const form = {
-      titulo: String(input.titulo ?? "").slice(0, 120),
-      valorMensal: String(input.valorMensal ?? ""),
-      categoriaId: String(input.categoriaId ?? ""),
-      observacao: String(input.observacao ?? "").slice(0, 2000),
-    };
-    const erro = validarOportunidade(form);
-    if (erro) throw new Error(erro);
-    return { ticketId: input.ticketId, ...form };
+    return { ticketId: input.ticketId, observacao: String(input.observacao ?? "").slice(0, 2000) };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context as any;
@@ -51,7 +43,7 @@ export const lancarOportunidadeFinalizacao = createServerFn({ method: "POST" })
     const cliente = empresa?.name ?? contato?.name ?? ticket.contact_name ?? null;
 
     const { data: opp, error } = await db.from("crm_opportunities").insert({
-      title: tituloOportunidade(data.titulo, cliente),
+      title: tituloOportunidade(cliente),
       contact_id: contato?.id ?? null,
       company_id: companyId,
       company_name: empresa?.name ?? null,
@@ -60,10 +52,9 @@ export const lancarOportunidadeFinalizacao = createServerFn({ method: "POST" })
       contact_phone: contato?.phone ?? ticket.contact_phone ?? null,
       contact_email: contato?.email ?? null,
       referral_id: contato?.referral_id ?? null,
-      category_id: data.categoriaId || null,
       stage_id: stage?.id ?? null,
       probability: stage?.default_probability ?? undefined,
-      expected_value: lerValor(data.valorMensal) ?? 0,
+      expected_value: 0,
       opportunity_type: "new",
       source: "chat_comercial",
       status: "open",
@@ -75,7 +66,7 @@ export const lancarOportunidadeFinalizacao = createServerFn({ method: "POST" })
 
     await db.from("ticket_comments").insert({
       ticket_id: ticket.id, user_id: userId, comment_type: "system",
-      content: `💼 Oportunidade lançada no CRM pelo atendente: ${data.titulo.trim()} (CRM › Oportunidades).`,
+      content: "💼 Oportunidade lançada no CRM pelo atendente (CRM › Oportunidades, em aberto).",
     });
     return { opportunityId: opp.id as string };
   });
