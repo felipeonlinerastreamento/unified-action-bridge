@@ -122,6 +122,44 @@ export function clienteEsperandoResposta(mensagens: MensagemConversa[]): boolean
   return !!ultima && !ultima.from_me;
 }
 
+const CONFIRMACOES = new Set([
+  "ok", "okay", "oki", "ok entendi", "ok obrigado", "ok obrigada", "ok combinado", "entendi", "entendido",
+  "obrigado", "obrigada", "obg", "brigado", "brigada", "muito obrigado", "muito obrigada", "valeu", "vlw",
+  "certo", "certinho", "combinado", "perfeito", "beleza", "blz", "show", "top", "joia", "ta bom", "tudo bem obrigado",
+  "no aguardo", "aguardo", "fico no aguardo", "aguardando", "estou no aguardo", "de nada", "ate mais", "tchau",
+]);
+
+function normalizarConfirmacao(texto: string): string {
+  return texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{1F3FB}-\u{1F3FF}]/gu, " ")
+    .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Mensagem que só confirma ou agradece ("ok", "obrigado", "no aguardo", 👍), sem pedido novo. */
+export function soConfirmacao(texto: string): boolean {
+  const bruto = String(texto ?? "").trim();
+  if (!bruto) return false;
+  const n = normalizarConfirmacao(bruto);
+  if (!n) return /\p{Extended_Pictographic}/u.test(bruto); // só emoji (👍, 🙏)
+  return CONFIRMACOES.has(n);
+}
+
+/**
+ * O robô fica quieto: as mensagens do cliente desde a última nossa só confirmam ou agradecem,
+ * e a nossa última mensagem não era uma pergunta (aí "ok" é resposta e o robô segue).
+ */
+export function clienteSoConfirmou(mensagens: MensagemConversa[]): boolean {
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let i = lista.length - 1;
+  const doCliente: MensagemConversa[] = [];
+  while (i >= 0 && !lista[i].from_me) doCliente.unshift(lista[i--]);
+  if (!doCliente.length) return false;
+  const soTexto = (m: MensagemConversa) => !m.media_type || m.media_type === "text";
+  if (!doCliente.every((m) => soTexto(m) && soConfirmacao(String(m.text ?? "")))) return false;
+  const nossa = i >= 0 ? String(lista[i].text ?? "").trim() : "";
+  return !nossa.endsWith("?");
+}
+
 /**
  * Robô pausado nesta conversa? Pausa quando ele chamou o operador ou quando alguém da equipe
  * escreveu depois do último "Devolver ao robô" (ou de quando o robô foi ligado).

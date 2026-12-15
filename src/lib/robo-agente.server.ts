@@ -31,6 +31,7 @@ import {
   promptAgente,
   respostaPermitida,
   situacaoAgente,
+  clienteSoConfirmou,
   variacoesTelefone,
   resumoHistorico,
   historicoGuardado,
@@ -590,14 +591,24 @@ export async function processarAgente(chatId: string): Promise<void> {
     const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(chatId), chat.closed_at ? new Date(chat.closed_at).toISOString() : null);
     // Sem mensagem nova do cliente, só fala quando o operador pediu (ligou/devolveu com orientação).
     if (!clienteEsperandoResposta(mensagens) && !agente.forcar) return; // alguém já respondeu
-    // Na escuta os operadores atendem normalmente: o robô só simula, então não pausa.
-    const situacao = escuta ? { pausado: false, motivo: null } : situacaoAgente(limpo, mensagens, chat.robo_ativo_em);
+    const ultimaDoCliente = [...mensagens].reverse().find((m) => !m.from_me);
+    const textoCliente = String(ultimaDoCliente?.transcricao || ultimaDoCliente?.text || "");
+    // Na escuta o robô não pausa (os operadores atendem normalmente), mas a simulação segue a
+    // mesma regra do modo real: com atendente na conversa ele ficaria quieto.
+    const situacao = situacaoAgente(escuta ? {} : limpo, mensagens, chat.robo_ativo_em);
     if (situacao.pausado) {
+      if (escuta) {
+        await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: atendente na conversa" });
+        return;
+      }
       if (!limpo.pausado) await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: false, motivo: situacao.motivo, pausado_em: new Date().toISOString() });
       return;
     }
-    const ultimaDoCliente = [...mensagens].reverse().find((m) => !m.from_me);
-    const textoCliente = String(ultimaDoCliente?.transcricao || ultimaDoCliente?.text || "");
+    // Cliente só confirmou ou agradeceu ("ok", "obrigado", "no aguardo"): nada a responder nem a passar.
+    if (!agente.forcar && clienteSoConfirmou(mensagens)) {
+      if (escuta) await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: cliente só confirmou" });
+      return;
+    }
 
     const max = Number(cfg.agente_max_respostas ?? 20) || 20;
     const identificado = emp.outra ? null : await identificarCliente(chat.phone);
