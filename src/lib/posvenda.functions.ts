@@ -90,3 +90,18 @@ export const criarOportunidadePosVenda = createServerFn({ method: "POST" })
     }
     return { id: row!.id as string };
   });
+
+/**
+ * Colunas extras da carteira (veículos do GSystem, segmento do cadastro de empresas e último contato
+ * em carteira/reuniões/oportunidades/projetos). Quem tem a aba Pós-venda; lido com service role porque
+ * oportunidades e empresas têm regras de acesso próprias, e só devolve número, data e segmento por cliente.
+ */
+export const extrasCarteiraFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase } = context as any;
+    const { data, error } = await supabase.rpc("crm_tab_allowed", { _tab: "posvenda" });
+    if (error || data !== true) throw new Error("Você não tem acesso ao Pós-venda.");
+    const { lerExtrasCarteira } = await import("@/lib/posvenda-carteira-extras.server");
+    return lerExtrasCarteira();
+  });

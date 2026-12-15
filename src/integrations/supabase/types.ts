@@ -1388,6 +1388,7 @@ export type Database = {
           notes: string | null
           phone: string | null
           plan_tier: string | null
+          segmento: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -1408,6 +1409,7 @@ export type Database = {
           notes?: string | null
           phone?: string | null
           plan_tier?: string | null
+          segmento?: string | null
           updated_at?: string
         }
         Update: {
@@ -1427,6 +1429,7 @@ export type Database = {
           notes?: string | null
           phone?: string | null
           plan_tier?: string | null
+          segmento?: string | null
           updated_at?: string
         }
         Relationships: []

@@ -4,7 +4,8 @@ import { PadraoServicosEmpresa } from "@/components/empresas/padrao-servicos";
 import { useServerFn } from "@tanstack/react-start";
 import { sincronizarSituacaoEmpresas } from "@/lib/empresas-situacao.functions";
 import { notificacoesDoContato, type NotificacaoContato } from "@/lib/contato-notificacoes";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { SEGMENTOS_SUGERIDOS } from "@/lib/posvenda-carteira-extras";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -64,6 +65,7 @@ interface Company {
   name: string;
   cnpj: string | null;
   plan_tier: string | null;
+  segmento?: string | null;
   phone: string | null;
   emails: string[];
   contacts: any[];
@@ -113,6 +115,7 @@ function EmpresasPage() {
   const [formCnpj, setFormCnpj] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formPlanTier, setFormPlanTier] = useState("");
+  const [formSegmento, setFormSegmento] = useState("");
   const [formEmails, setFormEmails] = useState("");
   const [formInstructions, setFormInstructions] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -163,11 +166,23 @@ function EmpresasPage() {
     enabled: isAuthenticated,
   });
 
+  // Segmentos já usados no cadastro + sugestões, para manter os nomes iguais.
+  const segmentosSugeridos = useMemo(() => {
+    const usados = companies.map((c) => (c.segmento || "").trim()).filter(Boolean);
+    const vistos = new Map<string, string>();
+    for (const s of [...usados, ...SEGMENTOS_SUGERIDOS]) {
+      const k = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      if (!vistos.has(k)) vistos.set(k, s);
+    }
+    return [...vistos.values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [companies]);
+
   const resetForm = () => {
     setFormName("");
     setFormCnpj("");
     setFormPhone("");
     setFormPlanTier("");
+    setFormSegmento("");
     setFormEmails("");
     setFormInstructions("");
     setFormNotes("");
@@ -194,6 +209,7 @@ function EmpresasPage() {
     setFormCnpj(company.cnpj || "");
     setFormPhone(company.phone || "");
     setFormPlanTier(company.plan_tier || "");
+    setFormSegmento(company.segmento || "");
     setFormEmails((company.emails || []).join(", "));
     setFormInstructions(company.instructions || "");
     setFormNotes(company.notes || "");
@@ -309,6 +325,7 @@ function EmpresasPage() {
         cnpj: formCnpj.trim() || null,
         phone: formPhone.trim() || null,
         plan_tier: formPlanTier || null,
+        segmento: formSegmento.trim() || null,
         emails,
         contacts,
         instructions: formInstructions.trim(),
@@ -670,6 +687,9 @@ function EmpresasPage() {
                               {company.plan_tier}
                             </Badge>
                           )}
+                          {company.segmento && (
+                            <Badge variant="outline" className="text-[10px]">{company.segmento}</Badge>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell>
@@ -743,6 +763,21 @@ function EmpresasPage() {
                     placeholder="00.000.000/0000-00"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Segmento</Label>
+                <Input
+                  list="empresas-segmentos"
+                  value={formSegmento}
+                  onChange={(e) => setFormSegmento(e.target.value)}
+                  placeholder="Ex.: Transporte de cargas, Locadora, Mineração"
+                  maxLength={80}
+                />
+                <datalist id="empresas-segmentos">
+                  {segmentosSugeridos.map((s) => <option key={s} value={s} />)}
+                </datalist>
+                <p className="text-[11px] text-muted-foreground">Escolha da lista ou escreva um novo. Aparece em CRM › Pós-venda › Carteira.</p>
               </div>
 
               <div className="space-y-2">

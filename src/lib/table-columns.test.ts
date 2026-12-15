@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 import {
-  applyColumnFilters, buildExportSheet, distinctOptions, EMPTY_LABEL, resolveVisibleIds, type TableColumn,
+  applyColumnFilters, buildExportSheet, distinctOptions, EMPTY_LABEL, isFilterActive, numeroDigitado, resolveVisibleIds, type TableColumn,
 } from "./table-columns";
 
 type R = { id: number; modelo: string | null; status: string; placa?: string };
@@ -61,4 +61,42 @@ test("filtro de texto ignora hífen e espaço (placa)", () => {
   expect(_contem("ABC 1234", "c12")).toBe(true);
   expect(_contem("ABC1D23", "XYZ")).toBe(false);
   expect(_mf("HGA-0102", { text: "hga0102" })).toBe(true);
+});
+
+describe("faixa de/até em colunas de número e data", () => {
+  type R = { n: number | null; d: string | null };
+  const cols: TableColumn<R>[] = [
+    { id: "n", label: "Veículos", value: (r) => r.n, kind: "number" },
+    { id: "d", label: "Último contato", value: (r) => r.d, kind: "date" },
+  ];
+  const rows: R[] = [{ n: 0, d: null }, { n: 5, d: "2026-11-30" }, { n: 12, d: "2026-12-10" }, { n: null, d: "2026-12-15T10:00:00Z" }];
+
+  it("filtra números por faixa inclusiva e deixa vazio de fora", () => {
+    assert.deepEqual(applyColumnFilters(rows, cols, { n: { de: "5", ate: "12" } }).map((r) => r.n), [5, 12]);
+    assert.deepEqual(applyColumnFilters(rows, cols, { n: { de: "1" } }).map((r) => r.n), [5, 12]);
+    assert.deepEqual(applyColumnFilters(rows, cols, { n: { ate: "0" } }).map((r) => r.n), [0]);
+  });
+
+  it("aceita número no padrão brasileiro", () => {
+    assert.equal(numeroDigitado("1.234,5"), 1234.5);
+    assert.equal(numeroDigitado("1234.5"), 1234.5);
+    assert.equal(numeroDigitado("abc"), null);
+    assert.equal(numeroDigitado(" "), null);
+  });
+
+  it("filtra datas ISO pela faixa, inclusive timestamp", () => {
+    assert.deepEqual(applyColumnFilters(rows, cols, { d: { de: "2026-12-01" } }).map((r) => r.n), [12, null]);
+    assert.deepEqual(applyColumnFilters(rows, cols, { d: { ate: "2026-12-10" } }).map((r) => r.n), [5, 12]);
+  });
+
+  it("faixa conta como filtro ativo e combina com a lista marcada", () => {
+    assert.equal(isFilterActive({ de: "1" }), true);
+    assert.equal(isFilterActive({ de: " ", ate: "" }), false);
+    assert.deepEqual(applyColumnFilters(rows, cols, { n: { de: "1", values: ["12"] } }).map((r) => r.n), [12]);
+  });
+
+  it("coluna sem kind ignora de/até", () => {
+    const texto: TableColumn<R>[] = [{ id: "n", label: "N", value: (r) => r.n }];
+    assert.equal(applyColumnFilters(rows, texto, { n: { de: "5" } }).length, 4);
+  });
 });
