@@ -6,6 +6,8 @@ import { sincronizarSituacaoEmpresas } from "@/lib/empresas-situacao.functions";
 import { notificacoesDoContato, type NotificacaoContato } from "@/lib/contato-notificacoes";
 import { useMemo, useState } from "react";
 import { SEGMENTOS_SUGERIDOS } from "@/lib/posvenda-carteira-extras";
+import { buscarSegmentoPorCnpjFn } from "@/lib/segmento-cnpj.functions";
+import { cnpjConsultavel } from "@/lib/segmento-cnae";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -116,6 +118,8 @@ function EmpresasPage() {
   const [formPhone, setFormPhone] = useState("");
   const [formPlanTier, setFormPlanTier] = useState("");
   const [formSegmento, setFormSegmento] = useState("");
+  const [segmentoCnae, setSegmentoCnae] = useState<string | null>(null);
+  const [buscandoSegmento, setBuscandoSegmento] = useState(false);
   const [formEmails, setFormEmails] = useState("");
   const [formInstructions, setFormInstructions] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -183,6 +187,7 @@ function EmpresasPage() {
     setFormPhone("");
     setFormPlanTier("");
     setFormSegmento("");
+    setSegmentoCnae(null);
     setFormEmails("");
     setFormInstructions("");
     setFormNotes("");
@@ -210,6 +215,7 @@ function EmpresasPage() {
     setFormPhone(company.phone || "");
     setFormPlanTier(company.plan_tier || "");
     setFormSegmento(company.segmento || "");
+    setSegmentoCnae(null);
     setFormEmails((company.emails || []).join(", "));
     setFormInstructions(company.instructions || "");
     setFormNotes(company.notes || "");
@@ -311,6 +317,32 @@ function EmpresasPage() {
     setEditingCompany({ ...editingCompany, contacts });
     queryClient.invalidateQueries({ queryKey: ["companies"] });
     toast.success("Observação salva.");
+  };
+
+  // Segmento pelo CNPJ (atividade principal na Receita). Só preenche o campo Segmento;
+  // automático ao sair do CNPJ quando o segmento está vazio, ou pelo botão (substitui).
+  const buscarSegmento = useServerFn(buscarSegmentoPorCnpjFn);
+  const sugerirSegmento = async (manual: boolean) => {
+    if (!cnpjConsultavel(formCnpj)) {
+      if (manual) toast.error("Informe um CNPJ com 14 dígitos (CPF não tem atividade na Receita).");
+      return;
+    }
+    if (!manual && formSegmento.trim()) return;
+    setBuscandoSegmento(true);
+    try {
+      const r = await buscarSegmento({ data: { cnpj: formCnpj } });
+      setSegmentoCnae(r.cnaeDescricao ? `${r.cnae ? `${r.cnae} — ` : ""}${r.cnaeDescricao}` : null);
+      if (r.segmento) {
+        setFormSegmento(r.segmento);
+        toast.success(`Segmento preenchido pelo CNPJ: ${r.segmento}. Confira e salve.`);
+      } else if (manual) {
+        toast.warning("A atividade desse CNPJ não tem segmento correspondente; escolha da lista.");
+      }
+    } catch (e: any) {
+      if (manual) toast.error(e?.message ?? "Não foi possível consultar o CNPJ.");
+    } finally {
+      setBuscandoSegmento(false);
+    }
   };
 
   const saveMutation = useMutation({
@@ -760,13 +792,19 @@ function EmpresasPage() {
                   <Input
                     value={formCnpj}
                     onChange={(e) => setFormCnpj(e.target.value)}
+                    onBlur={() => void sugerirSegmento(false)}
                     placeholder="00.000.000/0000-00"
                   />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label>Segmento</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Segmento</Label>
+                  <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" disabled={buscandoSegmento || !cnpjConsultavel(formCnpj)} onClick={() => void sugerirSegmento(true)}>
+                    {buscandoSegmento ? "Consultando…" : "Buscar pelo CNPJ"}
+                  </Button>
+                </div>
                 <Input
                   list="empresas-segmentos"
                   value={formSegmento}
@@ -777,7 +815,8 @@ function EmpresasPage() {
                 <datalist id="empresas-segmentos">
                   {segmentosSugeridos.map((s) => <option key={s} value={s} />)}
                 </datalist>
-                <p className="text-[11px] text-muted-foreground">Escolha da lista ou escreva um novo. Aparece em CRM › Pós-venda › Carteira.</p>
+                {segmentoCnae && <p className="text-[11px] text-muted-foreground">Atividade na Receita: {segmentoCnae}</p>}
+                <p className="text-[11px] text-muted-foreground">Preenchido sozinho pelo CNPJ quando estiver vazio; você pode trocar. Aparece em CRM › Pós-venda › Carteira.</p>
               </div>
 
               <div className="space-y-2">
