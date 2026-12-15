@@ -10,8 +10,11 @@ export const Route = createFileRoute("/api/public/hooks/sync-gsystem-equipamento
           "@/lib/gsystem-equipamentos-sync.server"
         );
         const res = await syncGsystemEquipamentos();
-        return new Response(JSON.stringify(res), {
-          status: res.ok ? 200 : 500,
+        // Chips vêm na mesma rotina (de hora em hora): GET /chips do GSystem → estoque_chips.
+        const { syncGsystemChips } = await import("@/lib/gsystem-chips-sync.server");
+        const chips = await syncGsystemChips();
+        return new Response(JSON.stringify({ ...res, chips }), {
+          status: res.ok && chips.ok ? 200 : 500,
           headers: { "Content-Type": "application/json" },
         });
       },

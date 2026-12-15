@@ -19,5 +19,8 @@ export const triggerGsystemEquipamentosSync = createServerFn({ method: "POST" })
     const { syncGsystemEquipamentos } = await import(
       "@/lib/gsystem-equipamentos-sync.server"
     );
-    return syncGsystemEquipamentos();
+    const res = await syncGsystemEquipamentos();
+    const { syncGsystemChips } = await import("@/lib/gsystem-chips-sync.server");
+    const chips = await syncGsystemChips();
+    return { ...res, chips };
   });
