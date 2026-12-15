@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -12,17 +13,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { getVeiculos, getVeiculoTipos, getCadastrosByTipo, discoverEquipamentos, discoverChips, listEquipamentosFromVeiculos, probeEquipamentosDeep } from "@/lib/gsystem-api.functions";
-import { Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, DatabaseZap, PackageCheck } from "lucide-react";
+import { BarChart3, Search, Package, Car, RefreshCw, Loader2, AlertCircle, Cpu, Wifi, Stethoscope, PackageCheck } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
-import { GsystemEquipamentosSyncTab } from "@/components/estoque/gsystem-equipamentos-sync-tab";
 import { ChipsEstoqueTab } from "@/components/estoque/chips-estoque-tab";
-import { DisponibilidadeTab, useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
-import { chaveSerie, rotuloSituacao } from "@/lib/disponibilidade";
+import { DisponibilidadeTab } from "@/components/estoque/disponibilidade-tab";
+import { LiberadosDoDia } from "@/components/estoque/liberados-do-dia";
 import { classificarStatusEstoque as classifyStatus, normStatus } from "@/lib/estoque-kpis";
 const normStatusTxt = (s: unknown) => normStatus(String(s ?? "")).replace(/[_-]+/g, " ");
-import { EquipChipsTab, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow } from "@/components/estoque/equip-chips-tab";
+import { EquipChipsTab, type FiltroEquipChips, EditMenu, fetchAll as fetchEquipMirror, type Row as MirrorRow, useEquipamentosCompletos, acharEquipamento, celulaPadrao } from "@/components/estoque/equip-chips-tab";
+import { colunasEquipamento } from "@/lib/estoque-colunas";
 import { AccessoryCatalogTab } from "@/components/estoque/accessory-catalog-tab";
 import { VinculosHistoricoTab } from "@/components/estoque/vinculos-historico-tab";
 import { History, Boxes } from "lucide-react";
@@ -47,11 +48,10 @@ type CadastroItem = {
   descricao: string;
   modelo: string;
   identificador: string;
+  /** Número de série do GSystem (aba Equipamentos). */
+  serie?: string;
   status: string;
   vinculo: string | null;
-  /** Situação física (aba Disponibilidade) e técnico com quem está. */
-  situacao?: string;
-  tecnico?: string;
 };
 
 const EQUIP_CANDIDATES = [
@@ -65,11 +65,19 @@ const CHIP_CANDIDATES = ["Chips", "Chip", "SIM", "SimCard", "Linhas", "Linha"];
 
 function EstoquePage() {
   const { isAuthenticated, isLoading, hasRole } = useAuth();
+  // Cadastrar acessório e dar entrada no estoque: quem tem o menu Estoque liberado (mesma regra do banco, menu_liberado).
+  const { data: podeEditarEstoque } = useQuery({
+    queryKey: ["menu-liberado", "estoque"],
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+    queryFn: async () => (await (supabase as any).rpc("pode_editar_estoque")).data as boolean | null,
+  });
   const [search, setSearch] = useState("");
-  // "Todos" por padrão: com "Disponível" a tabela escondia os demais e o filtro da coluna Status parecia não funcionar.
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
   const [tab, setTab] = useState("equipchips");
+  const [filtroEquipChips, setFiltroEquipChips] = useState<FiltroEquipChips | null>(null);
+  const [soSemChip, setSoSemChip] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
   const [diagLoading, setDiagLoading] = useState(false);
   const [diagResult, setDiagResult] = useState<any>(null);
@@ -223,7 +231,7 @@ function EstoquePage() {
   // ----- Filtering helpers for cadastros -----
   function filterCadastros(items: CadastroItem[], classificar: (it: CadastroItem) => string = (it) => classifyStatus(it.status)): CadastroItem[] {
     return items.filter((it) => {
-      const hay = [it.descricao, it.identificador, it.modelo, it.key, it.status, it.vinculo]
+      const hay = [it.descricao, it.identificador, it.serie, it.modelo, it.key, it.status, it.vinculo]
         .filter(Boolean).join(" ").toLowerCase();
       const hayCompact = hay.replace(/[^0-9a-z]/g, "");
       const term = search.trim().toLowerCase();
@@ -249,28 +257,18 @@ function EstoquePage() {
   }
 
   // Aba Equipamentos: vem do espelho (todos os equipamentos, inclusive os disponíveis sem chip).
-  const disp = useDisponibilidade(tab === "equipamentos");
-  const dispPorSerie = useMemo(() => {
-    const m = new Map<string, { situacao: string; tecnico: string | null }>();
-    for (const d of disp.data ?? []) m.set(chaveSerie(d.serie), { situacao: rotuloSituacao(d.situacao), tecnico: d.tecnico_nome });
-    return m;
-  }, [disp.data]);
-  const tecnicoNome = (t: unknown) => (!t ? "" : typeof t === "string" ? t : String((t as any).DisplayName ?? (t as any).Nome ?? (t as any).Name ?? ""));
   const mirrorEquipItems = useMemo<CadastroItem[]>(() => (mirrorQuery.data ?? []).map((r) => {
-    const id = String(r.equipamento ?? r.serie ?? r.codigo);
-    const d = [r.equipamento, r.serie].map((x) => dispPorSerie.get(chaveSerie(x))).find(Boolean);
+    const id = String(r.equipamento ?? r.raw?.Equipamento ?? r.serie ?? r.codigo);
     return {
-      situacao: d?.situacao ?? "",
-      tecnico: d?.tecnico || tecnicoNome(r.raw?.Tecnico),
       key: String(r.codigo),
       descricao: id,
       modelo: String(r.raw?.Modelo ?? ""),
       identificador: id,
+      serie: String(r.serie ?? r.raw?.Serie ?? ""),
       status: String(r.raw?.Status ?? ""),
       vinculo: r.raw?.Placa ?? r.raw?.Cliente ?? null,
     } as CadastroItem;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [mirrorQuery.data, dispPorSerie]);
+  }), [mirrorQuery.data]);
   const equipItems: CadastroItem[] = mirrorHasData ? mirrorEquipItems : (equipQuery.data?.items ?? []);
   const chipItems: CadastroItem[] = chipsQuery.data?.items ?? [];
 
@@ -308,7 +306,8 @@ function EstoquePage() {
     return m;
   }, [mirrorQuery.data]);
 
-  const equipFiltered = filterCadastros(equipItems).filter((it) => !isPairedEquip(it));
+  // Mostra todos os equipamentos, como no GSystem (com e sem chip); "Só os sem chip" esconde os que já têm chip.
+  const equipFiltered = filterCadastros(equipItems).filter((it) => !soSemChip || search.trim() !== "" || !isPairedEquip(it));
   // Chip: a situação vem do vínculo, não só do status do GSystem (que usa nomes variados, como "Ativo" ou "Habilitado"
   // para linha ligada). Em uso = está num equipamento do espelho ou o próprio GSystem aponta equipamento/placa.
   const temId = (v: any): boolean => {
@@ -498,6 +497,9 @@ function EstoquePage() {
 
         <Tabs value={tab} onValueChange={(v) => { setTab(v); setModelFilter("all"); }}>
           <TabsList className="flex-wrap h-auto">
+            <TabsTrigger value="resumo">
+              <BarChart3 className="h-4 w-4 mr-1" /> Resumo
+            </TabsTrigger>
             <TabsTrigger value="disponibilidade">
               <PackageCheck className="h-4 w-4 mr-1" /> Disponibilidade Física
             </TabsTrigger>
@@ -510,12 +512,6 @@ function EstoquePage() {
             <TabsTrigger value="chips">
               <Wifi className="h-4 w-4 mr-1" /> Chips
             </TabsTrigger>
-            <TabsTrigger value="veiculos">
-              <Car className="h-4 w-4 mr-1" /> Veículos
-            </TabsTrigger>
-            <TabsTrigger value="sync">
-              <DatabaseZap className="h-4 w-4 mr-1" /> Sincronizados
-            </TabsTrigger>
             <TabsTrigger value="acessorios">
               <Boxes className="h-4 w-4 mr-1" /> Catálogo de Acessórios
             </TabsTrigger>
@@ -524,12 +520,10 @@ function EstoquePage() {
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="sync">
-            <GsystemEquipamentosSyncTab canSync={hasRole("admin") || hasRole("gestor")} />
-          </TabsContent>
 
 
-          {/* Filters */}
+          {/* Filtros gerais: só as abas Equipamentos e Veículos usam; as outras têm busca própria. */}
+          {(tab === "equipamentos" || tab === "veiculos") && (
           <div className="flex items-center gap-2 flex-wrap mt-4">
             <div className="relative flex-1 max-w-sm">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -562,7 +556,14 @@ function EstoquePage() {
                 <SelectItem value="inativo">Inativo</SelectItem>
               </SelectContent>
             </Select>
+            {tab === "equipamentos" && (
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                <input type="checkbox" checked={soSemChip} onChange={(e) => setSoSemChip(e.target.checked)} />
+                Só os sem chip
+              </label>
+            )}
           </div>
+          )}
 
           {/* Equipamentos tab */}
           <TabsContent value="equipamentos">
@@ -571,7 +572,7 @@ function EstoquePage() {
               loading={mirrorQuery.isLoading || equipQuery.isLoading}
               error={equipQuery.error}
               items={equipFiltered}
-              identifierLabel="Serial / IMEI"
+              identifierLabel="Equipamento"
               matchedTipo={mirrorHasData ? "Espelho do GSystem (todas as páginas)" : (equipQuery.data?.matched ?? null)}
               availableTipos={equipQuery.data?.availableTipos ?? []}
               endpointsTried={equipQuery.data?.tried ?? []}
@@ -591,25 +592,12 @@ function EstoquePage() {
             <ChipsEstoqueTab />
           </TabsContent>
 
-          {/* Veículos tab */}
-          <TabsContent value="veiculos">
-            {veiculosError ? (
-              <Card>
-                <CardContent className="flex items-center gap-3 p-6 text-destructive">
-                  <AlertCircle className="h-5 w-5" />
-                  <div>
-                    <p className="font-medium">Erro ao consultar veículos</p>
-                    <p className="text-sm text-muted-foreground">{String(veiculosError)}</p>
-                  </div>
-                </CardContent>
-              </Card>
-            ) : (
-              <VeiculosTable rows={filteredVeiculos} loading={veiculosLoading} />
-            )}
+          <TabsContent value="resumo">
+            <LiberadosDoDia />
+            <EquipChipsTab modo="resumo" onFiltro={(f) => { setFiltroEquipChips({ ...f, n: Date.now() }); setTab("equipchips"); }} />
           </TabsContent>
-
-          <TabsContent value="equipchips"><EquipChipsTab /></TabsContent>
-          <TabsContent value="acessorios"><AccessoryCatalogTab canEdit={hasRole("admin") || hasRole("gestor")} /></TabsContent>
+          <TabsContent value="equipchips"><EquipChipsTab filtro={filtroEquipChips} /></TabsContent>
+          <TabsContent value="acessorios"><AccessoryCatalogTab canEdit={hasRole("admin") || hasRole("gestor") || podeEditarEstoque === true} /></TabsContent>
           <TabsContent value="historico"><VinculosHistoricoTab /></TabsContent>
         </Tabs>
       </div>
@@ -661,10 +649,16 @@ function CadastrosTable({
   kind: string;
   mirrorIndex?: Map<string, MirrorRow>;
 }) {
-  const columns = useMemo(() => cadastroColumns(identifierLabel), [identifierLabel]);
-  const table = useTableColumns(`estoque-${kind}`, columns, items);
+  // Mesmas colunas da aba Equipamentos e Chips (todas as do GSystem), lidas do equipamento completo.
+  const { porChave } = useEquipamentosCompletos();
+  const equipDe = useCallback((it: CadastroItem) => acharEquipamento(porChave, [it.key, it.identificador, it.descricao, it.serie]), [porChave]);
+  const columns = useMemo<TableColumn<CadastroItem>[]>(() => kind === "equipamento"
+    ? [...colunasEquipamento<CadastroItem>(equipDe), { id: "acoes", label: "Ações", value: () => "", data: false }]
+    : cadastroColumns(identifierLabel, kind), [identifierLabel, kind, equipDe]);
+  const table = useTableColumns(`estoque-${kind}-v3`, columns, items);
+  const mov = useMovimentacoesItem();
+  // Paginado de 100 em 100: milhares de linhas deixavam a tela lenta e o filtro parecia não responder.
   const todas = table.filteredRows;
-  // Páginas de 100: com milhares de linhas a tela travava e o filtro parecia não responder.
   const [pagina, setPagina] = useState(0);
   useEffect(() => { setPagina(0); }, [table.filters, items]);
   const totalPaginas = Math.max(1, Math.ceil(todas.length / 100));
@@ -779,8 +773,9 @@ function CadastrosTable({
                   cls === "vinculado" ? "bg-amber-100 text-amber-700 hover:bg-amber-100" :
                   cls === "inativo" ? "bg-muted text-muted-foreground" :
                   "bg-secondary text-secondary-foreground";
-                const cells: Record<string, React.ReactNode> = {
+                const cells: Record<string, React.ReactNode> = kind === "equipamento" ? { acoes: acoesDe(it) } : {
                   identificador: <TableCell key="identificador" className="font-mono text-sm">{it.identificador || it.key || "—"}</TableCell>,
+                  serie: <TableCell key="serie" className="font-mono text-sm">{it.serie || "—"}</TableCell>,
                   descricao: <TableCell key="descricao" className="font-medium">{it.descricao || "—"}</TableCell>,
                   modelo: <TableCell key="modelo" className="text-sm">{it.modelo || "—"}</TableCell>,
                   status: (
@@ -789,25 +784,11 @@ function CadastrosTable({
                     </TableCell>
                   ),
                   vinculo: <TableCell key="vinculo" className="text-sm text-muted-foreground">{vinculoText(it.vinculo) || "—"}</TableCell>,
-                  situacao: <TableCell key="situacao" className="text-sm">{it.situacao || "—"}</TableCell>,
-                  tecnico: <TableCell key="tecnico" className="text-sm">{it.tecnico || "—"}</TableCell>,
                   key: <TableCell key="key" className="font-mono text-xs">{it.key || "—"}</TableCell>,
-                  acoes: (
-                    <TableCell key="acoes" className="text-right whitespace-nowrap">
-                      {kind === "chip" ? (
-                        <EditMenu chip={it.identificador || it.descricao || it.key} />
-                      ) : (() => {
-                        const mr = [it.key, it.identificador, it.descricao]
-                          .map((v) => mirrorIndex?.get(String(v ?? "").trim().toLowerCase()))
-                          .find(Boolean);
-                        return mr
-                          ? <EditMenu row={{ ...mr, placa: typeof it.vinculo === "string" ? it.vinculo : null }} />
-                          : <span className="text-xs text-muted-foreground" title="Equipamento ainda não está no espelho. Rode a sincronização.">—</span>;
-                      })()}
-                    </TableCell>
-                  ),
+                  acoes: acoesDe(it),
                 };
-                return <TableRow key={it.key}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                void badgeClass;
+                return <TableRow key={it.key} {...mov.linha(kind === "chip" ? { titulo: `Chip ${it.identificador || it.descricao || it.key}`, chip: [it.identificador, it.descricao, it.key] } : { titulo: it.identificador || it.key, subtitulo: it.modelo, codigo: it.key, serie: it.identificador, placa: typeof it.vinculo === "string" ? it.vinculo : null })}>{table.visibleColumns.map((c) => cells[c.id] ?? celulaPadrao(c, it))}</TableRow>;
               })
             )}
           </TableBody>
@@ -821,22 +802,39 @@ function CadastrosTable({
           </div>
         )}
       </CardContent>
+      {mov.dialog}
     </Card>
   );
+
+  function acoesDe(it: CadastroItem) {
+    return (
+                    <TableCell key="acoes" className="text-right whitespace-nowrap">
+                      {kind === "chip" ? (
+                        <EditMenu chip={it.identificador || it.descricao || it.key} />
+                      ) : (() => {
+                        const mr = [it.key, it.identificador, it.descricao]
+                          .map((v) => mirrorIndex?.get(String(v ?? "").trim().toLowerCase()))
+                          .find(Boolean);
+                        return mr
+                          ? <EditMenu row={{ ...mr, placa: typeof it.vinculo === "string" ? it.vinculo : null }} />
+                          : <span className="text-xs text-muted-foreground" title="Equipamento ainda não está no espelho. Rode a sincronização.">—</span>;
+                      })()}
+                    </TableCell>
+    );
+  }
 }
 
 function vinculoText(v: unknown): string {
   return typeof v === "string" ? v : v ? JSON.stringify(v) : "";
 }
 
-function cadastroColumns(identifierLabel: string): TableColumn<CadastroItem>[] {
+function cadastroColumns(identifierLabel: string, kind?: string): TableColumn<CadastroItem>[] {
   return [
     { id: "identificador", label: identifierLabel, value: (it) => it.identificador || it.key },
+    ...(kind === "equipamento" ? [{ id: "serie", label: "Número de série", value: (it: CadastroItem) => it.serie ?? "" }] : []),
     { id: "descricao", label: "Descrição", value: (it) => it.descricao },
     { id: "modelo", label: "Modelo", value: (it) => it.modelo },
     { id: "status", label: "Status", value: (it) => it.status },
-    { id: "situacao", label: "Situação física", value: (it) => it.situacao ?? "" },
-    { id: "tecnico", label: "Técnico", value: (it) => it.tecnico ?? "" },
     { id: "vinculo", label: "Vínculo", value: (it) => vinculoText(it.vinculo) },
     { id: "key", label: "Código interno", value: (it) => it.key, defaultHidden: true },
     { id: "acoes", label: "Ações", value: () => "", data: false },
@@ -859,6 +857,7 @@ const VEICULO_COLUMNS: TableColumn<any>[] = [
 
 function VeiculosTable({ rows: input, loading }: { rows: any[]; loading: boolean }) {
   const table = useTableColumns("estoque-veiculos", VEICULO_COLUMNS, input);
+  const mov = useMovimentacoesItem();
   const rows = table.filteredRows;
   return (
     <Card>
@@ -913,12 +912,13 @@ function VeiculosTable({ rows: input, loading }: { rows: any[]; loading: boolean
                     );
                   }
                 }
-                return <TableRow key={v.Key || v.key || v.Id || v.id || i}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
+                return <TableRow key={v.Key || v.key || v.Id || v.id || i} {...mov.linha({ titulo: `Veículo ${v.Placa || v.placa || ""}`, subtitulo: v.Descricao || v.descricao || v.Modelo || null, placa: v.Placa || v.placa })}>{table.visibleColumns.map((c) => cells[c.id])}</TableRow>;
               })
             )}
           </TableBody>
         </Table>
       </CardContent>
+      {mov.dialog}
     </Card>
   );
 }

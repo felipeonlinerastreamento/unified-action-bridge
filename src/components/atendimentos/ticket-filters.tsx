@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { chamadoDoOperador } from "@/lib/ticket-responsavel";
 import { passaFiltroSetor } from "@/lib/laboratorio-itens";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -282,8 +283,8 @@ export function TicketFiltersBar({ filters, onChange, tickets, profiles, open, o
 
             {/* Assigned to */}
             <div className="space-y-1">
-              <label className="text-xs font-medium text-muted-foreground">Responsável</label>
-              <Select value={filters.assignedTo} onValueChange={(v) => set({ assignedTo: v })}>
+              <label className="text-xs font-medium text-muted-foreground" title="Ao escolher um operador, o filtro de setor volta para Todos (o chamado pode estar sem setor ou em outro setor).">Responsável</label>
+              <Select value={filters.assignedTo} onValueChange={(v) => set(v !== "todos" ? { assignedTo: v, sector: "todos" } : { assignedTo: v })}>
                 <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos</SelectItem>
@@ -430,14 +431,8 @@ export function applyTicketFilters(tickets: any[], filters: TicketFilters): any[
     if (!passaFiltroSetor(t, filters.sector)) return false;
 
     // Responsável: principal, agente adicional OU quem finalizou o chamado
-    if (filters.assignedTo !== "todos") {
-      const agentIds: string[] = Array.isArray(t.agent_user_ids) ? t.agent_user_ids : [];
-      const match =
-        t.assigned_to === filters.assignedTo ||
-        agentIds.includes(filters.assignedTo) ||
-        t.closed_by === filters.assignedTo;
-      if (!match) return false;
-    }
+    // (sem atribuição, quem abriu é o responsável — igual ao que a lista mostra)
+    if (filters.assignedTo !== "todos" && !chamadoDoOperador(t, filters.assignedTo)) return false;
 
 
     // Contact phone

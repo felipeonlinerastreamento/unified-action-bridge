@@ -56,7 +56,7 @@ export const salvarConfigReunioesTldv = createServerFn({ method: "POST" })
     const { error } = await db.from("crm_posvenda_reunioes_config").upsert({
       id: 1, drive_pasta_id: pastaId, ativo: !!pastaId && data.ativo, updated_by: userId, updated_at: new Date().toISOString(),
     });
-    if (error) throw new Error(`Não foi possível salvar (${error.message}). Confira se a migração 0127 foi aplicada.`);
+    if (error) throw new Error(`Não foi possível salvar (${error.message}). Confira se a migração 0144 foi aplicada.`);
     return { ok: true, pastaNome: nome };
   });
 

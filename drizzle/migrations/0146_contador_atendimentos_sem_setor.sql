@@ -1,4 +1,4 @@
--- 0127 — Número vermelho do menu Atendimentos: todos os chamados não finalizados do operador.
+-- 0146 — Número vermelho do menu Atendimentos: todos os chamados não finalizados do operador.
 -- Antes contava só os chamados do setor do usuário (chamado sem setor ficava de fora para quem
 -- tem setor), e um agente vinculado só contava quando o chamado já tinha outro operador.
 -- Agora conta todo chamado não finalizado em que ele é o operador ou está vinculado como agente,

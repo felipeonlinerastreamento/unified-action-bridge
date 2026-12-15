@@ -60,6 +60,18 @@ export function normalizePlate(p: string): string {
 }
 
 /**
+ * A mesma placa no padrão antigo e no Mercosul (SYX4466 ↔ SYX4E66: o 5º caractere troca 0–9 por A–J).
+ * O GSystem pode ter o veículo cadastrado em qualquer um dos dois.
+ */
+export function variantesPlaca(p: string): string[] {
+  const n = normalizePlate(p);
+  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(n)) return n ? [n] : [];
+  const c = n[4];
+  const outro = /[0-9]/.test(c) ? String.fromCharCode(65 + Number(c)) : c <= "J" ? String(c.charCodeAt(0) - 65) : null;
+  return outro ? [n, n.slice(0, 4) + outro + n.slice(5)] : [n];
+}
+
+/**
  * Situação de um equipamento ou chip nas abas Equipamentos e Chips (filtro "Disponíveis").
  * O GSystem usa vários nomes: "Disponível", "Sem_Chip" (equipamento sem chip), "Sem_Equipamento"
  * (chip solto), "Estoque", "Desvinculado"... Todos esses estão disponíveis para formar o par.

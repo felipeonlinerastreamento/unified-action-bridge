@@ -8,6 +8,7 @@ import { CalendarPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { listarTecnicos } from "@/lib/seu-instalador.functions";
+import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
 import { protocolPrefix } from "@/lib/technical-service-cycle";
 import { textoItens } from "@/lib/laboratorio-itens";
 import { SolicitarServicoDialog } from "@/components/agenda/solicitar-servico-dialog";
@@ -22,6 +23,8 @@ type Term = {
   responsible_name?: string | null;
   responsible_phone?: string | null;
   responsible_email?: string | null;
+  service_label?: string | null;
+  service_type?: string | null;
 };
 
 export function EncaminharSeuInstalador({ term, ticketId, protocolNumber, onDialogChange }: {
@@ -40,6 +43,13 @@ export function EncaminharSeuInstalador({ term, ticketId, protocolNumber, onDial
     queryFn: () => fetchTecnicos({ data: {} }),
     enabled: open,
     staleTime: 10 * 60_000,
+  });
+  // Solicitação feita pela conversa (menu Ações): o envio vem com tudo o que o atendente preencheu.
+  const situacao = useServerFn(situacaoServicoDaConversa);
+  const daSolicitacao = useQuery({
+    queryKey: ["situacao-servico-termo", term.id],
+    enabled: open,
+    queryFn: async () => ((await situacao({ data: { termId: term.id } })) as any)?.prefill ?? null,
   });
   // Itens pedidos ao Laboratório vão junto na descrição para o técnico.
   const itens = useQuery({
@@ -60,6 +70,7 @@ export function EncaminharSeuInstalador({ term, ticketId, protocolNumber, onDial
     contactName: term.responsible_name,
     contactPhone: term.responsible_phone,
     contactEmail: term.responsible_email,
+    servico: term.service_label || term.service_type,
     description: [
       protocolPrefix({ protocol: protocolo, clientName: term.client_name }),
       itens.data?.length ? `Itens do laboratório: ${textoItens(itens.data)}` : "",
@@ -71,14 +82,14 @@ export function EncaminharSeuInstalador({ term, ticketId, protocolNumber, onDial
       <Button size="sm" onClick={() => setOpen(true)}>
         <CalendarPlus className="h-4 w-4 mr-1" /> Encaminhar ao Seu Instalador
       </Button>
-      {open && !itens.isLoading && (
+      {open && !itens.isLoading && !daSolicitacao.isLoading && (
         <SolicitarServicoDialog
           key={term.id}
           open
           onOpenChange={(o) => !o && setOpen(false)}
           technicians={asList(tecnicos.data)}
           defaultDate={todayISO()}
-          term={prefill}
+          term={(daSolicitacao.data as TermPrefill | null) ?? prefill}
           onCreated={() => {
             toast.success("Solicitação encaminhada ao Seu Instalador — o chamado continua em aberto até o teste de instalação");
             setOpen(false);

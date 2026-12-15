@@ -1,6 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
-import { supabaseForUser } from "../supabase";
+import { clienteComMenu } from "./permissao";
 
 export default defineTool({
   name: "list_chats",
@@ -14,10 +14,9 @@ export default defineTool({
   },
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   handler: async (input, ctx) => {
-    if (!ctx.isAuthenticated()) {
-      return { content: [{ type: "text", text: "Não autenticado" }], isError: true };
-    }
-    const supabase = supabaseForUser(ctx);
+    const c = await clienteComMenu(ctx, "central");
+    if ("error" in c) return { content: [{ type: "text", text: c.error }], isError: true };
+    const supabase = c.supabase;
     let query = supabase
       .from("zapi_chats")
       .select(

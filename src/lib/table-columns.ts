@@ -12,10 +12,18 @@ export type TableColumn<T> = {
   defaultHidden?: boolean;
   /** Set false for action columns that must not be filtered or exported. */
   data?: boolean;
+  /**
+   * Coluna de número ou data: o filtro ganha "de/até". Datas são comparadas como texto ISO (aaaa-mm-dd);
+   * números como número. `range` dá o valor comparado (padrão: `value`).
+   */
+  kind?: "number" | "date";
+  range?: (row: T) => number | string | null | undefined;
+  /** Texto mostrado na lista de valores do filtro (ex.: data ISO → dd/mm/aaaa). Não muda o valor filtrado. */
+  optionLabel?: (key: string) => string;
 };
 
-/** `text` = "contém"; `values` = lista marcada (undefined = todos). */
-export type ColumnFilter = { text?: string; values?: string[] };
+/** `text` = "contém"; `values` = lista marcada (undefined = todos); `de`/`ate` = faixa (número ou data ISO). */
+export type ColumnFilter = { text?: string; values?: string[]; de?: string; ate?: string };
 export type ColumnFilters = Record<string, ColumnFilter | undefined>;
 
 export const EMPTY_LABEL = "(Vazio)";
@@ -30,15 +38,61 @@ export function normalize(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
+/** Só letras e números (placa "ABC-1D23" = "abc1d23", telefone, CPF…). */
+function compacto(s: string): string {
+  return normalize(s).replace(/[^a-z0-9]/g, "");
+}
+
+/** "Contém" sem diferenciar acento, maiúscula nem pontuação (hífen, espaço, ponto). */
+export function contemTexto(valor: string, busca: string): boolean {
+  if (normalize(valor).includes(normalize(busca))) return true;
+  const b = compacto(busca);
+  return b.length > 0 && compacto(valor).includes(b);
+}
+
 /** Value shown/selected in the checkbox list for a cell. */
 export function optionKey(v: CellValue): string {
   const t = cellText(v);
   return t === "" ? EMPTY_LABEL : t;
 }
 
+const preenchido = (s: string | undefined) => !!(s && s.trim());
+
 export function isFilterActive(f: ColumnFilter | undefined): boolean {
   if (!f) return false;
-  return !!(f.text && f.text.trim()) || Array.isArray(f.values);
+  return !!(f.text && f.text.trim()) || Array.isArray(f.values) || preenchido(f.de) || preenchido(f.ate);
+}
+
+/** Número digitado no padrão brasileiro ("1.234,5") ou com ponto decimal ("1234.5"). */
+export function numeroDigitado(s: string): number | null {
+  const t = s.trim().replace(/\s/g, "");
+  if (!t) return null;
+  const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Valor dentro da faixa de/até (inclusiva). Vazio fica de fora quando há faixa. */
+export function dentroDaFaixa(v: number | string | null | undefined, f: ColumnFilter | undefined, kind: "number" | "date"): boolean {
+  if (!f || (!preenchido(f.de) && !preenchido(f.ate))) return true;
+  if (v === null || v === undefined || v === "") return false;
+  if (kind === "number") {
+    const n = typeof v === "number" ? v : numeroDigitado(String(v));
+    if (n === null || !Number.isFinite(n)) return false;
+    const de = preenchido(f.de) ? numeroDigitado(f.de!) : null;
+    const ate = preenchido(f.ate) ? numeroDigitado(f.ate!) : null;
+    return (de === null || n >= de) && (ate === null || n <= ate);
+  }
+  const d = String(v).slice(0, 10);
+  return (!preenchido(f.de) || d >= f.de!.trim()) && (!preenchido(f.ate) || d <= f.ate!.trim());
+}
+
+function passaColuna<T>(row: T, c: TableColumn<T>, f: ColumnFilter | undefined): boolean {
+  if (!matchesFilter(c.value(row), f)) return false;
+  if (c.kind) {
+    const v = c.range ? c.range(row) : c.value(row);
+    if (!dentroDaFaixa(typeof v === "boolean" ? null : v, f, c.kind)) return false;
+  }
+  return true;
 }
 
 export function activeFilterCount(filters: ColumnFilters): number {
@@ -48,7 +102,7 @@ export function activeFilterCount(filters: ColumnFilters): number {
 export function matchesFilter(v: CellValue, f: ColumnFilter | undefined): boolean {
   if (!isFilterActive(f)) return true;
   const text = cellText(v);
-  if (f!.text && f!.text.trim() && !normalize(text).includes(normalize(f!.text))) return false;
+  if (f!.text && f!.text.trim() && !contemTexto(text, f!.text)) return false;
   if (Array.isArray(f!.values) && !f!.values.includes(optionKey(v))) return false;
   return true;
 }
@@ -62,7 +116,7 @@ export function applyColumnFilters<T>(
 ): T[] {
   const active = columns.filter((c) => c.id !== skipColumnId && c.data !== false && isFilterActive(filters[c.id]));
   if (!active.length) return rows;
-  return rows.filter((r) => active.every((c) => matchesFilter(c.value(r), filters[c.id])));
+  return rows.filter((r) => active.every((c) => passaColuna(r, c, filters[c.id])));
 }
 
 /**

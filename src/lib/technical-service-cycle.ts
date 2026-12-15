@@ -18,16 +18,22 @@ export function techStageLabel(stage?: string | null): string | null {
 /** Cabeçalho fixo da solicitação ao Seu Instalador: "Protocolo: #N" e, abaixo, "Cliente: nome". */
 export function protocolPrefix(p: { protocol?: string | null; clientName?: string | null }): string {
   const num = (p.protocol || "").trim().replace(/^#/, "");
-  const lines = [`Protocolo: #${num || "-"}`];
-  if (p.clientName?.trim()) lines.push(`Cliente: ${p.clientName.trim()}`);
-  return lines.join("\n");
+  return [`Número do protocolo: #${num || "-"}`, `Cliente: ${p.clientName?.trim() || "-"}`].join("\n");
 }
 
 /** Garante o cabeçalho no início da descrição, mesmo se o usuário o apagou ou editou. */
+const LINHA_CABECALHO = /^(N[uú]mero do protocolo:|Protocolo[: ]|Cliente:)/i;
+
+/** Separa o cabeçalho automático (Número do protocolo / Cliente) do resto da descrição. */
+export function separarCabecalho(description: string | null | undefined): { cabecalho: string; resto: string } {
+  const linhas = (description || "").split("\n");
+  const cab = linhas.filter((l) => LINHA_CABECALHO.test(l.trim()));
+  return { cabecalho: cab.join("\n"), resto: linhas.filter((l) => !LINHA_CABECALHO.test(l.trim())).join("\n").trim() };
+}
+
 export function ensureProtocolPrefix(description: string | null | undefined, prefix: string): string {
-  const lines = (description || "").split("\n");
-  while (lines.length && /^(Protocolo[: ]|Cliente:)/.test(lines[0] ?? "")) lines.shift();
-  const body = lines.join("\n").trim();
+  // Tira o cabeçalho de onde estiver (o operador pode ter editado ou outra linha ter vindo antes).
+  const body = (description || "").split("\n").filter((l) => !LINHA_CABECALHO.test(l.trim())).join("\n").trim();
   return body ? `${prefix}\n${body}` : prefix;
 }
 
@@ -59,6 +65,29 @@ export function protocolAcceptsTest(p: { status?: string | null; tech_stage?: st
   return null;
 }
 
+/**
+ * Filtro `or` do PostgREST para achar o protocolo de abertura (teste de equipamento).
+ * protocol_number é inteiro: compara por igualdade quando o texto é só número
+ * (ilike em inteiro dá erro no banco e a busca inteira voltava vazia).
+ */
+export function filtroBuscaProtocolo(texto: string): string | null {
+  const s = texto.replace(/[%,()*\\]/g, " ").replace(/\s+/g, " ").trim().replace(/^#/, "").trim();
+  if (!s) return null;
+  const partes = [`plate.ilike.%${s}%`, `contact_name.ilike.%${s}%`];
+  const semHifen = s.replace(/[-\s]/g, "");
+  if (semHifen !== s && semHifen) partes.push(`plate.ilike.%${semHifen}%`);
+  if (/^\d{1,9}$/.test(s)) partes.unshift(`protocol_number.eq.${Number(s)}`);
+  return partes.join(",");
+}
+
+/** Protocolo da lista cujo número é exatamente o digitado (com ou sem #), para selecionar sem clique. */
+export function protocoloExato<T extends { protocol_number: string | number }>(texto: string, lista: T[]): T | null {
+  const n = texto.trim().replace(/^#/, "").trim();
+  if (!/^\d{1,9}$/.test(n)) return null;
+  const achados = lista.filter((r) => String(r.protocol_number) === String(Number(n)));
+  return achados.length === 1 ? achados[0] : null;
+}
+
 export type TestResult = "parcial" | "concluido";
 /** Efeito do resultado do teste no protocolo original. */
 export function protocolAfterTest(result: TestResult): { finalize: boolean; stage: TechStage | null } {
@@ -69,4 +98,16 @@ export function protocolAfterTest(result: TestResult): { finalize: boolean; stag
 export function canFinalizeProtocol(o: { isManager: boolean; reason?: string | null; viaFlow?: boolean }): boolean {
   if (o.viaFlow) return true;
   return o.isManager && (o.reason || "").trim().length >= 10;
+}
+
+/**
+ * Categorias cujo chamado nasce e fica "A resolver": o atendimento não finaliza,
+ * só o fluxo de teste de equipamento (setor de teste) ou gestor com justificativa.
+ * Mesma regra no banco: public.categoria_trava_a_resolver (migração 0150).
+ */
+export const CATEGORIAS_TRAVA_A_RESOLVER = ["agendamento"];
+
+export function categoriaTravaAResolver(category?: string | null): boolean {
+  const c = String(category ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return CATEGORIAS_TRAVA_A_RESOLVER.includes(c);
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -17,9 +17,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatBRL, formatDataBR, hojeSP } from "@/lib/finance";
-import { atualizarCarteira, recalcularRisco } from "@/lib/posvenda.functions";
+import { atualizarCarteira, criarOportunidadePosVenda, extrasCarteiraFn, recalcularRisco } from "@/lib/posvenda.functions";
+import { ORIGEM_CONTATO_LABEL, diasDesde, type ExtrasCliente } from "@/lib/posvenda-carteira-extras";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import type { TableColumn } from "@/lib/table-columns";
+import { lerValorReais } from "@/lib/crm-oportunidade-posvenda";
+import { OportunidadesDoCliente } from "@/components/crm/oportunidade-posvenda";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
+import { EvolucaoSegmentos, PreencherSegmentos } from "@/components/crm/posvenda-segmentos";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -105,7 +113,7 @@ function CrmPosVendaCarteira() {
   const [registrar, setRegistrar] = useState<{ cli: Cli; roteiro?: RoteiroKey } | null>(null);
   const [detalhe, setDetalhe] = useState<Cli | null>(null);
   const hoje = hojeSP();
-  const recarregar = () => { qc.invalidateQueries({ queryKey: ["posvenda-carteira"] }); qc.invalidateQueries({ queryKey: ["posvenda-contatos"] }); };
+  const recarregar = () => { qc.invalidateQueries({ queryKey: ["posvenda-carteira"] }); qc.invalidateQueries({ queryKey: ["posvenda-carteira-extras"] }); qc.invalidateQueries({ queryKey: ["posvenda-contatos"] }); };
 
   const doAtualizar = async () => {
     setAtualizando(true);
@@ -301,14 +309,91 @@ function RiscoCancelamento({ carteira, onAbrir, onRecalculado }: { carteira: Cli
 }
 
 // ------------------------------------------------------------------ Carteira
+type LinhaCarteira = { c: Cli; x: ExtrasCliente | null; saude: number; prox: string; diasSem: number | null };
+
 function Carteira({ carteira, hoje, onAbrir }: { carteira: Cli[]; hoje: string; onAbrir: (c: Cli) => void }) {
+  const buscarExtras = useServerFn(extrasCarteiraFn);
+  const extras = useQuery({
+    queryKey: ["posvenda-carteira-extras"],
+    queryFn: async () => (await buscarExtras()) as Record<string, ExtrasCliente>,
+    staleTime: 5 * 60_000,
+  });
   const [q, setQ] = useState("");
-  const [fClasse, setFClasse] = useState("all");
-  const linhas = useMemo(() => {
+  const base = useMemo<LinhaCarteira[]>(() => {
     const t = q.trim().toLowerCase();
-    return carteira.filter((c) => (fClasse === "all" || classeDe(c) === fClasse) && (!t || `${c.nome} ${c.documento}`.toLowerCase().includes(t)));
-  }, [carteira, q, fClasse]);
+    return carteira
+      .filter((c) => !t || `${c.nome} ${c.documento}`.toLowerCase().includes(t))
+      .map((c) => {
+        const x = extras.data?.[c.id] ?? null;
+        const ultimo = x?.ultimo_contato_em ?? c.ultimo_contato_em ?? null;
+        return { c, x, saude: saudeCliente(c, hoje), prox: proximoContato(c, hoje, c.proximo_contato_em), diasSem: diasDesde(ultimo, hoje) };
+      });
+  }, [carteira, q, extras.data, hoje]);
+  const ultimoDe = (r: LinhaCarteira) => r.x?.ultimo_contato_em ?? r.c.ultimo_contato_em ?? null;
+  const dataBR = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? formatDataBR(k) : k);
+  const colunas = useMemo<TableColumn<LinhaCarteira>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (r) => r.c.nome },
+    { id: "documento", label: "CNPJ/CPF", value: (r) => r.c.documento, defaultHidden: true },
+    { id: "segmento", label: "Segmento", value: (r) => r.x?.segmento ?? null },
+    { id: "classe", label: "Classe", value: (r) => classeDe(r.c) },
+    { id: "veiculos", label: "Veículos", value: (r) => (r.x ? r.x.veiculos : null), kind: "number" },
+    { id: "frota", label: "Frota informada", value: (r) => r.c.frota_total ?? null, kind: "number", defaultHidden: true },
+    { id: "receita", label: "Receita/mês", value: (r) => Number(r.c.receita_mensal) || 0, kind: "number" },
+    { id: "vencidas_qtd", label: "Vencidas (qtd)", value: (r) => r.c.vencidas_qtd || 0, kind: "number" },
+    { id: "vencidas_valor", label: "Vencidas (R$)", value: (r) => Number(r.c.vencidas_valor) || 0, kind: "number" },
+    { id: "saude", label: "Saúde", value: (r) => r.saude, kind: "number" },
+    { id: "situacao", label: "Situação", value: (r) => { const k = riscoDe(r.saude); return k === "alto" ? "Risco alto" : k === "medio" ? "Atenção" : "Saudável"; }, defaultHidden: true },
+    { id: "ultimo", label: "Último contato", value: (r) => ultimoDe(r), kind: "date", optionLabel: dataBR },
+    { id: "origem", label: "Origem do contato", value: (r) => (r.x?.ultimo_contato_origem ? ORIGEM_CONTATO_LABEL[r.x.ultimo_contato_origem] : null) },
+    { id: "dias", label: "Dias sem contato", value: (r) => r.diasSem, kind: "number", defaultHidden: true },
+    { id: "proximo", label: "Próximo", value: (r) => r.prox, kind: "date", optionLabel: dataBR },
+    { id: "diagnostico", label: "Diagnóstico", value: (r) => (r.c.diagnostico_em ? "Feito" : "Sem diagnóstico"), defaultHidden: true },
+    { id: "sem_com", label: "Placas sem comunicação", value: (r) => r.c.rc_placas_paradas ?? 0, kind: "number", defaultHidden: true },
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], []);
+  const tabela = useTableColumns("posvenda-carteira", colunas, base);
+  const linhas = tabela.filteredRows;
+  const [pagina, setPagina] = useState(0);
+  const POR_PAGINA = 100;
+  useEffect(() => { setPagina(0); }, [tabela.filters, q]);
+  const paginas = Math.max(1, Math.ceil(linhas.length / POR_PAGINA));
+  const pag = Math.min(pagina, paginas - 1);
+  const visiveis = linhas.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
   const resumo = resumoPorClasse(carteira);
+  const vis = (id: string) => tabela.visibleIds.includes(id);
+  const th = (id: string, className?: string) => vis(id) && (
+    <TableHead key={id} className={className}><ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} /></TableHead>
+  );
+
+  const celula = (r: LinhaCarteira, id: string) => {
+    const c = r.c;
+    switch (id) {
+      case "cliente": return <TableCell key={id} className="font-medium">{c.nome}{!c.diagnostico_em && <Badge variant="outline" className="ml-2 text-[10px]">sem diagnóstico</Badge>}{(c.rc_placas_paradas ?? 0) > 0 && <Badge variant="outline" className="ml-2 text-[10px] border-orange-500/50 text-orange-700" title={`Reconnect: ${c.rc_placas_paradas} placa(s) sem comunicação, a pior há ${c.rc_dias_max} dias${(c.rc_notificadas ?? 0) > 0 ? `; ${c.rc_notificadas} já avisada(s)` : ""}`}>{c.rc_placas_paradas} sem comunicação</Badge>}</TableCell>;
+      case "documento": return <TableCell key={id} className="whitespace-nowrap text-xs">{c.documento}</TableCell>;
+      case "segmento": return <TableCell key={id} className="text-xs">{r.x?.segmento ?? <span className="text-muted-foreground">—</span>}</TableCell>;
+      case "classe": return <TableCell key={id}><ClasseBadge c={classeDe(c)} /></TableCell>;
+      case "veiculos": return <TableCell key={id} className="text-right">{r.x ? r.x.veiculos : extras.isLoading ? "…" : "—"}</TableCell>;
+      case "frota": return <TableCell key={id} className="text-right">{c.frota_total ?? "—"}</TableCell>;
+      case "receita": return <TableCell key={id} className="text-right whitespace-nowrap">{formatBRL(c.receita_mensal)}</TableCell>;
+      case "vencidas_qtd": return <TableCell key={id} className="text-right">{c.vencidas_qtd ? <span className="text-destructive">{c.vencidas_qtd}</span> : "—"}</TableCell>;
+      case "vencidas_valor": return <TableCell key={id} className="text-right whitespace-nowrap">{c.vencidas_qtd ? <span className="text-destructive">{formatBRL(c.vencidas_valor)}</span> : "—"}</TableCell>;
+      case "saude": return <TableCell key={id}><RiscoBadge saude={r.saude} /></TableCell>;
+      case "situacao": { const k = riscoDe(r.saude); return <TableCell key={id} className="text-xs">{k === "alto" ? "Risco alto" : k === "medio" ? "Atenção" : "Saudável"}</TableCell>; }
+      case "ultimo": {
+        const u = ultimoDe(r);
+        const ref = r.x?.ultimo_contato_ref;
+        return <TableCell key={id} className="whitespace-nowrap" title={ref ? `${ORIGEM_CONTATO_LABEL[r.x!.ultimo_contato_origem!]}: ${ref}` : undefined}>{u ? formatDataBR(u) : "nunca"}</TableCell>;
+      }
+      case "origem": return <TableCell key={id} className="text-xs" title={r.x?.ultimo_contato_ref ?? undefined}>{r.x?.ultimo_contato_origem ? ORIGEM_CONTATO_LABEL[r.x.ultimo_contato_origem] : "—"}</TableCell>;
+      case "dias": return <TableCell key={id} className="text-right">{r.diasSem ?? "—"}</TableCell>;
+      case "proximo": return <TableCell key={id} className={`whitespace-nowrap ${situacaoContato(r.prox, hoje) === "atrasado" ? "text-destructive" : ""}`}>{formatDataBR(r.prox)}</TableCell>;
+      case "diagnostico": return <TableCell key={id} className="text-xs">{c.diagnostico_em ? `Feito em ${formatDataBR(c.diagnostico_em)}` : "Sem diagnóstico"}</TableCell>;
+      case "sem_com": return <TableCell key={id} className="text-right">{c.rc_placas_paradas ?? 0}</TableCell>;
+      default: return null;
+    }
+  };
+  const alinhaDireita = new Set(["veiculos", "frota", "receita", "vencidas_qtd", "vencidas_valor", "dias", "sem_com"]);
+
   return (
     <div className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-3">
@@ -320,41 +405,41 @@ function Carteira({ carteira, hoje, onAbrir }: { carteira: Cli[]; hoje: string; 
           </CardContent></Card>
         ))}
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[220px]">
           <Search className="h-4 w-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input className="pl-8" placeholder="Buscar cliente ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <Select value={fClasse} onValueChange={setFClasse}>
-          <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="all">Todas as classes</SelectItem><SelectItem value="A">Classe A</SelectItem><SelectItem value="B">Classe B</SelectItem><SelectItem value="C">Classe C</SelectItem></SelectContent>
-        </Select>
+        <PreencherSegmentos />
+        <TableToolbar state={tabela} fileName="carteira-posvenda" count={linhas.length} />
       </div>
+      {extras.error && <p className="text-xs text-destructive">Não foi possível carregar veículos, segmento e último contato: {(extras.error as Error).message}</p>}
+      <p className="text-[11px] text-muted-foreground">
+        Veículos = equipamentos vinculados no GSystem. Segmento vem de Empresas › Dados. Último contato = o mais recente entre a carteira, reuniões, oportunidades e projetos do cliente.
+        Use o funil no título de cada coluna para filtrar (números e datas aceitam faixa de/até).
+      </p>
       <Card>
         <Table>
           <TableHeader><TableRow>
-            <TableHead>Cliente</TableHead><TableHead>Classe</TableHead><TableHead className="text-right">Receita/mês</TableHead>
-            <TableHead>Vencidas</TableHead><TableHead>Saúde</TableHead><TableHead>Último contato</TableHead><TableHead>Próximo</TableHead>
+            {tabela.visibleColumns.map((col) => th(col.id, alinhaDireita.has(col.id) ? "text-right" : undefined))}
           </TableRow></TableHeader>
           <TableBody>
-            {linhas.slice(0, 500).map((c) => {
-              const prox = proximoContato(c, hoje, c.proximo_contato_em);
-              return (
-                <TableRow key={c.id} className="cursor-pointer" onClick={() => onAbrir(c)}>
-                  <TableCell className="font-medium">{c.nome}{!c.diagnostico_em && <Badge variant="outline" className="ml-2 text-[10px]">sem diagnóstico</Badge>}{(c.rc_placas_paradas ?? 0) > 0 && <Badge variant="outline" className="ml-2 text-[10px] border-orange-500/50 text-orange-700" title={`Reconnect: ${c.rc_placas_paradas} placa(s) sem comunicação, a pior há ${c.rc_dias_max} dias${(c.rc_notificadas ?? 0) > 0 ? `; ${c.rc_notificadas} já avisada(s)` : ""}`}>{c.rc_placas_paradas} sem comunicação</Badge>}</TableCell>
-                  <TableCell><ClasseBadge c={classeDe(c)} /></TableCell>
-                  <TableCell className="text-right whitespace-nowrap">{formatBRL(c.receita_mensal)}</TableCell>
-                  <TableCell>{c.vencidas_qtd ? <span className="text-destructive">{c.vencidas_qtd} · {formatBRL(c.vencidas_valor)}</span> : "—"}</TableCell>
-                  <TableCell><RiscoBadge saude={saudeCliente(c, hoje)} /></TableCell>
-                  <TableCell>{c.ultimo_contato_em ? formatDataBR(c.ultimo_contato_em) : "nunca"}</TableCell>
-                  <TableCell className={situacaoContato(prox, hoje) === "atrasado" ? "text-destructive" : ""}>{formatDataBR(prox)}</TableCell>
-                </TableRow>
-              );
-            })}
+            {visiveis.length === 0 && <TableRow><TableCell colSpan={tabela.visibleColumns.length || 1} className="text-center text-sm text-muted-foreground py-8">Nenhum cliente com estes filtros.</TableCell></TableRow>}
+            {visiveis.map((r) => (
+              <TableRow key={r.c.id} className="cursor-pointer" onClick={() => onAbrir(r.c)}>
+                {tabela.visibleColumns.map((col) => celula(r, col.id))}
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </Card>
-      {linhas.length > 500 && <p className="text-xs text-muted-foreground">Mostrando 500 de {linhas.length}. Use a busca para filtrar.</p>}
+      {paginas > 1 && (
+        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+          <span>Página {pag + 1} de {paginas}</span>
+          <Button size="sm" variant="outline" disabled={pag === 0} onClick={() => setPagina(pag - 1)}>Anterior</Button>
+          <Button size="sm" variant="outline" disabled={pag >= paginas - 1} onClick={() => setPagina(pag + 1)}>Próxima</Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -405,6 +490,8 @@ function Painel({ carteira, contatos, hoje }: { carteira: Cli[]; contatos: Conta
 function Historico({ carteira, contatos }: { carteira: Cli[]; contatos: Contato[] }) {
   const nome = useMemo(() => new Map(carteira.map((c) => [c.id, c.nome])), [carteira]);
   return (
+    <div className="space-y-3">
+    <EvolucaoSegmentos />
     <Card>
       <Table>
         <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Cliente</TableHead><TableHead>Roteiro</TableHead><TableHead>Canal</TableHead><TableHead>Resultado</TableHead><TableHead>Resumo</TableHead><TableHead>NPS</TableHead></TableRow></TableHeader>
@@ -424,6 +511,7 @@ function Historico({ carteira, contatos }: { carteira: Cli[]; contatos: Contato[
         </TableBody>
       </Table>
     </Card>
+    </div>
   );
 }
 
@@ -463,6 +551,7 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
     decisor_nome: cli.decisor_nome ?? "",
     decisor_telefone: cli.decisor_telefone ?? "",
     interesses: (cli.interesses ?? []) as string[],
+    criar_no_funil: true,
   });
   const [salvando, setSalvando] = useState(false);
   const set = (k: keyof typeof f, v: any) => setF((p) => ({ ...p, [k]: v }));
@@ -472,6 +561,20 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
   const salvar = async () => {
     if (f.resultado === "realizado" && !f.resumo.trim()) { toast.error("Escreva o resumo do contato."); return; }
     setSalvando(true);
+    const oferecido = f.resultado === "realizado" ? f.oportunidade.trim() : "";
+    const valorOferta = f.resultado === "realizado" ? lerValorReais(f.oportunidade_valor) : null;
+    // Oferta feita ao cliente: cria a oportunidade (Upsell) no funil, ligada a este cliente, para acompanhar a negociação.
+    let opportunityId: string | null = null;
+    if (oferecido && f.criar_no_funil) {
+      try {
+        const r = await criarOportunidadePosVenda({ data: { carteira_id: cli.id, titulo: oferecido, valor_mensal: valorOferta, observacao: f.resumo.trim() } });
+        opportunityId = r.id;
+      } catch (e: any) {
+        setSalvando(false);
+        toast.error(`Oportunidade não criada: ${e?.message ?? "erro"}. Desmarque "Acompanhar no funil" para salvar só o contato.`);
+        return;
+      }
+    }
     const { data: sess } = await supabase.auth.getSession();
     const { error } = await db.from("crm_posvenda_contatos").insert({
       carteira_id: cli.id,
@@ -484,8 +587,9 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
       nps: f.nps === "" ? null : Number(f.nps),
       proximo_passo: f.proximo_passo.trim() || null,
       proximo_contato_em: f.proximo_contato_em || null,
-      oportunidade: f.oportunidade.trim() || null,
-      oportunidade_valor: f.oportunidade_valor ? Number(f.oportunidade_valor.replace(/\./g, "").replace(",", ".")) : null,
+      oportunidade: oferecido || null,
+      oportunidade_valor: oferecido ? valorOferta : null,
+      ...(opportunityId ? { opportunity_id: opportunityId } : {}),
       frota_total: f.frota_total ? Number(f.frota_total) : null,
       decisor_nome: f.decisor_nome.trim() || null,
       decisor_telefone: f.decisor_telefone.trim() || null,
@@ -493,8 +597,8 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
       user_id: sess.session?.user.id,
     });
     setSalvando(false);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Contato registrado.");
+    if (error) { toast.error(opportunityId ? `Oportunidade criada no funil, mas o contato não foi salvo: ${error.message}` : error.message); return; }
+    toast.success(opportunityId ? "Contato registrado e oportunidade criada no funil." : "Contato registrado.");
     onSalvo();
     onClose();
   };
@@ -549,6 +653,12 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
             </div>
             <div><Label>Oportunidade (solução oferecida)</Label><Input value={f.oportunidade} onChange={(e) => set("oportunidade", e.target.value)} placeholder="Ex.: 5 câmeras veiculares" /></div>
             <div><Label>Valor estimado (R$/mês)</Label><Input inputMode="decimal" value={f.oportunidade_valor} onChange={(e) => set("oportunidade_valor", e.target.value)} /></div>
+            {f.oportunidade.trim() && (
+              <label className="sm:col-span-2 flex items-center gap-2 text-sm">
+                <Checkbox checked={f.criar_no_funil} onCheckedChange={(v) => set("criar_no_funil", v === true)} />
+                Acompanhar no funil de Oportunidades (cria uma oportunidade de Upsell ligada a este cliente)
+              </label>
+            )}
           </div>
         )}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -606,6 +716,7 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
           </div>
           <div className="sm:col-span-2"><Label>Observações</Label><Input value={obs} onChange={(e) => setObs(e.target.value)} /></div>
         </div>
+        <OportunidadesDoCliente carteiraId={cli.id} />
         <LembretesPosVenda carteiraId={cli.id} nomeCliente={cli.nome} />
         <AnexosPosVenda carteiraId={cli.id} />
         <ReunioesDoCliente carteiraId={cli.id} />

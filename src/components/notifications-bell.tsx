@@ -41,6 +41,7 @@ export function NotificationsBell() {
   const onClickNotification = async (n: any) => {
     if (!n.is_read) await markRead(n.id);
     if (n.ticket_id) navigate({ to: "/atendimentos" });
+    else if (typeof n.metadata?.link === "string" && n.metadata.link.startsWith("/")) window.location.assign(n.metadata.link);
   };
 
   return (

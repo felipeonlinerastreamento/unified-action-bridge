@@ -57,7 +57,7 @@ function formatTime(dateStr?: string): string {
   }
 }
 
-export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props) {
+export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar, camada }: Props & { camada?: number }) {
   const { closeChat, minimize, toggleMaximize, toggleExpand, bringToFront, updatePosition, updateMeta, setUnread } = useFloatingChats();
   const { user } = useAuth();
   const [input, setInput] = useState("");
@@ -69,7 +69,7 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   const isFocused = useRef(false);
   const queryClient = useQueryClient();
 
-  const { chatId, channelId, meta, position, size, maximized, zIndex } = state;
+  const { chatId, channelId, meta, position, size, maximized } = state;
   // Empresa do número (mesma consulta da Central): o robô é da Online; conversa do Seu Instalador não tem robô.
   const { data: empresaDosCanais = {} } = useQuery<Record<string, string>>({
     queryKey: ["channels-empresa"],
@@ -225,6 +225,8 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   // Drag
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (maximized) return;
+    // Clique nos botões da barra (fechar, minimizar...) não começa a arrastar a janela.
+    if ((e.target as HTMLElement).closest("button")) return;
     bringToFront(chatId);
     setIsDragging(true);
     const rect = windowRef.current?.getBoundingClientRect();
@@ -321,9 +323,19 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
   const initials = name.substring(0, 2).toUpperCase();
   const isDefaultAvatar = meta.avatar?.includes("avatar-default");
 
+  // Mesmo com posição antiga guardada (ou a janela do navegador menor), a barra de título com o
+  // botão de fechar fica sempre visível.
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const largura = Math.min(size.w, vw);
+  const altura = Math.min(size.h, vh);
   const windowStyle: React.CSSProperties = maximized
-    ? { top: 0, left: 0, width: "100vw", height: "100vh", zIndex }
-    : { top: position.y, left: position.x, width: size.w, height: size.h, zIndex };
+    ? { top: 0, left: 0, width: "100vw", height: "100vh", zIndex: camada ?? 48 }
+    : {
+        top: Math.max(0, Math.min(position.y, vh - 48)),
+        left: Math.max(0, Math.min(position.x, vw - largura)),
+        width: largura, height: altura, zIndex: camada ?? 41,
+      };
 
   return (
     <div
@@ -390,8 +402,8 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar }: Props)
           <button onClick={(e) => { e.stopPropagation(); toggleMaximize(chatId); }} className="rounded p-1 hover:bg-muted" title={maximized ? "Sair da tela toda" : "Tela toda"}>
             {maximized ? <Minimize2 className="h-3 w-3 text-muted-foreground" /> : <Maximize2 className="h-3 w-3 text-muted-foreground" />}
           </button>
-          <button onClick={(e) => { e.stopPropagation(); closeChat(chatId); }} className="rounded p-1 hover:bg-destructive/20" title="Fechar">
-            <X className="h-3 w-3 text-muted-foreground" />
+          <button onClick={(e) => { e.stopPropagation(); closeChat(chatId); }} className="rounded p-1.5 hover:bg-destructive/20" title="Fechar (Esc)">
+            <X className="h-4 w-4 text-muted-foreground" />
           </button>
         </div>
       </div>

@@ -7,6 +7,17 @@ export function iccidDe(chip: unknown): string {
   return m ? m[0] : "";
 }
 
+/** Separa o texto do chip do GSystem ("8955… - (11) 9…") em ICCID e número da linha. */
+export function separarChip(chip: unknown): { iccid: string; numero: string } {
+  const txt = String(chip ?? "").trim();
+  if (!txt) return { iccid: "", numero: "" };
+  const iccid = iccidDe(txt);
+  let resto = iccid ? txt.replace(iccid, " ") : txt;
+  resto = resto.replace(/^[\s\-–—|/:;,]+|[\s\-–—|/:;,]+$/g, "").trim();
+  if (!iccid) return { iccid: "", numero: resto };
+  return { iccid, numero: resto };
+}
+
 export function fornecedorDoChip(chip: unknown, mapa: Record<string, string>): string {
   const iccid = iccidDe(chip);
   if (!iccid) return "";

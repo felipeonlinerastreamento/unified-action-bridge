@@ -1,7 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ContatosTabela } from "@/components/empresas/contatos-tabela";
+import { PadraoServicosEmpresa } from "@/components/empresas/padrao-servicos";
+import { useServerFn } from "@tanstack/react-start";
+import { sincronizarSituacaoEmpresas } from "@/lib/empresas-situacao.functions";
 import { notificacoesDoContato, type NotificacaoContato } from "@/lib/contato-notificacoes";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { SEGMENTOS_SUGERIDOS } from "@/lib/posvenda-carteira-extras";
+import { buscarSegmentoPorCnpjFn } from "@/lib/segmento-cnpj.functions";
+import { cnpjConsultavel, SEGMENTO_A_DEFINIR } from "@/lib/segmento-cnae";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -61,6 +67,7 @@ interface Company {
   name: string;
   cnpj: string | null;
   plan_tier: string | null;
+  segmento?: string | null;
   phone: string | null;
   emails: string[];
   contacts: any[];
@@ -69,6 +76,9 @@ interface Company {
   maintenance_script: string;
   installation_script: string;
   created_at: string;
+  is_active?: boolean;
+  situacao_gsystem?: string | null;
+  situacao_gsystem_em?: string | null;
 }
 
 interface CompanyPhone {
@@ -80,6 +90,8 @@ interface CompanyPhone {
 
 interface ServiceTemplate {
   id: string; // local id (uuid from db or temp-)
+  /** Item de Configurações › Encaminhamento › Liberação de Equipamento (null = texto antigo). */
+  liberacao_item_id?: string | null;
   name: string;
   description: string;
   position: number;
@@ -92,6 +104,9 @@ function EmpresasPage() {
   const [salvandoObs, setSalvandoObs] = useState<number | null>(null);
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
+  const [aba, setAba] = useState<"ativas" | "inativas">("ativas");
+  const sincronizar = useServerFn(sincronizarSituacaoEmpresas);
+  const [sincronizando, setSincronizando] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [observationsCompany, setObservationsCompany] = useState<Company | null>(null);
@@ -102,6 +117,9 @@ function EmpresasPage() {
   const [formCnpj, setFormCnpj] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formPlanTier, setFormPlanTier] = useState("");
+  const [formSegmento, setFormSegmento] = useState("");
+  const [segmentoCnae, setSegmentoCnae] = useState<string | null>(null);
+  const [buscandoSegmento, setBuscandoSegmento] = useState(false);
   const [formEmails, setFormEmails] = useState("");
   const [formInstructions, setFormInstructions] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -152,11 +170,24 @@ function EmpresasPage() {
     enabled: isAuthenticated,
   });
 
+  // Segmentos já usados no cadastro + sugestões, para manter os nomes iguais.
+  const segmentosSugeridos = useMemo(() => {
+    const usados = companies.map((c) => (c.segmento || "").trim()).filter(Boolean);
+    const vistos = new Map<string, string>();
+    for (const s of [...usados, ...SEGMENTOS_SUGERIDOS]) {
+      const k = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      if (!vistos.has(k)) vistos.set(k, s);
+    }
+    return [...vistos.values()].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [companies]);
+
   const resetForm = () => {
     setFormName("");
     setFormCnpj("");
     setFormPhone("");
     setFormPlanTier("");
+    setFormSegmento("");
+    setSegmentoCnae(null);
     setFormEmails("");
     setFormInstructions("");
     setFormNotes("");
@@ -183,6 +214,8 @@ function EmpresasPage() {
     setFormCnpj(company.cnpj || "");
     setFormPhone(company.phone || "");
     setFormPlanTier(company.plan_tier || "");
+    setFormSegmento(company.segmento || "");
+    setSegmentoCnae(null);
     setFormEmails((company.emails || []).join(", "));
     setFormInstructions(company.instructions || "");
     setFormNotes(company.notes || "");
@@ -237,6 +270,7 @@ function EmpresasPage() {
     setFormServiceTemplates(
       ((tpls as any[]) || []).map((t) => ({
         id: t.id,
+        liberacao_item_id: t.liberacao_item_id ?? null,
         name: t.name || "",
         description: t.description || "",
         position: t.position ?? 0,
@@ -285,6 +319,33 @@ function EmpresasPage() {
     toast.success("Observação salva.");
   };
 
+  // Segmento pelo CNPJ (atividade principal na Receita). Só preenche o campo Segmento;
+  // automático ao sair do CNPJ quando o segmento está vazio, ou pelo botão (substitui).
+  const buscarSegmento = useServerFn(buscarSegmentoPorCnpjFn);
+  const sugerirSegmento = async (manual: boolean) => {
+    if (!cnpjConsultavel(formCnpj)) {
+      if (manual) toast.error("Informe um CNPJ com 14 dígitos (CPF não tem atividade na Receita).");
+      return;
+    }
+    if (!manual && formSegmento.trim()) return;
+    setBuscandoSegmento(true);
+    try {
+      const r = await buscarSegmento({ data: { cnpj: formCnpj } });
+      setSegmentoCnae(r.cnaeDescricao ? `${r.cnae ? `${r.cnae} — ` : ""}${r.cnaeDescricao}` : null);
+      if (r.segmento) {
+        setFormSegmento(r.segmento);
+        toast.success(`Segmento preenchido pelo CNPJ: ${r.segmento}. Confira e salve.`);
+      } else {
+        if (!formSegmento.trim()) setFormSegmento(SEGMENTO_A_DEFINIR);
+        if (manual) toast.warning(`A atividade desse CNPJ não tem segmento correspondente; ficou "${SEGMENTO_A_DEFINIR}". Escolha da lista se souber.`);
+      }
+    } catch (e: any) {
+      if (manual) toast.error(e?.message ?? "Não foi possível consultar o CNPJ.");
+    } finally {
+      setBuscandoSegmento(false);
+    }
+  };
+
   const saveMutation = useMutation({
     mutationFn: async () => {
       const emails = formEmails
@@ -297,6 +358,8 @@ function EmpresasPage() {
         cnpj: formCnpj.trim() || null,
         phone: formPhone.trim() || null,
         plan_tier: formPlanTier || null,
+        // Sem segmento: grava "A definir" (conta como atividade de quem salvou no Histórico do Pós-venda).
+        segmento: formSegmento.trim() || SEGMENTO_A_DEFINIR,
         emails,
         contacts,
         instructions: formInstructions.trim(),
@@ -410,6 +473,7 @@ function EmpresasPage() {
             name: t.name.trim(),
             description: t.description,
             position: idx,
+            liberacao_item_id: t.liberacao_item_id ?? null,
           })
           .eq("id", t.id);
       }
@@ -421,6 +485,7 @@ function EmpresasPage() {
             name: t.name.trim(),
             description: t.description,
             position: baseIdx + i,
+            liberacao_item_id: t.liberacao_item_id ?? null,
           }))
         );
       }
@@ -532,8 +597,12 @@ function EmpresasPage() {
       .map((p) => p[0]?.toUpperCase() || "")
       .join("") || "?";
 
-  const hasSearch = searchTerm.trim().length > 0;
-  const filtered = !hasSearch ? [] : companies.filter((c) => {
+  const ativas = companies.filter((c) => c.is_active !== false);
+  const inativas = companies.filter((c) => c.is_active === false);
+  const daAba = aba === "ativas" ? ativas : inativas;
+  // Inativas aparecem todas; Ativas pedem a busca (são muitas).
+  const hasSearch = searchTerm.trim().length > 0 || aba === "inativas";
+  const filtered = !hasSearch ? [] : daAba.filter((c) => {
     const s = searchTerm.toLowerCase();
     return (
       c.name.toLowerCase().includes(s) ||
@@ -557,10 +626,34 @@ function EmpresasPage() {
               {companies.length} empresa(s) cadastrada(s)
             </p>
           </div>
-          <Button onClick={openNew}>
-            <Plus className="h-4 w-4 mr-2" /> Nova Empresa
-          </Button>
+          <div className="flex gap-2">
+            <Button variant="outline" disabled={sincronizando} title="Lê a situação dos clientes no GSystem e passa os inativos para a aba Inativos"
+              onClick={async () => {
+                setSincronizando(true);
+                try {
+                  const r = await sincronizar();
+                  toast.success(`Situação atualizada pelo GSystem: ${r.empresasInativas} empresa(s) inativa(s).`);
+                  queryClient.invalidateQueries({ queryKey: ["companies"] });
+                } catch (e: any) {
+                  toast.error(e?.message ?? "Falha ao sincronizar com o GSystem.");
+                } finally {
+                  setSincronizando(false);
+                }
+              }}>
+              {sincronizando ? "Sincronizando…" : "Sincronizar com GSystem"}
+            </Button>
+            <Button onClick={openNew}>
+              <Plus className="h-4 w-4 mr-2" /> Nova Empresa
+            </Button>
+          </div>
         </div>
+
+        <Tabs value={aba} onValueChange={(v) => setAba(v as "ativas" | "inativas")}>
+          <TabsList>
+            <TabsTrigger value="ativas">Ativas ({ativas.length})</TabsTrigger>
+            <TabsTrigger value="inativas">Inativos ({inativas.length})</TabsTrigger>
+          </TabsList>
+        </Tabs>
 
         <div className="relative max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -611,6 +704,11 @@ function EmpresasPage() {
                           <MessageSquare className="h-3.5 w-3.5 opacity-60" />
                           {company.name}
                         </button>
+                        {company.is_active === false && (
+                          <span className="ml-2 text-xs text-muted-foreground" title={company.situacao_gsystem_em ? `Lido do GSystem em ${new Date(company.situacao_gsystem_em).toLocaleString("pt-BR")}` : undefined}>
+                            {company.situacao_gsystem || "Inativo"} no GSystem
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
@@ -622,6 +720,9 @@ function EmpresasPage() {
                             >
                               {company.plan_tier}
                             </Badge>
+                          )}
+                          {company.segmento && (
+                            <Badge variant="outline" className="text-[10px]">{company.segmento}</Badge>
                           )}
                         </div>
                       </TableCell>
@@ -693,9 +794,31 @@ function EmpresasPage() {
                   <Input
                     value={formCnpj}
                     onChange={(e) => setFormCnpj(e.target.value)}
+                    onBlur={() => void sugerirSegmento(false)}
                     placeholder="00.000.000/0000-00"
                   />
                 </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Segmento</Label>
+                  <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" disabled={buscandoSegmento || !cnpjConsultavel(formCnpj)} onClick={() => void sugerirSegmento(true)}>
+                    {buscandoSegmento ? "Consultando…" : "Buscar pelo CNPJ"}
+                  </Button>
+                </div>
+                <Input
+                  list="empresas-segmentos"
+                  value={formSegmento}
+                  onChange={(e) => setFormSegmento(e.target.value)}
+                  placeholder="Ex.: Transporte de cargas, Locadora, Mineração"
+                  maxLength={80}
+                />
+                <datalist id="empresas-segmentos">
+                  {segmentosSugeridos.map((s) => <option key={s} value={s} />)}
+                </datalist>
+                {segmentoCnae && <p className="text-[11px] text-muted-foreground">Atividade na Receita: {segmentoCnae}</p>}
+                <p className="text-[11px] text-muted-foreground">Preenchido sozinho pelo CNPJ quando estiver vazio; sem segmento encontrado fica "{SEGMENTO_A_DEFINIR}". Você pode trocar. Aparece em CRM › Pós-venda › Carteira.</p>
               </div>
 
               <div className="space-y-2">
@@ -820,92 +943,7 @@ function EmpresasPage() {
             </TabsContent>
 
             <TabsContent value="padrao-servicos" className="space-y-3 mt-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <Label>Padrão de Serviços</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Itens que poderão ser inseridos automaticamente na descrição do chamado
-                    quando a categoria for "Liberação de Equipamento".
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setFormServiceTemplates((prev) => [
-                      ...prev,
-                      {
-                        id: `tmp-${Date.now()}-${prev.length}`,
-                        name: "",
-                        description: "",
-                        position: prev.length,
-                        _isNew: true,
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="h-3 w-3 mr-1" /> Novo item
-                </Button>
-              </div>
-
-              {formServiceTemplates.filter((t) => !t._deleted).length === 0 ? (
-                <div className="text-sm text-muted-foreground italic border border-dashed rounded p-4 text-center">
-                  Nenhum item cadastrado. Clique em "Novo item".
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {formServiceTemplates.map((tpl, idx) =>
-                    tpl._deleted ? null : (
-                      <Card key={tpl.id} className="p-3 space-y-2">
-                        <div className="flex gap-2">
-                          <Input
-                            value={tpl.name}
-                            onChange={(e) =>
-                              setFormServiceTemplates((prev) => {
-                                const next = [...prev];
-                                next[idx] = { ...next[idx], name: e.target.value };
-                                return next;
-                              })
-                            }
-                            placeholder="Nome do item (ex: Instalação padrão)"
-                            className="flex-1"
-                          />
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() =>
-                              setFormServiceTemplates((prev) => {
-                                const next = [...prev];
-                                // If new (never persisted), drop entirely
-                                if (next[idx]._isNew) {
-                                  next.splice(idx, 1);
-                                } else {
-                                  next[idx] = { ...next[idx], _deleted: true };
-                                }
-                                return next;
-                              })
-                            }
-                          >
-                            <Trash2 className="h-4 w-4 text-destructive" />
-                          </Button>
-                        </div>
-                        <Textarea
-                          value={tpl.description}
-                          onChange={(e) =>
-                            setFormServiceTemplates((prev) => {
-                              const next = [...prev];
-                              next[idx] = { ...next[idx], description: e.target.value };
-                              return next;
-                            })
-                          }
-                          placeholder="Descrição do serviço (será inserida no campo de descrição do ticket)..."
-                          rows={4}
-                        />
-                      </Card>
-                    )
-                  )}
-                </div>
-              )}
+              <PadraoServicosEmpresa itens={formServiceTemplates} onChange={setFormServiceTemplates} />
             </TabsContent>
 
             <TabsContent value="plataformas" className="space-y-3 mt-4">

@@ -19,3 +19,13 @@ describe("fornecedor do chip", () => {
     ]);
   });
 });
+
+import { separarChip } from "./chip-fornecedor";
+describe("separarChip", () => {
+  test("ICCID e número no mesmo texto", () => {
+    expect(separarChip("89550534000123456789 - (11) 98765-4321")).toEqual({ iccid: "89550534000123456789", numero: "(11) 98765-4321" });
+  });
+  test("só ICCID", () => expect(separarChip("8955053400012345678")).toEqual({ iccid: "8955053400012345678", numero: "" }));
+  test("só número", () => expect(separarChip("(31) 99999-0000")).toEqual({ iccid: "", numero: "(31) 99999-0000" }));
+  test("vazio", () => expect(separarChip(null)).toEqual({ iccid: "", numero: "" }));
+});

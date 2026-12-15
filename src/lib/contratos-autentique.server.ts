@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { montarDocumento, soDigitos, telefoneInternacional, type DadosContrato } from "@/lib/contratos";
 import { gerarPdfContrato } from "@/lib/contrato-pdf.server";
 import { consultarDocumentoAutentique, criarDocumentoAutentique, autentiqueSandbox } from "@/lib/autentique.server";
+import { signatariosDoDocumento, situacaoDosSignatarios } from "@/lib/contratos-signatarios";
 
 const db = supabaseAdmin as any;
 
@@ -84,36 +85,47 @@ export async function sincronizarAutentique(contratoId: string): Promise<{ statu
   if (!c || c.provedor !== "autentique" || !c.provedor_documento_id) throw new Error("Contrato não está no Autentique.");
   const doc = await consultarDocumentoAutentique(c.provedor_documento_id);
   if (!doc) throw new Error("Documento não encontrado no Autentique.");
-  const papeis: any[] = Array.isArray(c.provedor_signatarios) ? c.provedor_signatarios : [];
-  const papelDe = (pid: string) => papeis.find((p) => p.public_id === pid)?.papel ?? "outro";
+  const papeisSalvos: any[] = Array.isArray(c.provedor_signatarios) ? c.provedor_signatarios : [];
+  // Papel de cada um: quem é da empresa (domínio, e-mail ou mesmo nome) assina como CONTRATADA;
+  // os demais que assinam são do cliente. Guarda a situação de cada signatário para a tela.
+  const lista = signatariosDoDocumento(doc.signatures || [], "", papeisSalvos);
+  const sit = situacaoDosSignatarios(lista);
+  const doDoc = new Map<string, any>((doc.signatures || []).map((s: any) => [String(s.public_id), s]));
   const upd: Record<string, unknown> = {};
   const novosEventos: [string, string, string | null][] = [];
+  if (JSON.stringify(lista) !== JSON.stringify(papeisSalvos)) upd.provedor_signatarios = lista;
 
-  for (const s of doc.signatures || []) {
-    const papel = papelDe(s.public_id);
-    const nome = s.user?.name || s.name || "";
-    if (s.rejected && papel === "contratante" && c.status === "enviado" && !upd.status) {
+  for (const s of lista) {
+    const ev = doDoc.get(s.public_id) ?? {};
+    const nome = s.nome ?? "";
+    if (s.recusado_em && c.status === "enviado" && !upd.status) {
       // Recusa encerra o contrato (antes só gerava evento e repetia a cada sincronização).
-      Object.assign(upd, { status: "cancelado", cancelado_motivo: `Recusado no Autentique por ${nome}${s.rejected.reason ? `: ${s.rejected.reason}` : ""}` });
-      novosEventos.push(["recusado", `${nome} recusou no Autentique${s.rejected.reason ? `: ${s.rejected.reason}` : ""}`, s.rejected.ip ?? null]);
+      Object.assign(upd, { status: "cancelado", cancelado_motivo: `Recusado no Autentique por ${nome}${s.motivo_recusa ? `: ${s.motivo_recusa}` : ""}` });
+      novosEventos.push(["recusado", `${nome} recusou no Autentique${s.motivo_recusa ? `: ${s.motivo_recusa}` : ""}`, ev.rejected?.ip ?? null]);
     }
-    if (s.viewed && papel === "contratante" && !c.visualizado_em) {
-      upd.visualizado_em = quando(s.viewed);
-      novosEventos.push(["visualizado", `Aberto no Autentique por ${nome}`, s.viewed.ip ?? null]);
+    if (s.visualizado_em && s.papel === "contratante" && !c.visualizado_em && !upd.visualizado_em) {
+      upd.visualizado_em = s.visualizado_em;
+      novosEventos.push(["visualizado", `Aberto no Autentique por ${nome}`, ev.viewed?.ip ?? null]);
     }
-    if (!s.signed) continue;
-    if (papel === "contratante" && !c.assinado_em && upd.status !== "cancelado") {
-      Object.assign(upd, {
-        status: "assinado", assinado_em: quando(s.signed), assinatura_nome: nome, assinatura_ip: s.signed.ip ?? null,
-        assinatura_canal: `autentique${c.provedor_verificacao && c.provedor_verificacao !== "nenhuma" ? `:${c.provedor_verificacao}` : ""}`,
-        assinatura_geo: geo(s.signed),
-      });
-      novosEventos.push(["assinado_contratante", `${nome} assinou no Autentique${geo(s.signed) ? ` (${geo(s.signed)})` : ""}`, s.signed.ip ?? null]);
+    if (s.assinado_em && s.papel === "contratada" && !c.contratada_assinado_em && !upd.contratada_assinado_em) {
+      Object.assign(upd, { contratada_assinado_nome: nome, contratada_assinado_em: s.assinado_em, contratada_ip: ev.signed?.ip ?? null });
+      novosEventos.push(["assinado_contratada", `${nome} assinou no Autentique`, ev.signed?.ip ?? null]);
     }
-    if (papel === "contratada" && !c.contratada_assinado_em) {
-      Object.assign(upd, { contratada_assinado_nome: nome, contratada_assinado_em: quando(s.signed), contratada_ip: s.signed.ip ?? null });
-      novosEventos.push(["assinado_contratada", `${nome} assinou no Autentique`, s.signed.ip ?? null]);
-    }
+  }
+  // Assinado quando todos os signatários do cliente assinaram (antes olhava só o primeiro da lista,
+  // e documentos importados com várias pessoas ficavam presos em "enviado").
+  const clientesAssinaram = sit.clientes.length > 0 && sit.clientes.every((s) => s.assinado_em);
+  if (clientesAssinaram && !c.assinado_em && upd.status !== "cancelado") {
+    const ultimo = sit.clientes.reduce((a, b) => ((a.assinado_em ?? "") > (b.assinado_em ?? "") ? a : b));
+    const ev = doDoc.get(ultimo.public_id) ?? {};
+    Object.assign(upd, {
+      status: c.status === "enviado" ? "assinado" : c.status,
+      assinado_em: sit.assinaturaCliente?.em ?? ultimo.assinado_em, assinatura_nome: sit.assinaturaCliente?.nome ?? ultimo.nome,
+      assinatura_ip: ev.signed?.ip ?? null,
+      assinatura_canal: `autentique${c.provedor_verificacao && c.provedor_verificacao !== "nenhuma" ? `:${c.provedor_verificacao}` : ""}`,
+      assinatura_geo: geo(ev.signed),
+    });
+    for (const s of sit.clientes) novosEventos.push(["assinado_contratante", `${s.nome} assinou no Autentique`, doDoc.get(s.public_id)?.signed?.ip ?? null]);
   }
   if (doc.files?.signed && doc.files.signed !== c.arquivo_assinado_url) upd.arquivo_assinado_url = doc.files.signed;
   if (Object.keys(upd).length) {

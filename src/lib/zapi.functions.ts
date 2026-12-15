@@ -138,6 +138,7 @@ export const listAllOpenChats = createServerFn({ method: "POST" })
           timeInAutomatic: 0,
           timeInOutOfHour: 0,
           kanbanColunaId: r.kanban_coluna_id ?? null,
+          kanbanChatColunaId: r.kanban_chat_coluna_id ?? null,
         };
       });
 
@@ -323,9 +324,9 @@ export const getChatMessages = createServerFn({ method: "POST" })
         isPrivate: !!m.is_whisper,
         isSystemMessage: false,
         _status: m.status,
-        replyTo: m.reply_to_message_id
+        replyTo: m.reply_to_message_id || m.reply_to_text
           ? {
-              id: m.reply_to_message_id as string,
+              id: (m.reply_to_message_id as string | null) || "",
               text: (m.reply_to_text as string | null) || "",
               author: (m.reply_to_author as string | null) || "",
             }
@@ -1170,9 +1171,14 @@ export const setupZapiWebhooks = createServerFn({ method: "POST" })
     // Buscar webhook_secret e montar URL pública estável
     const { data: row } = await context.supabase
       .from("channels")
-      .select("webhook_secret, call_reject_enabled, call_reject_message")
+      .select("webhook_secret, call_reject_enabled, call_reject_message, empresa")
       .eq("id", data.channelId)
       .single();
+    // O número do Seu Instalador manda os avisos para o sistema do Seu Instalador (que repassa ao
+    // Gestão). Apontar para cá tira as mensagens de lá — aconteceu em 08/12/2026 às 11h42.
+    if (/instalador/i.test(String((row as any)?.empresa ?? ""))) {
+      throw new Error("Este canal é do Seu Instalador: os avisos do WhatsApp ficam apontados para o sistema do Seu Instalador. Não é preciso configurar por aqui.");
+    }
     const secret = (row as any)?.webhook_secret;
     if (!secret) throw new Error("Canal sem webhook_secret configurado");
 

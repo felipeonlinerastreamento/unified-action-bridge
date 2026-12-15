@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   disponibilidadeDoItem,
   naFilaDoLaboratorio,
+  laboratorioCorresponsavel,
+  podeConcluirParteLaboratorio,
   normalizarItens,
   passaFiltroSetor,
   pedeRetornoPrevisto,
@@ -22,6 +24,13 @@ describe("itens do laboratório", () => {
   it("conta disponível e reservado do modelo do item", () => {
     const d = disponibilidadeDoItem("Rastreador J16 4G", estoque);
     assert.deepEqual(d, { controlado: true, disponivel: 2, reservado: 1, modelos: ["J16 4G"] });
+  });
+  it("modelos vinculados no cadastro do item mandam na contagem", () => {
+    const est = [...estoque, { modelo: "RADAR FROTA", situacao: "disponivel" }];
+    const d = disponibilidadeDoItem({ name: "Telemetria", modelos_estoque: ["Radar Frota"] }, est);
+    assert.deepEqual([d.controlado, d.disponivel], [true, 1]);
+    assert.equal(disponibilidadeDoItem({ name: "Telemetria" }, est).controlado, false);
+    assert.equal(disponibilidadeDoItem({ name: "Telemetria", description: "Radar Frota" }, est).disponivel, 1);
   });
   it("item sem equipamento correspondente não é controlado por série", () => {
     assert.equal(disponibilidadeDoItem("Botão de pânico", estoque).controlado, false);
@@ -57,5 +66,21 @@ describe("itens do laboratório", () => {
     assert.equal(naFilaDoLaboratorio({ sector: "Agendamento", status: "finalizado", liberacao_items: [{ status: "pendente" }] }), false);
     assert.equal(naFilaDoLaboratorio({ sector: "Agendamento", status: "aberto", retorno_previsto: "2026-12-15" }), true);
     assert.equal(naFilaDoLaboratorio({ sector: "Laboratório", status: "finalizado" }), true);
+  });
+  it("Laboratório concluiu a parte dele: sai da fila e de corresponsável, o chamado segue aberto", () => {
+    const base = { sector: "Agendamento", status: "aberto", retorno_previsto: "2026-12-20" };
+    assert.equal(laboratorioCorresponsavel(base), true);
+    assert.equal(podeConcluirParteLaboratorio(base), true);
+    const concluido = { ...base, laboratorio_concluido_at: "2026-12-15T10:00:00Z", liberacao_items: [{ status: "liberado" }] };
+    assert.equal(naFilaDoLaboratorio(concluido), false);
+    assert.equal(laboratorioCorresponsavel(concluido), false);
+    assert.equal(passaFiltroSetor(concluido, "Agendamento"), true);
+    // Item novo pendente volta para o Laboratório mesmo depois de concluído.
+    const novoItem = { ...concluido, liberacao_items: [{ status: "liberado" }, { status: "pendente" }] };
+    assert.equal(laboratorioCorresponsavel(novoItem), true);
+    assert.equal(podeConcluirParteLaboratorio(novoItem), false);
+  });
+  it("chamado do próprio Laboratório não mostra o Laboratório como corresponsável", () => {
+    assert.equal(laboratorioCorresponsavel({ sector: "Laboratório", status: "aberto", liberacao_items: [{ status: "pendente" }] }), false);
   });
 });

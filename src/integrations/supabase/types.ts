@@ -1388,6 +1388,7 @@ export type Database = {
           notes: string | null
           phone: string | null
           plan_tier: string | null
+          segmento: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -1408,6 +1409,7 @@ export type Database = {
           notes?: string | null
           phone?: string | null
           plan_tier?: string | null
+          segmento?: string | null
           updated_at?: string
         }
         Update: {
@@ -1427,6 +1429,7 @@ export type Database = {
           notes?: string | null
           phone?: string | null
           plan_tier?: string | null
+          segmento?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -10351,6 +10354,8 @@ export type Database = {
           subcategory_name: string | null
           tech_protocol_id: string | null
           retorno_previsto: string | null
+          laboratorio_concluido_at: string | null
+          laboratorio_concluido_by: string | null
           tech_stage: string | null
           technical_term_override_by: string | null
           technical_term_override_reason: string | null
@@ -10404,6 +10409,8 @@ export type Database = {
           subcategory_name?: string | null
           tech_protocol_id?: string | null
           retorno_previsto?: string | null
+          laboratorio_concluido_at?: string | null
+          laboratorio_concluido_by?: string | null
           tech_stage?: string | null
           technical_term_override_by?: string | null
           technical_term_override_reason?: string | null
@@ -10456,6 +10463,8 @@ export type Database = {
           subcategory_name?: string | null
           tech_protocol_id?: string | null
           retorno_previsto?: string | null
+          laboratorio_concluido_at?: string | null
+          laboratorio_concluido_by?: string | null
           tech_stage?: string | null
           technical_term_override_by?: string | null
           technical_term_override_reason?: string | null

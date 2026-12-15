@@ -18,7 +18,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChevronDown, History, Loader2, PackageCheck, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
-import { fetchAll, type Row as EquipRow } from "@/components/estoque/equip-chips-tab";
+import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
+import { fetchAll, type Row as EquipRow, useEquipamentosCompletos, acharEquipamento, celulaPadrao } from "@/components/estoque/equip-chips-tab";
+import { colunasEquipamento } from "@/lib/estoque-colunas";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { SITUACOES, TRANSICOES, bloqueioLiberacao, chaveSerie, diasDesde, resumoPorModelo, rotuloSituacao, type Situacao } from "@/lib/disponibilidade";
 import { hasChip } from "@/lib/estoque-kpis";
 import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
@@ -78,6 +84,7 @@ export function DisponibilidadeTab() {
   const [q, setQ] = useState("");
   const [mudar, setMudar] = useState<{ item: ItemDisponibilidade; para: Situacao } | null>(null);
   const [historico, setHistorico] = useState<ItemDisponibilidade | null>(null);
+  const mov = useMovimentacoesItem();
   const [liberarNovo, setLiberarNovo] = useState(false);
   const recarregar = () => qc.invalidateQueries({ queryKey: ["estoque-disponibilidade"] });
   // Devoluções para a base feitas no Seu Instalador entram como "Entregue na base" (ao abrir e pelo botão).
@@ -118,6 +125,28 @@ export function DisponibilidadeTab() {
       return true;
     });
   }, [itens, fSit, fModelo, fOperador, q]);
+  // Lista com as colunas da Disponibilidade + todas as do equipamento (as mesmas da aba Equipamentos e Chips).
+  const { porChave } = useEquipamentosCompletos();
+  const colunas = useMemo<TableColumn<ItemDisponibilidade>[]>(() => [
+    { id: "serie", label: "Série/IMEI", value: (i) => i.serie },
+    { id: "modelo", label: "Modelo", value: (i) => i.modelo },
+    { id: "chip", label: "Chip", value: (i) => chipDe(i) },
+    { id: "acessorios", label: "Acessórios", value: (i) => acessoriosDe(i) },
+    { id: "situacao", label: "Situação", value: (i) => rotuloSituacao(i.situacao) },
+    { id: "ha", label: "Há (dias)", value: (i) => diasDesde(i.situacao_desde) },
+    { id: "liberado_por", label: "Liberado por", value: (i) => i.liberado_por_nome },
+    { id: "observacao", label: "Observação", value: (i) => i.observacao },
+    { id: "origem", label: "Origem", value: (i) => (i.origem === "seu_instalador" ? `Seu Instalador${i.tecnico_nome ? ` · ${i.tecnico_nome}` : ""}` : "Laboratório") },
+    ...colunasEquipamento<ItemDisponibilidade>((i) => acharEquipamento(porChave, [i.serie, i.equipamento_codigo]), {
+      sem: ["equipamento", "modelo", "chip", "acessorios"],
+      prefixo: "eq_",
+      rotulos: { observacao: "Observação do equipamento", status: "Status no GSystem" },
+    }),
+    { id: "acoes", label: "Ações", value: () => "", data: false },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [porChave, porSerie, kitPorEquip]);
+  const tabela = useTableColumns("estoque-disponibilidade-v1", colunas, filtrados);
+  const linhas = tabela.filteredRows;
   const resumo = useMemo(() => resumoPorModelo(itens.filter((i) => fOperador === "all" || i.liberado_por_nome === fOperador)), [itens, fOperador]);
 
   return (
@@ -191,42 +220,35 @@ export function DisponibilidadeTab() {
         <Button onClick={() => setLiberarNovo(true)}><PackageCheck className="h-4 w-4 mr-1" />Liberar equipamento</Button>
       </div>
 
+      <TableToolbar state={tabela} fileName="estoque-disponibilidade" count={linhas.length} />
       <Card>
         <CardContent className="p-0 overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Série/IMEI</TableHead>
-                <TableHead>Modelo</TableHead>
-                <TableHead>Chip</TableHead>
-                <TableHead>Acessórios</TableHead>
-                <TableHead>Situação</TableHead>
-                <TableHead>Há</TableHead>
-                <TableHead>Liberado por</TableHead>
-                <TableHead>Observação</TableHead>
-                <TableHead>Origem</TableHead>
-                <TableHead className="text-right">Ações</TableHead>
+                {tabela.visibleColumns.map((c) => (
+                  <TableHead key={c.id} className={c.id === "acoes" ? "text-right" : undefined}><ColumnFilterHeader column={c} state={tabela} /></TableHead>
+                ))}
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
-                <TableRow><TableCell colSpan={10} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
-              ) : filtrados.length === 0 ? (
-                <TableRow><TableCell colSpan={10} className="text-center py-8 text-muted-foreground">Nenhum equipamento.</TableCell></TableRow>
-              ) : filtrados.slice(0, 500).map((i) => {
+                <TableRow><TableCell colSpan={tabela.visibleColumns.length || 1} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
+              ) : linhas.length === 0 ? (
+                <TableRow><TableCell colSpan={tabela.visibleColumns.length || 1} className="text-center py-8 text-muted-foreground">Nenhum equipamento.</TableCell></TableRow>
+              ) : linhas.slice(0, 500).map((i) => {
                 const chip = chipDe(i);
-                return (
-                  <TableRow key={i.serie}>
-                    <TableCell className="font-mono text-xs">{i.serie}</TableCell>
-                    <TableCell className="text-xs">{i.modelo ?? "—"}</TableCell>
-                    <TableCell className="text-xs max-w-[160px] truncate" title={chip}>{chip || <span className="text-rose-600">Sem chip</span>}</TableCell>
-                    <TableCell className="text-xs max-w-[180px] truncate" title={acessoriosDe(i)}>{acessoriosDe(i) || "—"}</TableCell>
-                    <TableCell><BadgeSituacao s={i.situacao} /></TableCell>
-                    <TableCell className="text-xs whitespace-nowrap">{diasDesde(i.situacao_desde)} d</TableCell>
-                    <TableCell className="text-xs">{i.liberado_por_nome ?? "—"}{i.liberado_em ? <div className="text-[10px] text-muted-foreground">{new Date(i.liberado_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</div> : null}</TableCell>
-                    <TableCell className="text-xs max-w-[220px] truncate" title={i.observacao ?? ""}>{i.observacao ?? "—"}</TableCell>
-                    <TableCell className="text-xs">{i.origem === "seu_instalador" ? `Seu Instalador${i.tecnico_nome ? ` · ${i.tecnico_nome}` : ""}` : "Laboratório"}</TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
+                const cel: Record<string, React.ReactNode> = {
+                  serie: <TableCell key="serie" className="font-mono text-xs">{i.serie}</TableCell>,
+                  modelo: <TableCell key="modelo" className="text-xs">{i.modelo ?? "—"}</TableCell>,
+                  chip: <TableCell key="chip" className="text-xs max-w-[160px] truncate" title={chip}>{chip || <span className="text-rose-600">Sem chip</span>}</TableCell>,
+                  acessorios: <TableCell key="acessorios" className="text-xs max-w-[180px] truncate" title={acessoriosDe(i)}>{acessoriosDe(i) || "—"}</TableCell>,
+                  situacao: <TableCell key="situacao"><BadgeSituacao s={i.situacao} /></TableCell>,
+                  ha: <TableCell key="ha" className="text-xs whitespace-nowrap">{diasDesde(i.situacao_desde)} d</TableCell>,
+                  liberado_por: <TableCell key="liberado_por" className="text-xs">{i.liberado_por_nome ?? "—"}{i.liberado_em ? <div className="text-[10px] text-muted-foreground">{new Date(i.liberado_em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</div> : null}</TableCell>,
+                  observacao: <TableCell key="observacao" className="text-xs max-w-[220px] truncate" title={i.observacao ?? ""}>{i.observacao ?? "—"}</TableCell>,
+                  acoes: (
+                    <TableCell key="acoes" className="text-right whitespace-nowrap">
                       <Button size="icon" variant="ghost" className="h-7 w-7" title="Histórico" onClick={() => setHistorico(i)}><History className="h-3.5 w-3.5" /></Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-7">Mudar <ChevronDown className="h-3 w-3 ml-1" /></Button></DropdownMenuTrigger>
@@ -239,17 +261,23 @@ export function DisponibilidadeTab() {
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </TableCell>
+                  ),
+                };
+                return (
+                  <TableRow key={i.serie} {...mov.linha({ titulo: i.serie, subtitulo: i.modelo, serie: i.serie, codigo: i.equipamento_codigo, chip: i.chip })}>
+                    {tabela.visibleColumns.map((c) => cel[c.id] ?? celulaPadrao(c, i))}
                   </TableRow>
                 );
               })}
             </TableBody>
           </Table>
-          {filtrados.length > 500 && <p className="p-2 text-xs text-muted-foreground">Mostrando 500 de {filtrados.length}. Use os filtros.</p>}
+          {linhas.length > 500 && <p className="p-2 text-xs text-muted-foreground">Mostrando 500 de {linhas.length}. Use os filtros.</p>}
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">Reserva para chamado é feita no painel de Liberação do Laboratório (Atendimentos). O que volta do campo passa obrigatoriamente por Em manutenção antes de ficar Disponível.</p>
 
       {mudar && <MudarSituacaoDialog item={mudar.item} para={mudar.para} chip={chipDe(mudar.item)} onClose={() => setMudar(null)} onDone={recarregar} />}
+      {mov.dialog}
       {historico && <HistoricoDialog item={historico} onClose={() => setHistorico(null)} />}
       {liberarNovo && <LiberarNovoDialog equips={equips} itens={itens} onClose={() => setLiberarNovo(false)} onDone={recarregar} />}
     </div>

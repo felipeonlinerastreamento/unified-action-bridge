@@ -42,6 +42,8 @@ export async function atualizarClientesFinanceiro(lista?: any[]): Promise<{ ok: 
       const { error } = await db.from("fin_clientes").upsert(rows.slice(i, i + 500), { onConflict: "documento" });
       if (error) throw error;
     }
+    // Empresas do Gestão seguem a situação do GSystem (ativa/inativa), ligadas pelo CNPJ.
+    try { await (db as any).rpc("sincronizar_situacao_empresas"); } catch { /* migração 0133 ainda não aplicada */ }
     return { ok: true, clientes: rows.length, inativos: rows.filter((r) => r.ativo_gsystem === false).length, semSituacao: rows.filter((r) => r.ativo_gsystem == null).length };
   } catch (e: any) {
     return { ok: false, clientes: 0, inativos: 0, semSituacao: 0, error: String(e?.message ?? e).slice(0, 300) };

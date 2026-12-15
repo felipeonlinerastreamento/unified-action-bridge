@@ -31,8 +31,8 @@ describe("contador do menu Atendimentos (sidebar_counters.open_tickets)", () => 
   const { arquivo, sql } = ultimaDefinicao();
   const openTickets = bloco(sql, "open_tickets");
 
-  test("a definição vigente é a 0127 ou posterior", () => {
-    expect(Number(arquivo.slice(0, 4))).toBeGreaterThanOrEqual(127);
+  test("a definição vigente é a 0146 ou posterior", () => {
+    expect(Number(arquivo.slice(0, 4))).toBeGreaterThanOrEqual(146);
   });
 
   test("não filtra por setor do usuário", () => {

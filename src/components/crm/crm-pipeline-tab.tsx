@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { gravarLembrete, LembretesOportunidade, type LembretePendente } from "./oportunidade-lembretes";
+import { rotuloTipoOportunidade } from "@/lib/crm-tipo-oportunidade";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -15,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Plus, Loader2, DollarSign, TrendingUp, X, Pencil, Check, Trash2, Tag, Search, FileText, ChevronDown, ChevronRight, Building2, Package, Clock, Send, MoreHorizontal, MessageCircle, History, SlidersHorizontal, ArrowRightLeft } from "lucide-react";
+import { Paperclip, Plus, Loader2, DollarSign, TrendingUp, X, Pencil, Check, Trash2, Tag, Search, FileText, ChevronDown, ChevronRight, Building2, Package, Clock, Send, MoreHorizontal, MessageCircle, History, SlidersHorizontal, ArrowRightLeft } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { upsertOpportunity, moveOpportunityStage, deleteOpportunity } from "@/lib/crm.functions";
@@ -23,6 +25,7 @@ import { ReferralPicker } from "@/components/crm/referral-picker";
 import { ServiceCatalogManager, useServiceCatalog, type CatalogService } from "@/components/crm/service-catalog-manager";
 import { generateProposalPDF } from "@/lib/proposal-pdf";
 import { SendProposalDialog, ProposalStatusBadge, type ProposalLinkRow } from "@/components/crm/send-proposal-dialog";
+import { AnexosOportunidade, PosVendaDaOportunidade } from "@/components/crm/oportunidade-posvenda";
 
 type ContractItem = {
   categoryId: string;
@@ -38,7 +41,7 @@ type ContractItem = {
 const emptyForm = {
   title: "",
   probability: 25,
-  opportunity_type: "new",
+  opportunity_type: "Nova venda",
   notes: "",
   contact_name: "",
   company_id: "",
@@ -52,11 +55,14 @@ const emptyForm = {
   items: [] as ContractItem[],
 };
 
-export function CrmPipelineTab() {
+/** `abrirId`: abre essa oportunidade assim que a lista carregar (atalho vindo da ficha do Pós-venda). */
+export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
   const qc = useQueryClient();
   const { user, hasRole } = useAuth();
+  const [lembretePendente, setLembretePendente] = useState<LembretePendente | null>(null);
   const isPrivileged = hasRole("admin") || hasRole("gestor");
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (!open) setLembretePendente(null); }, [open]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<any>(emptyForm);
   const [catDraft, setCatDraft] = useState("");
@@ -115,7 +121,7 @@ export function CrmPipelineTab() {
   const [minValue, setMinValue] = useState<string>("");
   const [maxValue, setMaxValue] = useState<string>("");
   const [moreFilters, setMoreFilters] = useState(false);
-  const [sheetTab, setSheetTab] = useState<"resumo" | "proposta" | "historico" | "conversa">("resumo");
+  const [sheetTab, setSheetTab] = useState<"resumo" | "proposta" | "anexos" | "historico" | "conversa">("resumo");
   const navigate = useNavigate();
 
   const { data: stages = [] } = useQuery({
@@ -329,7 +335,7 @@ export function CrmPipelineTab() {
     mutationFn: async () => {
       const stage = stages[0];
       const items = form.items.filter((i: ContractItem) => i.categoryId || (i.name || "").trim());
-      await upsertOpportunity({
+      const salvo: any = await upsertOpportunity({
         data: {
           id: editingId || undefined,
           title: form.title,
@@ -351,8 +357,14 @@ export function CrmPipelineTab() {
           contract_items: items,
         } as any,
       });
+      // Lembrete preenchido antes da oportunidade existir: grava agora com o id dela.
+      if (lembretePendente && salvo?.id) {
+        try { await gravarLembrete(salvo.id, lembretePendente); }
+        catch (e: any) { toast.error(`Oportunidade salva, mas o lembrete não: ${e.message}`); }
+      }
     },
     onSuccess: () => {
+      setLembretePendente(null);
       toast.success(editingId ? "Oportunidade atualizada" : "Oportunidade criada");
       setOpen(false);
       setEditingId(null);
@@ -398,7 +410,7 @@ export function CrmPipelineTab() {
     setForm({
       title: o.title || "",
       probability: o.probability ?? 25,
-      opportunity_type: o.opportunity_type || "new",
+      opportunity_type: rotuloTipoOportunidade(o.opportunity_type),
       notes: o.notes || "",
       contact_name: o.contact_name || "",
       company_id: o.company_id || "",
@@ -413,6 +425,16 @@ export function CrmPipelineTab() {
     });
     setOpen(true);
   };
+  // Atalho da ficha do Pós-venda (/crm?tab=pipeline&opp=<id>): abre a oportunidade uma vez quando a lista chega.
+  const [abertoPorAtalho, setAbertoPorAtalho] = useState<string | null>(null);
+  useEffect(() => {
+    if (!abrirId || abertoPorAtalho === abrirId || isLoading) return;
+    const o = (opps as any[]).find((x) => x.id === abrirId);
+    setAbertoPorAtalho(abrirId);
+    if (o) openEdit(o);
+    else toast.error("Oportunidade não encontrada ou sem acesso.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirId, isLoading, opps]);
 
   const moveMut = useMutation({
     mutationFn: async ({ id, stage_id, loss_reason }: { id: string; stage_id: string; loss_reason?: string }) => {
@@ -863,6 +885,7 @@ export function CrmPipelineTab() {
             <TabsList className="mx-5 mt-3 self-start">
               <TabsTrigger value="resumo">Resumo</TabsTrigger>
               <TabsTrigger value="proposta">Proposta{form.items.length ? ` (${form.items.length})` : ""}</TabsTrigger>
+              {editingId && <TabsTrigger value="anexos"><Paperclip className="h-3.5 w-3.5 mr-1" />Anexos</TabsTrigger>}
               {editingId && <TabsTrigger value="historico"><History className="h-3.5 w-3.5 mr-1" />Histórico</TabsTrigger>}
             </TabsList>
             <div className="flex-1 overflow-y-auto px-5 py-3">
@@ -1051,6 +1074,14 @@ export function CrmPipelineTab() {
             </div>
 
             <div><Label>Notas</Label><Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></div>
+            <LembretesOportunidade
+              opportunityId={editingId}
+              pessoas={allProfiles as any}
+              padraoUserId={form.owner_id || user?.id || ""}
+              pendente={lembretePendente}
+              onPendente={setLembretePendente}
+            />
+            {editingId && <PosVendaDaOportunidade opportunityId={editingId} />}
 
               </TabsContent>
               <TabsContent value="proposta" className="mt-0 space-y-3">
@@ -1261,6 +1292,11 @@ export function CrmPipelineTab() {
             )}
 
               </TabsContent>
+              {editingId && (
+                <TabsContent value="anexos" className="mt-0 space-y-3">
+                  <AnexosOportunidade opportunityId={editingId} />
+                </TabsContent>
+              )}
               {editingId && (
                 <TabsContent value="historico" className="mt-0">
                   <OpportunityHistory opp={editingOpp} quotes={quotes} links={proposalLinks.filter((l: any) => l.opportunity_id === editingId)} stages={stages} />

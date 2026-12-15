@@ -12,11 +12,14 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   buscarClientes,
+  criarAgendamento,
   criarSolicitacao,
   tiposDeServicoDoCliente,
 } from "@/lib/seu-instalador.functions";
 import { asList, errorMessage, minutesOfDaySP, pick } from "./shared";
 import { useAuth } from "@/hooks/use-auth";
+import { separarCabecalho } from "@/lib/technical-service-cycle";
+import { CLIENTE_SI_PADRAO, escolherClienteSi, escolherTipoServico } from "@/lib/solicitacao-si";
 
 export type Prefill = { technicianId?: string; time?: string; region?: string } | null;
 
@@ -30,6 +33,12 @@ export type TermPrefill = {
   contactPhone?: string | null;
   contactEmail?: string | null;
   description?: string | null;
+  /** Serviço da solicitação (instalacao, manutencao, retirada ou o nome do serviço) para escolher o tipo no SI. */
+  servico?: string | null;
+  /** Tipo de serviço já escolhido na solicitação (id do Seu Instalador). */
+  servicoSiId?: string | null;
+  /** Cliente no Seu Instalador (padrão: Online Rastreamento; o cliente final vai na descrição). */
+  clienteSi?: string | null;
 };
 
 interface Props {
@@ -67,6 +76,8 @@ export function SolicitacoesRegistrar({
   const searchClients = useServerFn(buscarClientes);
   const loadServiceTypes = useServerFn(tiposDeServicoDoCliente);
   const createRequest = useServerFn(criarSolicitacao);
+  // Com técnico e data definidos, o serviço já vai programado para a timeline (não fica como solicitação).
+  const createAppointment = useServerFn(criarAgendamento);
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
   const [contactEmail, setContactEmail] = useState("");
@@ -84,8 +95,13 @@ export function SolicitacoesRegistrar({
   const [address, setAddress] = useState("");
   const [noAddress, setNoAddress] = useState(false);
   const [description, setDescription] = useState("");
+  // Cabeçalho automático e obrigatório quando vem de um termo (Número do protocolo / Cliente); o servidor repõe também.
+  const [cabecalho, setCabecalho] = useState("");
   const [created, setCreated] = useState<any | null>(null);
   const idempotencyKey = useRef<string>(crypto.randomUUID());
+  // Escolha automática (só uma vez por termo) do cliente e do tipo de serviço.
+  const autoCliente = useRef(false);
+  const autoTipo = useRef(false);
 
   // Pré-preenche com o que o termo já reconheceu; o resto o operador digita.
   useEffect(() => {
@@ -95,8 +111,14 @@ export function SolicitacoesRegistrar({
     setContactEmail(term.contactEmail || "");
     setIdentifier(term.plate || "");
     setAddress(term.address || "");
-    setDescription(term.description || "");
-    if (term.clientName) setSearch(term.clientName);
+    {
+      const { cabecalho: cab, resto } = separarCabecalho(term.description || "");
+      setCabecalho(cab);
+      setDescription(resto);
+    }
+    setSearch(term.clienteSi || CLIENTE_SI_PADRAO);
+    autoCliente.current = true;
+    autoTipo.current = true;
   }, [term]);
 
   useEffect(() => {
@@ -127,6 +149,22 @@ export function SolicitacoesRegistrar({
   });
   const serviceTypes = useMemo(() => asList(serviceTypesQuery.data), [serviceTypesQuery.data]);
 
+  useEffect(() => {
+    if (!term || !autoCliente.current || clientId || !clients.length) return;
+    const rot = (c: any) => pick(c, ["name", "nome", "companyName", "razaoSocial"], String(c.id));
+    const c = escolherClienteSi(clients, term.clienteSi || CLIENTE_SI_PADRAO, rot);
+    autoCliente.current = false;
+    if (c) { setClientId(String((c as any).id)); setClientName(rot(c)); setSearch(rot(c)); }
+  }, [term, clients, clientId]);
+
+  useEffect(() => {
+    if (!term || !autoTipo.current || !clientId || serviceTypeId || !serviceTypes.length) return;
+    const t = (term.servicoSiId && serviceTypes.find((x: any) => String(x.id) === String(term.servicoSiId)))
+      || escolherTipoServico(serviceTypes, term.servico, (x: any) => pick(x, ["name", "nome", "title", "label"], String(x.id)));
+    autoTipo.current = false;
+    if (t) setServiceTypeId(String((t as any).id));
+  }, [term, clientId, serviceTypes, serviceTypeId]);
+
   const conflict = useMemo(() => {
     if (!technicianId || !time) return null;
     const [h, m] = time.split(":").map(Number);
@@ -143,9 +181,28 @@ export function SolicitacoesRegistrar({
     );
   }, [activities, technicianId, time, duration]);
 
+  const programar = !!technicianId;
   const mutation = useMutation({
-    mutationFn: async () =>
-      await createRequest({
+    mutationFn: async () => programar
+      ? await createAppointment({
+        data: {
+          idempotencyKey: idempotencyKey.current,
+          clientId,
+          technicianId,
+          serviceTypeId,
+          scheduledAt: `${date}T${time}:00-03:00`,
+          durationMinutes: Number(duration) || 60,
+          noAddress,
+          address: noAddress ? undefined : address.trim(),
+          description: [cabecalho, description].filter(Boolean).join("\n") || undefined,
+          contactName: contactName.trim(),
+          contactPhone: contactPhone.replace(/\D/g, ""),
+          notifyContact,
+          identifier: identifier || undefined,
+          technicalTermId: term?.id,
+        },
+      })
+      : await createRequest({
         data: {
           idempotencyKey: idempotencyKey.current,
           clientId,
@@ -154,7 +211,7 @@ export function SolicitacoesRegistrar({
           durationMinutes: Number(duration) || 60,
           address: noAddress ? "Sem endereço" : address.trim(),
           description:
-            [technicianId ? `Técnico sugerido: ${technicians.find((t: any) => String(t.id) === technicianId)?.name ?? technicianId}` : "", description]
+            [cabecalho, technicianId ? `Técnico sugerido: ${technicians.find((t: any) => String(t.id) === technicianId)?.name ?? technicianId}` : "", description]
               .filter(Boolean)
               .join("\n") || undefined,
           contactName: contactName.trim(),
@@ -166,7 +223,9 @@ export function SolicitacoesRegistrar({
         },
       }),
     onSuccess: (res: any) => {
-      toast.success("Solicitação registrada — aguardando aprovação no Seu Instalador.");
+      toast.success(programar
+        ? "Serviço programado na timeline do técnico. A data vale como liberação no Laboratório."
+        : "Solicitação registrada — aguardando aprovação no Seu Instalador.");
       const activity = res?.data ?? res;
       setCreated(activity);
       idempotencyKey.current = crypto.randomUUID();
@@ -285,7 +344,7 @@ export function SolicitacoesRegistrar({
           </div>
 
           <div className="space-y-2">
-            <Label>Técnico sugerido (opcional)</Label>
+            <Label>Técnico {technicianId ? "(vai direto para a timeline)" : "(opcional)"}</Label>
             <Select value={technicianId} onValueChange={setTechnicianId}>
               <SelectTrigger>
                 <SelectValue placeholder="Selecione o técnico" />
@@ -372,6 +431,11 @@ export function SolicitacoesRegistrar({
             Avisar o contato sobre a solicitação
           </label>
           <Label>Observações</Label>
+          {cabecalho && (
+            <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm whitespace-pre-line" title="Preenchido automaticamente e obrigatório">
+              {cabecalho}
+            </div>
+          )}
           <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} />
         </div>
 
@@ -385,7 +449,7 @@ export function SolicitacoesRegistrar({
         <div className="flex justify-end">
           <Button onClick={() => mutation.mutate()} disabled={!canSubmit || mutation.isPending}>
             {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Registrar solicitação
+            {programar ? "Programar na timeline" : "Registrar solicitação"}
           </Button>
         </div>
       </CardContent>

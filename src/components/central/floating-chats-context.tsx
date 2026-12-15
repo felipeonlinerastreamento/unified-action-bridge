@@ -51,10 +51,11 @@ interface FloatingChatsContextValue {
 
 const FloatingChatsContext = createContext<FloatingChatsContextValue | null>(null);
 
+// A janela inteira fica na tela: o botão de fechar fica na ponta direita da barra de título.
 function clampPosition(x: number, y: number, w = DEFAULT_WIDTH, h = 60) {
   if (typeof window === "undefined") return { x, y };
-  const maxX = Math.max(0, window.innerWidth - 100);
-  const maxY = Math.max(0, window.innerHeight - 50);
+  const maxX = Math.max(0, window.innerWidth - Math.min(w, window.innerWidth));
+  const maxY = Math.max(0, window.innerHeight - Math.max(50, Math.min(h, 60)));
   return {
     x: Math.max(0, Math.min(x, maxX)),
     y: Math.max(0, Math.min(y, maxY)),
@@ -74,7 +75,7 @@ export function FloatingChatsProvider({ children }: { children: ReactNode }) {
       if (raw) {
         const parsed = JSON.parse(raw) as FloatingChatState[];
         if (Array.isArray(parsed)) {
-          const restored = parsed.map((c) => ({ ...c, unread: 0 }));
+          const restored = parsed.map((c) => ({ ...c, unread: 0, position: clampPosition(c.position?.x ?? 0, c.position?.y ?? 0, c.size?.w ?? DEFAULT_WIDTH) }));
           setChats(restored);
           zCounter.current = Math.max(100, ...restored.map((c) => c.zIndex || 100));
         }
@@ -84,17 +85,49 @@ export function FloatingChatsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Outra aba do Gestão mudou os balões (abriu, fechou, moveu): esta aba acompanha.
+  // Antes cada aba gravava a sua lista e uma aba antiga trazia de volta o balão já fechado.
+  const vindoDeOutraAba = useRef(false);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY) return;
+      try {
+        const lista = e.newValue ? (JSON.parse(e.newValue) as FloatingChatState[]) : [];
+        if (!Array.isArray(lista)) return;
+        vindoDeOutraAba.current = true;
+        setChats((prev) =>
+          lista.map((c) => {
+            const atual = prev.find((p) => p.chatId === c.chatId);
+            return { ...c, unread: atual?.unread ?? 0, position: clampPosition(c.position?.x ?? 0, c.position?.y ?? 0, c.size?.w ?? DEFAULT_WIDTH) };
+          }),
+        );
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const gravar = useCallback((lista: FloatingChatState[]) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(lista.map((c) => ({ ...c, unread: 0 }))));
+    } catch {
+      // ignore quota errors
+    }
+  }, []);
+
   useEffect(() => {
     if (!hydrated.current) return;
+    if (vindoDeOutraAba.current) {
+      vindoDeOutraAba.current = false;
+      return;
+    }
     const t = setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
-      } catch {
-        // ignore quota errors
-      }
+      gravar(chats);
     }, 300);
     return () => clearTimeout(t);
-  }, [chats]);
+  }, [chats, gravar]);
 
   const openChat = useCallback<FloatingChatsContextValue["openChat"]>(({ chatId, channelId, meta, position }) => {
     setChats((prev) => {
@@ -136,9 +169,34 @@ export function FloatingChatsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Fechar grava na hora (sem esperar), para recarregar logo em seguida não trazer o balão de volta.
   const closeChat = useCallback((chatId: string) => {
-    setChats((prev) => prev.filter((c) => c.chatId !== chatId));
-  }, []);
+    setChats((prev) => {
+      const lista = prev.filter((c) => c.chatId !== chatId);
+      gravar(lista);
+      return lista;
+    });
+  }, [gravar]);
+
+  // Esc fecha o balão que está na frente.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const alvo = e.target as HTMLElement | null;
+      if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.isContentEditable)) return;
+      if (document.querySelector("[role=dialog]")) return;
+      setChats((prev) => {
+        const abertos = prev.filter((c) => !c.minimized);
+        if (!abertos.length) return prev;
+        const frente = abertos.reduce((a, b) => (b.zIndex > a.zIndex ? b : a));
+        const lista = prev.filter((c) => c.chatId !== frente.chatId);
+        gravar(lista);
+        return lista;
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [gravar]);
 
   const minimize = useCallback((chatId: string) => {
     setChats((prev) => prev.map((c) => (c.chatId === chatId ? { ...c, minimized: true, maximized: false } : c)));

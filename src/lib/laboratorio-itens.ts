@@ -20,16 +20,31 @@ export type Disponibilidade = {
   modelos: string[];
 };
 
+/** Item do catálogo (Configurações › Encaminhamento › Liberação de Equipamento). */
+export type ItemCatalogo = { name: string; description?: string | null; modelos_estoque?: string[] | null };
+
+const chaveModelo = (m: string | null | undefined) =>
+  String(m ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
 /**
- * Disponibilidade física de um item do catálogo: soma os equipamentos da
- * Disponibilidade Física cujo modelo tem o maior número de palavras em comum
- * com o nome do item.
+ * Disponibilidade física de um item do catálogo. Com modelos vinculados no
+ * cadastro do item, conta exatamente esses modelos; sem vínculo, usa os
+ * modelos com mais palavras em comum com o nome (e a descrição) do item.
  */
-export function disponibilidadeDoItem(itemName: string, estoque: ItemEstoque[]): Disponibilidade {
-  let melhor = 0;
-  for (const e of estoque) melhor = Math.max(melhor, semelhanca(itemName, e.modelo));
-  if (melhor === 0) return { controlado: false, disponivel: 0, reservado: 0, modelos: [] };
-  const doItem = estoque.filter((e) => semelhanca(itemName, e.modelo) === melhor);
+export function disponibilidadeDoItem(item: string | ItemCatalogo, estoque: ItemEstoque[]): Disponibilidade {
+  const it: ItemCatalogo = typeof item === "string" ? { name: item } : item;
+  const vinculados = new Set((it.modelos_estoque ?? []).map(chaveModelo).filter(Boolean));
+  let doItem: ItemEstoque[];
+  if (vinculados.size) {
+    doItem = estoque.filter((e) => vinculados.has(chaveModelo(e.modelo)));
+    if (!doItem.length) return { controlado: true, disponivel: 0, reservado: 0, modelos: [...(it.modelos_estoque ?? [])] };
+  } else {
+    const texto = `${it.name} ${it.description ?? ""}`;
+    let melhor = 0;
+    for (const e of estoque) melhor = Math.max(melhor, semelhanca(texto, e.modelo));
+    if (melhor === 0) return { controlado: false, disponivel: 0, reservado: 0, modelos: [] };
+    doItem = estoque.filter((e) => semelhanca(texto, e.modelo) === melhor);
+  }
   return {
     controlado: true,
     disponivel: doItem.filter((e) => e.situacao === "disponivel").length,
@@ -76,16 +91,37 @@ export function pedeRetornoPrevisto(serviceType: string | null | undefined): boo
  * mudar o setor, os chamados abertos de outros setores (ex.: Agendamento) com
  * item pendente de liberação ou retorno previsto de retirada.
  */
-export function naFilaDoLaboratorio(t: {
+export type ChamadoFilaLab = {
   sector?: string | null;
   status?: string | null;
   retorno_previsto?: string | null;
   liberacao_items?: { status: string }[] | null;
-}): boolean {
-  if (String(t.sector || "").toLowerCase().includes("laborat")) return true;
+  /** Laboratório concluiu a parte dele (liberou o último item ou clicou em concluir). */
+  laboratorio_concluido_at?: string | null;
+};
+
+const ehSetorLaboratorio = (s?: string | null) => String(s || "").toLowerCase().includes("laborat");
+
+export function naFilaDoLaboratorio(t: ChamadoFilaLab): boolean {
+  if (ehSetorLaboratorio(t.sector)) return true;
   if (t.status === "finalizado") return false;
   if ((t.liberacao_items || []).some((i) => i.status === "pendente")) return true;
+  if (t.laboratorio_concluido_at) return false;
   return !!t.retorno_previsto;
+}
+
+/**
+ * O Laboratório é corresponsável pelo chamado de outro setor (ex.: Agendamento)
+ * enquanto ele está na fila do Laboratório. Concluída a parte do Laboratório,
+ * ele sai de corresponsável e o chamado segue só com o setor dono.
+ */
+export function laboratorioCorresponsavel(t: ChamadoFilaLab): boolean {
+  return !ehSetorLaboratorio(t.sector) && naFilaDoLaboratorio(t);
+}
+
+/** Laboratório pode concluir a parte dele: é corresponsável e não há item pendente para liberar. */
+export function podeConcluirParteLaboratorio(t: ChamadoFilaLab): boolean {
+  return laboratorioCorresponsavel(t) && !(t.liberacao_items || []).some((i) => i.status === "pendente");
 }
 
 /** Filtro de setor da lista de Atendimentos (Laboratório inclui os chamados compartilhados). */

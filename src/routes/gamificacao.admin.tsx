@@ -11,11 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { signedLaunch, launchRecipients } from "@/lib/gamif-rules";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useMetrics, useRanking, useSectors, fmtDate, useMyUserId } from "@/components/gamificacao/gamif-data";
 import { Relatorios, Avisos, DuelosAdmin, Conquistas, Auditoria, Configuracoes, AnalisesIa } from "@/components/gamificacao/admin-extra";
 import { ImportacaoTop } from "@/components/gamificacao/admin-import";
+import { MetasOpcionaisAdmin } from "@/components/gamificacao/metas-opcionais-admin";
 
 export const Route = createFileRoute("/gamificacao/admin")({
   head: () => ({ meta: [{ title: "Admin da Gamificação | Gestão Online" }, { name: "description", content: "Lançamentos, métricas, missões, loja, resgates, relatórios, duelos, auditoria e análises da IA." }, { property: "og:title", content: "Admin da Gamificação | Gestão Online" }, { property: "og:description", content: "Administração da gamificação." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -32,6 +34,7 @@ function AdminPage() {
         <TabsTrigger value="metricas">Métricas</TabsTrigger>
         <TabsTrigger value="regras">Regras automáticas</TabsTrigger>
         <TabsTrigger value="missoes">Missões</TabsTrigger>
+        <TabsTrigger value="metas">Metas opcionais</TabsTrigger>
         <TabsTrigger value="loja">Loja</TabsTrigger>
         <TabsTrigger value="resgates">Resgates</TabsTrigger>
         <TabsTrigger value="sugestoes">Sugestões</TabsTrigger>
@@ -49,6 +52,7 @@ function AdminPage() {
       <TabsContent value="metricas"><Metricas /></TabsContent>
       <TabsContent value="regras"><Regras /></TabsContent>
       <TabsContent value="missoes"><Missoes /></TabsContent>
+      <TabsContent value="metas"><MetasOpcionaisAdmin /></TabsContent>
       <TabsContent value="loja"><Loja /></TabsContent>
       <TabsContent value="resgates"><Resgates /></TabsContent>
       <TabsContent value="sugestoes"><Sugestoes /></TabsContent>
@@ -167,13 +171,27 @@ function Lancamentos() {
           </div>
         </CardContent>
       </Card>
-      <Card><CardContent className="pt-4 divide-y text-sm">
-        {recent.map((e) => (
-          <div key={e.id} className="flex justify-between gap-2 py-2">
-            <span>{fmtDate(e.entry_date)} · {name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id)} · {e.metric_name} <Badge variant="outline">{e.source}</Badge></span>
-            <span className="flex items-center gap-2"><span className={e.coins < 0 || e.xp < 0 ? "text-destructive" : "text-green-600"}>{e.coins > 0 ? "+" : ""}{e.coins} / {e.xp > 0 ? "+" : ""}{e.xp} XP</span><Button size="sm" variant="ghost" onClick={() => remove(e.id)}>Excluir</Button></span>
-          </div>
-        ))}
+      <Card><CardContent className="pt-4 text-sm">
+        <Table>
+          <TableHeader><TableRow>
+            <TableHead>Data</TableHead><TableHead>Colaborador</TableHead><TableHead>Métrica</TableHead><TableHead>Origem</TableHead>
+            <TableHead className="text-right">Moedas / XP</TableHead><TableHead>Observação</TableHead><TableHead />
+          </TableRow></TableHeader>
+          <TableBody>
+            {recent.length === 0 && <TableRow><TableCell colSpan={7} className="text-muted-foreground">Nenhum lançamento.</TableCell></TableRow>}
+            {recent.map((e) => (
+              <TableRow key={e.id}>
+                <TableCell className="whitespace-nowrap">{fmtDate(e.entry_date)}</TableCell>
+                <TableCell>{name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id)}</TableCell>
+                <TableCell>{e.metric_name}</TableCell>
+                <TableCell><Badge variant="outline">{e.source}</Badge></TableCell>
+                <TableCell className={`text-right whitespace-nowrap ${e.coins < 0 || e.xp < 0 ? "text-destructive" : "text-green-600"}`}>{e.coins > 0 ? "+" : ""}{e.coins} / {e.xp > 0 ? "+" : ""}{e.xp} XP</TableCell>
+                <TableCell className="max-w-[320px] whitespace-pre-wrap break-words text-muted-foreground">{e.notes || "—"}</TableCell>
+                <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => remove(e.id)}>Excluir</Button></TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </CardContent></Card>
     </div>
   );

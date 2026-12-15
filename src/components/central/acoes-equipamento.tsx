@@ -1,8 +1,9 @@
-// Menu "Ações" da conversa: instalação, retirada e manutenção de equipamento, gravando no GSystem e no Estoque.
+// Menu "Ações" da conversa: solicitação de serviço técnico (checklist → termo → Agendamento → Seu Instalador)
+// e ações de equipamento (instalação, retirada e manutenção gravando no GSystem e no Estoque).
 // Pedido do Felipe (08/12/2026). Seu Instalador fica para a próxima entrega (sem OS ligada, só avisa).
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -13,53 +14,144 @@ import { Textarea } from "@/components/ui/textarea";
 import { AlertTriangle, CheckCircle2, Loader2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import {
-  NOMES_ACAO, NOME_SITUACAO, PERIODICIDADES, VEICULO_NOVO_VAZIO, avisosEquipamento, pendenciaAcao, placaNormal, placaValida,
-  validarVeiculoNovo, type EquipamentoResumo, type TipoAcao, type VeiculoNovoForm,
+  NOMES_ACAO, NOME_SITUACAO, PERIODICIDADES, avisosEquipamento, detectarSeries, pendenciaAcao, placaNormal, placaValida,
+  type EquipamentoResumo, type TipoAcao, type VeiculoNovoForm,
 } from "@/lib/acoes-equipamento";
 import {
   buscarEquipamentosAcao, chipsLivresAcao, consultarPlacaAcao, executarAcaoEquipamento, opcoesVeiculoNovo,
 } from "@/lib/acoes-equipamento.functions";
+
+import { SolicitacaoServicoDialog } from "./solicitacao-servico-dialog";
+import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
+import { tipoDoTermo, type TipoSolicitacao } from "@/lib/solicitacao-servico";
+import { useTechnicalTermTypes } from "@/hooks/use-technical-term-types";
+import { SolicitarServicoDialog } from "@/components/agenda/solicitar-servico-dialog";
+import type { TermPrefill } from "@/components/agenda/solicitacoes-registrar";
+import { listarTecnicos } from "@/lib/seu-instalador.functions";
+import { asList } from "@/components/agenda/shared";
 
 const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
 type Placa = Awaited<ReturnType<typeof consultarPlacaAcao>>;
 
 /** Botão "Ações" no topo da conversa. */
-export function MenuAcoesEquipamento({ chatId, clienteDoc }: { chatId: string | null; clienteDoc?: string | null }) {
+export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas = [], textos = [], channelId, companyId, contactName, contactPhone }: {
+  chatId: string | null; clienteDoc?: string | null; clienteNome?: string | null; placas?: string[]; textos?: (string | null | undefined)[];
+  channelId?: string | null; companyId?: string | null; contactName?: string | null; contactPhone?: string | null;
+}) {
   const [tipo, setTipo] = useState<TipoAcao | null>(null);
+  const [servico, setServico] = useState<{ tipo: TipoSolicitacao | null; termo: { key: string; label: string } | null } | null>(null);
+  const { active: termosAtivos } = useTechnicalTermTypes();
+  const [enviarSi, setEnviarSi] = useState(false);
+  const qc = useQueryClient();
+  const situacaoFn = useServerFn(situacaoServicoDaConversa);
+  const situacao = useQuery({
+    queryKey: ["solicitacao-servico", chatId],
+    enabled: !!chatId,
+    queryFn: () => situacaoFn({ data: { chatId: chatId! } }),
+    staleTime: 15_000,
+  });
+  const s = situacao.data;
+  const podeEnviarSi = !!s && s.chamadoAberto && s.termoStatus === "aceito";
+  // Itens do menu numa lista só, para o campo de pesquisa filtrar.
+  const [busca, setBusca] = useState("");
+  const todosGrupos: { titulo: string; itens: { id: string; rotulo: string; acao: () => void; desativado?: boolean }[] }[] = [
+    {
+      titulo: "Serviço técnico",
+      itens: [
+        ...(termosAtivos.length
+          ? termosAtivos.map((t) => ({ id: `t-${t.key}`, rotulo: `Solicitar ${t.label}`, acao: () => setServico({ tipo: tipoDoTermo(t), termo: { key: t.key, label: t.label } }) }))
+          : (["instalacao", "manutencao", "retirada"] as const).map((t) => ({
+              id: `t-${t}`, rotulo: `Solicitar ${t === "instalacao" ? "instalação" : t === "manutencao" ? "manutenção" : "retirada"}`, acao: () => setServico({ tipo: t, termo: null }),
+            }))),
+        { id: "si", rotulo: `Enviar ao Seu Instalador${!podeEnviarSi ? " (depois do aceite)" : ""}`, acao: () => setEnviarSi(true), desativado: !podeEnviarSi },
+      ],
+    },
+    // Grupo "Equipamento (estoque e GSystem)" retirado do menu a pedido do Felipe (09/12); o diálogo
+    // AcaoEquipamentoDialog continua no código, sem entrada no menu.
+  ];
+  const termoBusca = busca.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const grupos = todosGrupos
+    .map((g) => ({ ...g, itens: termoBusca ? g.itens.filter((i) => `${g.titulo} ${i.rotulo}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().includes(termoBusca)) : g.itens }))
+    .filter((g) => g.itens.length);
+  const textoSituacao = !s || !s.chamadoAberto ? null
+    : s.termoStatus === "pendente" ? `#${s.protocolo}: aguardando aceite do cliente`
+    : s.termoStatus === "aceito" ? `#${s.protocolo}: termo aceito`
+    : s.termoStatus === "recusado" ? `#${s.protocolo}: termo recusado${s.motivoRecusa ? ` (${s.motivoRecusa})` : ""}`
+    : s.termoStatus === "enviada" ? `#${s.protocolo}: enviado ao Seu Instalador` : null;
   return (
     <>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(v) => { if (v) { setBusca(""); void situacao.refetch(); } }}>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" className="gap-1 h-8" title="Instalação, retirada e manutenção de equipamento">
+          <Button variant="outline" size="sm" className="gap-1 h-8" title="Serviço técnico">
             <Wrench className="h-4 w-4" />
-            <span className="hidden sm:inline">Ações</span>
+            <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">Ações</span>
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>Equipamento</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => setTipo("instalacao")}>Instalação</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("retirada")}>Retirada</DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Manutenção</DropdownMenuLabel>
-          <DropdownMenuItem onClick={() => setTipo("troca_equipamento")}>Troca de equipamento</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("troca_chip")}>Troca de chip</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setTipo("reparo")}>Reparo sem troca</DropdownMenuItem>
+        <DropdownMenuContent align="end" className="w-72 max-h-[70vh] overflow-y-auto">
+          <div className="p-1">
+            <Input
+              autoFocus
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              onKeyDown={(e) => e.stopPropagation()}
+              placeholder="Pesquisar ação…"
+              className="h-8"
+            />
+          </div>
+          {textoSituacao && <p className="px-2 pb-1 text-xs text-muted-foreground">{textoSituacao}</p>}
+          {grupos.map((g, gi) => (
+            <div key={g.titulo}>
+              {gi > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel>{g.titulo}</DropdownMenuLabel>
+              {g.itens.map((it) => (
+                <DropdownMenuItem key={it.id} disabled={it.desativado} onClick={it.acao}>{it.rotulo}</DropdownMenuItem>
+              ))}
+            </div>
+          ))}
+          {!grupos.length && <p className="px-2 py-2 text-sm text-muted-foreground">Nenhuma ação encontrada.</p>}
         </DropdownMenuContent>
       </DropdownMenu>
-      {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} onClose={() => setTipo(null)} />}
+      {tipo && <AcaoEquipamentoDialog tipo={tipo} chatId={chatId} clienteDoc={clienteDoc ?? ""} clienteNome={clienteNome ?? ""} placas={placas} textos={textos} onClose={() => setTipo(null)} />}
+      {servico && chatId && (
+        <SolicitacaoServicoDialog
+          tipo={servico.tipo} termo={servico.termo} chatId={chatId} channelId={channelId} companyId={companyId} clientName={clienteNome}
+          contactName={contactName} contactPhone={contactPhone} placas={placas}
+          onClose={() => setServico(null)}
+          onDone={() => { setServico(null); void situacao.refetch(); qc.invalidateQueries({ queryKey: ["service-tickets"] }); }}
+        />
+      )}
+      {enviarSi && s?.prefill && <EnviarAoSeuInstalador term={s.prefill as TermPrefill} onClose={() => setEnviarSi(false)} onDone={() => { setEnviarSi(false); void situacao.refetch(); }} />}
     </>
   );
 }
 
-function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: TipoAcao; chatId: string | null; clienteDoc: string; onClose: () => void }) {
+export function EnviarAoSeuInstalador({ term, onClose, onDone }: { term: TermPrefill; onClose: () => void; onDone: () => void }) {
+  const fetchTecnicos = useServerFn(listarTecnicos);
+  const tecnicos = useQuery({ queryKey: ["si-technicians"], queryFn: () => fetchTecnicos({ data: {} }), staleTime: 10 * 60_000 });
+  return (
+    <SolicitarServicoDialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      technicians={asList(tecnicos.data)}
+      defaultDate={new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })}
+      term={term}
+      onCreated={() => { toast.success("Solicitação enviada ao Seu Instalador."); onDone(); }}
+      onOpenOs={() => {}}
+    />
+  );
+}
+
+function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, clienteNome, placas, textos, onClose }: {
+  tipo: TipoAcao; chatId: string | null; clienteDoc: string; clienteNome: string; placas: string[]; textos: (string | null | undefined)[]; onClose: () => void;
+}) {
   const consultar = useServerFn(consultarPlacaAcao);
   const buscar = useServerFn(buscarEquipamentosAcao);
   const executar = useServerFn(executarAcaoEquipamento);
   const [placa, setPlaca] = useState("");
   const [infoPlaca, setInfoPlaca] = useState<Placa | null>(null);
   const [consultando, setConsultando] = useState(false);
-  const [veiculoNovo, setVeiculoNovo] = useState<VeiculoNovoForm>({ ...VEICULO_NOVO_VAZIO, clienteDoc: clienteDoc || "" });
+  const [marcaModelo, setMarcaModelo] = useState("");
   const [equip, setEquip] = useState<EquipamentoResumo | null>(null);
   const [antigos, setAntigos] = useState<EquipamentoResumo[]>([]);
   const [antigo, setAntigo] = useState<EquipamentoResumo | null>(null);
@@ -73,19 +165,35 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
   const precisaPlaca = tipo !== "troca_chip" && tipo !== "reparo";
   const instala = tipo === "instalacao" || tipo === "troca_equipamento";
   const retira = tipo === "retirada" || tipo === "troca_equipamento";
-  const novoVeiculo = instala && infoPlaca?.existe === false;
+  const novoVeiculo = tipo === "instalacao";
 
-  const consultarPlaca = async () => {
+  // Sugestões da conversa: placas citadas (a do campo Placa primeiro) e séries que existem no espelho do GSystem.
+  const placasSugeridas = useMemo(() => [...new Set(placas.map(placaNormal).filter(placaValida))].slice(0, 6), [placas]);
+  const seriesTexto = useMemo(() => detectarSeries(textos), [textos]);
+  const sugeridos = useQuery({
+    queryKey: ["acao-equip-sugeridos", seriesTexto.join(",")],
+    queryFn: () => buscar({ data: { texto: "", series: seriesTexto } }),
+    enabled: seriesTexto.length > 0,
+    staleTime: 60_000,
+  });
+
+  const consultarPlaca = async (valor?: string) => {
+    const alvo = valor ?? placa;
+    if (valor) setPlaca(valor);
     setErro("");
     setInfoPlaca(null);
     setAntigos([]);
     setAntigo(null);
-    if (!placaValida(placa)) { setErro("Placa inválida."); return; }
+    if (!placaValida(alvo)) { setErro("Placa inválida."); return; }
     setConsultando(true);
     try {
-      const r = await consultar({ data: { placa } });
+      const r = await consultar({ data: { placa: alvo } });
       setInfoPlaca(r);
-      setVeiculoNovo((v) => ({ ...v, placa: placaNormal(placa) }));
+      // O GSystem pode ter a placa no outro padrão (antigo ↔ Mercosul): segue com a placa como está lá.
+      if (r.existe && r.placa && r.placa !== placaNormal(alvo)) {
+        setPlaca(r.placa);
+        toast.info(`No GSystem a placa está como ${r.placa}.`);
+      }
       if (r.existe) {
         const series = [r.equipamento, r.secundario].filter(Boolean) as string[];
         if (series.length) {
@@ -102,15 +210,10 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
   };
 
   const pendencia = pendenciaAcao({
-    tipo, placa, placaExiste: precisaPlaca ? (infoPlaca ? infoPlaca.existe : null) : true, veiculoNovo: novoVeiculo,
+    tipo, placa, placaExiste: tipo === "instalacao" ? false : precisaPlaca ? (infoPlaca ? infoPlaca.existe : null) : true, veiculoNovo: novoVeiculo && !!marcaModelo.trim(),
     equipamento: equip, chipEscolhido: chip, equipamentoAntigo: antigo, descricao,
   });
-  const errosVeiculo = useMemo(() => {
-    if (!novoVeiculo) return [];
-    const r = validarVeiculoNovo({ ...veiculoNovo, placa });
-    return r.ok ? [] : r.erros;
-  }, [novoVeiculo, veiculoNovo, placa]);
-  const bloqueio = pendencia ?? (errosVeiculo.length ? `Cadastro do veículo: confira ${errosVeiculo.join(", ")}.` : null);
+  const bloqueio = novoVeiculo && !marcaModelo.trim() ? "Informe a marca e o modelo do veículo." : pendencia;
 
   const gravar = async () => {
     setErro("");
@@ -119,7 +222,7 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
       const r = await executar({
         data: {
           tipo, chatId, placa, codigo: equip?.codigo ?? null, codigoAntigo: antigo?.codigo ?? null, chip,
-          veiculoNovo: novoVeiculo ? { ...veiculoNovo, placa } : null, descricao,
+          veiculoNovo: null, marcaModelo: novoVeiculo ? marcaModelo : "", clienteDoc, clienteNome, descricao,
         },
       });
       setResultado(r.feito);
@@ -138,7 +241,9 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
         <DialogHeader>
           <DialogTitle>{NOMES_ACAO[tipo]}</DialogTitle>
           <DialogDescription>
-            Grava no GSystem e no Estoque e deixa uma nota interna nesta conversa. O Seu Instalador ainda não é atualizado.
+            {tipo === "instalacao"
+              ? "Registra placa, modelo e equipamento nesta conversa. O cadastro no GSystem é completado depois, em Atendimentos."
+              : "Grava no GSystem e no Estoque e deixa uma nota interna nesta conversa. O Seu Instalador ainda não é atualizado."}
           </DialogDescription>
         </DialogHeader>
 
@@ -150,20 +255,38 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
           </div>
         ) : revisando ? (
           <Revisao
-            tipo={tipo} placa={placa} infoPlaca={infoPlaca} novoVeiculo={novoVeiculo} veiculoNovo={veiculoNovo}
+            tipo={tipo} placa={placa} infoPlaca={infoPlaca} novoVeiculo={novoVeiculo} marcaModelo={marcaModelo}
             equip={equip} antigo={antigo} chip={chip} descricao={descricao}
             gravando={gravando} onVoltar={() => setRevisando(false)} onConfirmar={() => void gravar()}
           />
         ) : (
           <div className="space-y-4">
+            {(placasSugeridas.length > 0 && precisaPlaca) || (sugeridos.data?.length && (instala || tipo === "troca_chip")) ? (
+              <section className="space-y-2 rounded-md border border-dashed p-2">
+                <p className="text-xs text-muted-foreground">Sugestões desta conversa (clique para usar):</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {precisaPlaca && placasSugeridas.map((p) => (
+                    <Button key={p} type="button" size="sm" variant={placaNormal(placa) === p ? "default" : "outline"} className="h-7 font-mono"
+                      onClick={() => (tipo === "instalacao" ? setPlaca(p) : void consultarPlaca(p))}>Placa {p}</Button>
+                  ))}
+                  {(instala || tipo === "troca_chip") && (sugeridos.data ?? []).map((e) => (
+                    <Button key={e.codigo} type="button" size="sm" variant={equip?.codigo === e.codigo ? "default" : "outline"} className="h-7 font-mono"
+                      title={`${e.modelo ?? ""}${e.chip ? " · com chip" : " · sem chip"}${e.placa ? ` · placa ${e.placa}` : ""}`}
+                      onClick={() => setEquip(e)}>Equip. {e.serie}</Button>
+                  ))}
+                </div>
+              </section>
+            ) : null}
             {precisaPlaca && (
               <section className="space-y-2">
                 <Label>Placa</Label>
                 <div className="flex gap-2">
                   <Input value={placa} onChange={(e) => { setPlaca(e.target.value.toUpperCase()); setInfoPlaca(null); }} placeholder="ABC1D23" maxLength={8} className="max-w-[160px] font-mono" />
-                  <Button variant="outline" onClick={() => void consultarPlaca()} disabled={consultando}>
-                    {consultando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Consultar no GSystem"}
-                  </Button>
+                  {tipo !== "instalacao" && (
+                    <Button variant="outline" onClick={() => void consultarPlaca()} disabled={consultando}>
+                      {consultando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Consultar no GSystem"}
+                    </Button>
+                  )}
                 </div>
                 {infoPlaca?.existe && (
                   <p className="text-sm">
@@ -172,15 +295,25 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
                     {infoPlaca.secundario ? ` + secundário ${infoPlaca.secundario}` : ""}
                   </p>
                 )}
-                {infoPlaca && !infoPlaca.existe && (
+                {tipo === "instalacao" && (
+                  <p className="text-xs text-muted-foreground">
+                    Placa nova: o cadastro fica pendente e, ao finalizar a conversa, o protocolo vai para Atendimentos como "A resolver" para completar os dados e enviar ao GSystem.
+                  </p>
+                )}
+                {tipo !== "instalacao" && infoPlaca && !infoPlaca.existe && (
                   <p className="text-sm text-amber-700">
-                    Placa não cadastrada no GSystem.{instala ? " Preencha o cadastro do veículo abaixo: ele entra na cobrança mensal do cliente." : ""}
+                    Placa não cadastrada no GSystem.{instala ? " Informe a marca e o modelo: o cadastro fica pendente e, ao finalizar a conversa, o protocolo vai para Atendimentos como \"A resolver\" para completar os dados e enviar ao GSystem." : ""}
                   </p>
                 )}
               </section>
             )}
 
-            {novoVeiculo && <FormVeiculoNovo v={veiculoNovo} onChange={setVeiculoNovo} />}
+            {novoVeiculo && (
+              <section className="space-y-2">
+                <Label>Marca e modelo do veículo</Label>
+                <Input value={marcaModelo} onChange={(e) => setMarcaModelo(e.target.value)} placeholder="Ex.: Mercedes 1113" maxLength={120} />
+              </section>
+            )}
 
             {retira && infoPlaca?.existe && (
               <section className="space-y-2">
@@ -190,6 +323,11 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
                     <option value="">Escolha…</option>
                     {antigos.map((a) => <option key={a.codigo} value={a.codigo}>{a.serie}{a.modelo ? ` · ${a.modelo}` : ""}{a.chip ? ` · chip ${a.chip}` : ""}</option>)}
                   </select>
+                ) : infoPlaca.equipamento ? (
+                  <p className="text-sm text-amber-700">
+                    O GSystem mostra o equipamento {infoPlaca.equipamento} nesta placa, mas ele não está no Estoque do Gestão. Sincronize em
+                    Estoque › Sincronizados e consulte a placa de novo.
+                  </p>
                 ) : <p className="text-sm text-muted-foreground">A placa não tem equipamento no GSystem.</p>}
                 <p className="text-xs text-muted-foreground">Só o equipamento sai da placa; o chip continua nele. No Estoque ele fica como "Com o técnico".</p>
               </section>
@@ -228,16 +366,19 @@ function AcaoEquipamentoDialog({ tipo, chatId, clienteDoc, onClose }: { tipo: Ti
 }
 
 function Revisao(p: {
-  tipo: TipoAcao; placa: string; infoPlaca: Placa | null; novoVeiculo: boolean; veiculoNovo: VeiculoNovoForm;
+  tipo: TipoAcao; placa: string; infoPlaca: Placa | null; novoVeiculo: boolean; marcaModelo: string;
   equip: EquipamentoResumo | null; antigo: EquipamentoResumo | null; chip: string; descricao: string;
   gravando: boolean; onVoltar: () => void; onConfirmar: () => void;
 }) {
   const passos: string[] = [];
   const pl = placaNormal(p.placa);
-  if (p.novoVeiculo) passos.push(`Cadastrar o veículo ${pl} no GSystem (${p.veiculoNovo.marca} ${p.veiculoNovo.modelo}, cliente ${p.veiculoNovo.clienteDoc}) — entra na cobrança mensal.`);
+  if (p.novoVeiculo && p.equip) {
+    passos.push(`Deixar pendente o cadastro da placa ${pl} (${p.marcaModelo}) com o equipamento ${p.equip.serie}${p.equip.chip ? "" : ` e o chip ${p.chip}`}. Nada é gravado no GSystem agora.`);
+    passos.push('Ao finalizar esta conversa, o protocolo fica "A resolver"; em Atendimentos alguém completa os dados e envia ao GSystem.');
+  }
   if (p.antigo) passos.push(`Desvincular ${p.antigo.serie} da placa ${pl} no GSystem (o chip continua nele) e marcar "Com o técnico" no Estoque.`);
   if (p.tipo === "troca_chip" && p.equip) passos.push(`Trocar o chip de ${p.equip.serie}${p.equip.chip ? ` (sai ${p.equip.chip})` : ""} para ${p.chip} no GSystem e em Estoque › Chips.`);
-  if (p.equip && p.tipo !== "troca_chip") {
+  if (p.equip && p.tipo !== "troca_chip" && !p.novoVeiculo) {
     if (!p.equip.chip) passos.push(`Vincular o chip ${p.chip} ao equipamento ${p.equip.serie}.`);
     passos.push(`Vincular ${p.equip.serie} à placa ${pl} no GSystem e marcar "Instalado" no Estoque.`);
   }
@@ -323,7 +464,7 @@ function BuscaChip({ rotulo, valor, onEscolher, destaque }: { rotulo: string; va
   );
 }
 
-function FormVeiculoNovo({ v, onChange }: { v: VeiculoNovoForm; onChange: (v: VeiculoNovoForm) => void }) {
+export function FormVeiculoNovo({ v, onChange }: { v: VeiculoNovoForm; onChange: (v: VeiculoNovoForm) => void }) {
   const opcoes = useServerFn(opcoesVeiculoNovo);
   const r = useQuery({ queryKey: ["gsystem-opcoes-veiculo"], queryFn: () => opcoes(), staleTime: 10 * 60_000 });
   const set = (k: keyof VeiculoNovoForm) => (e: { target: { value: string } }) => onChange({ ...v, [k]: e.target.value });

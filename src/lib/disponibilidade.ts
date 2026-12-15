@@ -53,3 +53,86 @@ export function resumoPorModelo(itens: { modelo: string | null; situacao: Situac
   }
   return [...m.entries()].map(([modelo, n]) => ({ modelo, ...n })).sort((a, b) => b.disponivel - a.disponivel || a.modelo.localeCompare(b.modelo));
 }
+
+/** Limites (UTC) de um dia de São Paulo, para consultar eventos daquele dia. */
+export function limitesDiaSP(dia: string): { de: string; ate: string } {
+  const ini = new Date(`${dia}T00:00:00-03:00`);
+  return { de: ini.toISOString(), ate: new Date(ini.getTime() + 86_400_000).toISOString() };
+}
+
+/** Dia (AAAA-MM-DD) somando dias, sem depender do fuso do navegador. */
+export function somarDias(dia: string, n: number): string {
+  const d = new Date(`${dia}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+export type EventoLiberacao = {
+  serie: string;
+  created_at: string;
+  user_nome: string | null;
+  modelo?: string | null;
+  /** "estoque": passou para Disponível na Disponibilidade Física; "chamado": item liberado para um chamado. */
+  tipo?: "estoque" | "chamado";
+  protocolo?: number | string | null;
+  quantidade?: number;
+};
+
+/** Item de chamado liberado pelo Laboratório (ticket_liberacao_items), já com nome e séries reservadas. */
+export type LiberacaoChamado = {
+  id: string;
+  item_name: string | null;
+  quantity: number | null;
+  liberado_at: string;
+  liberado_por: string | null;
+  protocolo: number | string | null;
+  series: string[];
+};
+
+/** Liberações de chamado no formato da lista de liberados do dia (uma linha por item). */
+export function eventosDeChamado(itens: LiberacaoChamado[]): EventoLiberacao[] {
+  return itens.map((i) => ({
+    serie: i.series.join(", "),
+    created_at: i.liberado_at,
+    user_nome: i.liberado_por,
+    modelo: i.item_name,
+    tipo: "chamado" as const,
+    protocolo: i.protocolo,
+    quantidade: Math.max(1, Number(i.quantity) || 1),
+  }));
+}
+
+/** Totais do dia: unidades liberadas para chamados e equipamentos que ficaram Disponíveis no estoque. */
+export function totaisLiberados(eventos: EventoLiberacao[]) {
+  let chamados = 0;
+  let estoque = 0;
+  for (const e of eventos) {
+    if (e.tipo === "chamado") chamados += Math.max(1, Number(e.quantidade) || 1);
+    else estoque++;
+  }
+  return { chamados, estoque, total: chamados + estoque };
+}
+
+/** Liberados no dia agrupados por operador (mais liberações primeiro; dentro, por horário). */
+export function liberadosPorOperador(eventos: EventoLiberacao[]) {
+  const m = new Map<string, EventoLiberacao[]>();
+  for (const e of eventos) {
+    const k = String(e.user_nome || "").trim() || "Sem operador";
+    m.set(k, [...(m.get(k) ?? []), e]);
+  }
+  return [...m.entries()]
+    .map(([operador, itens]) => ({ operador, itens: [...itens].sort((a, b) => a.created_at.localeCompare(b.created_at)) }))
+    .sort((a, b) => b.itens.length - a.itens.length || a.operador.localeCompare(b.operador));
+}
+
+/** Situações em que o equipamento está fisicamente na base (não com técnico nem instalado). */
+export const SITUACOES_NA_BASE: Situacao[] = ["entregue_base", "em_manutencao", "disponivel", "reservado", "descarte"];
+
+/**
+ * Técnico a mostrar no estoque: o GSystem continua com o técnico depois que ele devolve o
+ * equipamento no Seu Instalador; se a Disponibilidade Física diz que está na base, não há técnico.
+ */
+export function tecnicoNoEstoque<T>(tecnicoGsystem: T | null | undefined, situacaoFisica: string | null | undefined): T | null {
+  if (situacaoFisica && (SITUACOES_NA_BASE as string[]).includes(situacaoFisica)) return null;
+  return tecnicoGsystem ?? null;
+}

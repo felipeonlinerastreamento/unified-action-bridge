@@ -1,6 +1,7 @@
 import { ChartFrame } from "./chart-frame";
 import { BoletimIndividual, ComparativoOperadores, usePesos, type PorCategoria, type PorHora, type Semana } from "./operator-scorecard-views";
-import { horasLogadas, montarBoletins, semanaDe, type ValoresOperador } from "@/lib/operator-scorecard";
+import { diaDe, horasLogadas, montarBoletins, semanaDe, type ValoresOperador } from "@/lib/operator-scorecard";
+import { MinhaEvolucao } from "@/components/relatorios/minha-evolucao";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -37,7 +38,16 @@ interface Props {
   dateFrom: string;
   dateTo: string;
   /** Modo "Meu Desempenho": mostra só o boletim deste operador, comparado ao setor dele. */
-  individual?: { operadorId: string; podeTrocar?: boolean; onOperador?: (id: string) => void };
+  individual?: {
+    operadorId: string; podeTrocar?: boolean; onOperador?: (id: string) => void;
+    /** Só calcula os números do operador e devolve (período anterior do Meu Desempenho); não desenha nada. */
+    aoCalcular?: (valores: ValoresOperador["valores"] | null, carregando: boolean) => void;
+    /** Números do mesmo operador no período anterior, para mostrar se está melhorando ou piorando. */
+    anterior?: ValoresOperador["valores"] | null;
+    carregandoAnterior?: boolean;
+    /** Botão de imprimir (só gestor). */
+    podeImprimir?: boolean;
+  };
 }
 
 export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) {
@@ -133,7 +143,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     queryFn: async () => {
       const { data, error } = await supabase
         .from("csat_responses")
-        .select("operator_user_id,score,created_at")
+        .select("*") // inclui ces_score (migração 0140) quando existir
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .limit(10000);
@@ -360,6 +370,14 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     for (const r of tmpr) if (r.chatsAnalyzed > 0) get(r.operatorId).tmpr = r.avgMs;
     for (const r of startDelay) if (r.itemsAnalyzed > 0) get(r.operatorId).inicio = r.avgMs;
     for (const r of idleness) if (r.totalChats > 0) get(r.operatorId).ociosidade = r.idleRate;
+    // CES (1 a 7), perguntado depois do CSAT.
+    const ces = new Map<string, { soma: number; n: number }>();
+    for (const c of csat as any[]) {
+      if (!c.operator_user_id || typeof c.ces_score !== "number") continue;
+      const x = ces.get(c.operator_user_id) ?? { soma: 0, n: 0 };
+      x.soma += c.ces_score; x.n++; ces.set(c.operator_user_id, x);
+    }
+    for (const [id, x] of ces) if (x.n > 0 && nomes.has(id)) get(id).ces = x.soma / x.n;
     for (const r of quality) {
       if (r.csatCount > 0) get(r.operatorId).csat = r.csatAvg;
       if (r.resolved + r.reopened > 0) get(r.operatorId).reabertura = r.reopenRate;
@@ -384,7 +402,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       if (h && h > 0.25) { x.horas = h; if (x.resolvidos != null) x.porHora = x.resolvidos / h; }
     }
     return [...ativos].filter((id) => nomes.has(id)).map((id) => ({ operatorId: id, operatorName: nomes.get(id)!, valores: v.get(id)! }));
-  }, [operators, productivity, tmpr, startDelay, idleness, quality, filteredMessages, silence, sessoes, oportunidades, contatosPosVenda]);
+  }, [operators, productivity, tmpr, startDelay, idleness, quality, filteredMessages, silence, sessoes, oportunidades, contatosPosVenda, csat]);
   const boletins = useMemo(() => montarBoletins(valoresOperadores, pesos), [valoresOperadores, pesos]);
   const setoresPorOperador = useMemo(() => {
     const m: Record<string, string[]> = {};
@@ -404,26 +422,29 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       ...(source !== "chat" ? meusTickets.filter((t) => t.status === "finalizado" && t.closed_at) : []),
       ...(source !== "atendimento" ? meusChats.filter((c) => c.status === "finalizado") : []),
     ];
-    // Semanas
-    const semanas = new Map<string, { n: number; soma: number; csat: number[]; tmpr: number[] }>();
-    const sem = (k: string) => { if (!semanas.has(k)) semanas.set(k, { n: 0, soma: 0, csat: [], tmpr: [] }); return semanas.get(k)!; };
-    for (const x of finalizados) {
-      const s = sem(semanaDe(fim(x) || x.created_at));
-      s.n++; s.soma += Math.max(0, Date.parse(fim(x) || x.created_at) - Date.parse(x.created_at));
-    }
-    for (const c of csat as any[]) if (c.operator_user_id === id && c.score != null && c.created_at) sem(semanaDe(c.created_at)).csat.push(c.score);
-    const porSemanaChats = new Map<string, any[]>();
-    for (const c of meusChats) { const k = semanaDe(c.created_at); porSemanaChats.set(k, [...(porSemanaChats.get(k) ?? []), c]); }
-    for (const [k, cs] of porSemanaChats) {
-      const ids = new Set(cs.map((c) => c.id));
-      const r = computeFirstResponseTimes(cs, (filteredMessages as any[]).filter((m) => ids.has(m.chat_id)), operators as any).find((x) => x.operatorId === id);
-      if (r && r.chatsAnalyzed) sem(k).tmpr.push(r.avgMs);
-    }
-    const semanasOut: Semana[] = [...semanas.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([semana, s]) => ({
-      semana, resolvidos: s.n, tmaMs: s.n ? s.soma / s.n : null,
-      tmprMs: s.tmpr.length ? s.tmpr[0] : null,
-      csat: s.csat.length ? s.csat.reduce((a, b) => a + b, 0) / s.csat.length : null,
-    }));
+    const serie = (chave: (iso: string) => string): Semana[] => {
+      const grupos = new Map<string, { n: number; soma: number; csat: number[]; tmpr: number[] }>();
+      const g = (k: string) => { if (!grupos.has(k)) grupos.set(k, { n: 0, soma: 0, csat: [], tmpr: [] }); return grupos.get(k)!; };
+      for (const x of finalizados) {
+        const s = g(chave(fim(x) || x.created_at));
+        s.n++; s.soma += Math.max(0, Date.parse(fim(x) || x.created_at) - Date.parse(x.created_at));
+      }
+      for (const c of csat as any[]) if (c.operator_user_id === id && c.score != null && c.created_at) g(chave(c.created_at)).csat.push(c.score);
+      const porGrupoChats = new Map<string, any[]>();
+      for (const c of meusChats) { const k = chave(c.created_at); porGrupoChats.set(k, [...(porGrupoChats.get(k) ?? []), c]); }
+      for (const [k, cs] of porGrupoChats) {
+        const ids = new Set(cs.map((c) => c.id));
+        const r = computeFirstResponseTimes(cs, (filteredMessages as any[]).filter((m) => ids.has(m.chat_id)), operators as any).find((x) => x.operatorId === id);
+        if (r && r.chatsAnalyzed) g(k).tmpr.push(r.avgMs);
+      }
+      return [...grupos.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([semana, s]) => ({
+        semana, resolvidos: s.n, tmaMs: s.n ? s.soma / s.n : null,
+        tmprMs: s.tmpr.length ? s.tmpr[0] : null,
+        csat: s.csat.length ? s.csat.reduce((a, b) => a + b, 0) / s.csat.length : null,
+      }));
+    };
+    const semanasOut = serie(semanaDe);
+    const diasOut = serie(diaDe);
     // Categorias (chamados finalizados), comparando com a equipe na mesma categoria
     const tma = (lista: any[]) => lista.length ? lista.reduce((a, t) => a + Math.max(0, Date.parse(t.closed_at) - Date.parse(t.created_at)), 0) / lista.length : null;
     const equipeFin = (filteredTickets as any[]).filter((t) => t.status === "finalizado" && t.closed_at);
@@ -439,7 +460,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       const h = Number(new Date(x.created_at).toLocaleString("en-US", { timeZone: "America/Sao_Paulo", hour: "numeric", hour12: false })) % 24;
       horas[h].qtd++;
     }
-    return { semanas: semanasOut, categorias, horas };
+    return { semanas: semanasOut, dias: diasOut, categorias, horas };
   }, [filteredTickets, filteredChats, filteredMessages, csat, operators, source]);
 
   const tmprChart = tmpr.slice(0, 15).map((r) => ({
@@ -491,6 +512,22 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       .sort((a, b) => b.resolvidos - a.resolvidos);
   }, [valoresOperadores, setoresDoOperador]);
 
+  const meusValores = individual ? (valoresOperadores.find((v) => v.operatorId === individual.operadorId)?.valores ?? null) : null;
+  const aoCalcular = individual?.aoCalcular;
+  useEffect(() => { if (aoCalcular) aoCalcular(meusValores, isLoading); }, [aoCalcular, meusValores, isLoading]);
+
+  if (individual?.aoCalcular) return null;
+  if (individual && !individual.podeTrocar) {
+    return isLoading ? (
+      <div className="flex items-center justify-center py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando seus números...</div>
+    ) : (
+      <MinhaEvolucao
+        operadorId={individual.operadorId}
+        valores={meusValores} anterior={individual.anterior ?? null} carregandoAnterior={!!individual.carregandoAnterior}
+        detalhe={detalheOperador(individual.operadorId)} dateFrom={dateFrom} dateTo={dateTo} podeImprimir={!!individual.podeImprimir}
+      />
+    );
+  }
   if (individual) {
     return isLoading ? (
       <div className="flex items-center justify-center py-12 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando seus números...</div>

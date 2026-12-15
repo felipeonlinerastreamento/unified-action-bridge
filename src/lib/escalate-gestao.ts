@@ -15,7 +15,26 @@ export interface EscalateGestaoResult {
   success: boolean;
   sectorName: string;
   ticketId?: string;
+  /** Já havia um chamado de Gestão aberto para a mesma origem: nada foi criado. */
+  jaExistia?: boolean;
   error?: string;
+}
+
+// Trava contra clique repetido: enquanto um escalonamento da mesma origem está em andamento, os outros esperam
+// e recebem o mesmo resultado (antes, vários cliques seguidos abriam um chamado cada — ex.: #12153 a #12160).
+const emAndamento = new Map<string, Promise<EscalateGestaoResult>>();
+
+function chaveOrigem(input: EscalateGestaoInput): string {
+  return input.sourceTicketId || input.protocolBase || input.contactPhone || "";
+}
+
+export function escalateToGestao(input: EscalateGestaoInput): Promise<EscalateGestaoResult> {
+  const chave = chaveOrigem(input);
+  const atual = chave ? emAndamento.get(chave) : undefined;
+  if (atual) return atual.then((r) => ({ ...r, jaExistia: r.success || r.jaExistia }));
+  const p = escalar(input).finally(() => { if (chave) emAndamento.delete(chave); });
+  if (chave) emAndamento.set(chave, p);
+  return p;
 }
 
 /**
@@ -23,7 +42,7 @@ export interface EscalateGestaoResult {
  * de `escalation_gestao_settings`. Reutilizado pelo botão "Gestão" no chat e no
  * detalhe de atendimento.
  */
-export async function escalateToGestao(input: EscalateGestaoInput): Promise<EscalateGestaoResult> {
+async function escalar(input: EscalateGestaoInput): Promise<EscalateGestaoResult> {
   const { data: cfg } = await supabase
     .from("escalation_gestao_settings" as any)
     .select("*")
@@ -39,6 +58,21 @@ export async function escalateToGestao(input: EscalateGestaoInput): Promise<Esca
   }
 
   const protocolBase = input.protocolBase || input.sourceTicketId || "";
+
+  // Já existe chamado de Gestão em aberto para a mesma origem? Não abre outro.
+  let existente: any = null;
+  if (input.sourceTicketId) {
+    const { data } = await supabase.from("service_tickets").select("id")
+      .eq("escalated_from_ticket_id", input.sourceTicketId).eq("escalated_to_gestao", true)
+      .neq("status", "finalizado").limit(1).maybeSingle();
+    existente = data;
+  } else if (protocolBase) {
+    const { data } = await supabase.from("service_tickets").select("id")
+      .eq("escalated_to_gestao", true).eq("sector", sectorName).neq("status", "finalizado")
+      .ilike("notes", `%Protocolo de origem: ${protocolBase}%`).limit(1).maybeSingle();
+    existente = data;
+  }
+  if (existente) return { success: true, sectorName, ticketId: existente.id, jaExistia: true };
 
   const { data: inserted, error: insErr } = await supabase
     .from("service_tickets")

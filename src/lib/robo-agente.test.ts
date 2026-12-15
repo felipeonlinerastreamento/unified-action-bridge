@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AVISO_ESPERA,
+  mensagemAoChamarOperador,
+  resumoHistorico,
+  historicoGuardado,
   clienteEsperandoResposta,
   esperaAgente,
   historicoParaIa,
@@ -207,5 +211,109 @@ describe("promptAgente — outra empresa do grupo", () => {
     expect(p).toContain("atendimento da Seu Instalador");
     expect(p).toContain("CNPJ não é obrigatório");
     expect(p).not.toContain("da Online Rastreamento (rastreamento veicular");
+  });
+});
+
+describe("aviso de espera ao chamar o operador", () => {
+  const inicio = "2026-12-12T13:00:00.000+00:00";
+
+  test("sem mensagem da IA, manda o aviso de espera", () => {
+    expect(mensagemAoChamarOperador({}, inicio, "")).toBe(AVISO_ESPERA);
+  });
+
+  test("o aviso não fala em robô nem em transferência", () => {
+    expect(respostaPermitida(AVISO_ESPERA)).toBe(true);
+    expect(AVISO_ESPERA).not.toMatch(/rob[oô]|transfer|atendente|operador/i);
+  });
+
+  test("usa a mensagem da IA quando ela já coletou tudo", () => {
+    expect(mensagemAoChamarOperador({}, inicio, "Certo, já gero e te envio aqui.")).toBe("Certo, já gero e te envio aqui.");
+  });
+
+  test("mensagem da IA que denuncia o robô vira o aviso de espera", () => {
+    const texto = "Não entendi, vou te transferir para um atendente.";
+    expect(respostaPermitida(texto)).toBe(false);
+    expect(mensagemAoChamarOperador({}, inicio, texto)).toBe(AVISO_ESPERA);
+  });
+
+  test("não repete no mesmo atendimento", () => {
+    expect(mensagemAoChamarOperador({ aviso_espera_em: "2026-12-12T13:05:00.000Z" }, inicio, "")).toBeNull();
+    expect(mensagemAoChamarOperador({ aviso_espera_em: "2026-12-12T13:05:00.000Z" }, inicio, "Certo, já gero e te envio aqui.")).toBeNull();
+  });
+
+  test("atendimento novo pode receber o aviso de novo", () => {
+    expect(mensagemAoChamarOperador({ aviso_espera_em: "2026-12-11T18:00:00.000Z" }, inicio, "")).toBe(AVISO_ESPERA);
+  });
+
+  test("sem início conhecido e com aviso já dado, não manda", () => {
+    expect(mensagemAoChamarOperador({ aviso_espera_em: "2026-12-12T13:05:00.000Z" }, null, "")).toBeNull();
+  });
+});
+
+describe("cliente já cadastrado", () => {
+  const agora = new Date("2026-12-12T15:00:00Z");
+  const cliente = { empresaId: "e1", nome: "Empresa X", cnpj: "12345678000199", contato: "Ana" };
+
+  test("não pede CNPJ de quem já foi identificado pelo telefone", () => {
+    const p = promptAgente({ cliente, agora });
+    expect(p).toContain("NÃO peça CNPJ, CPF, razão social nem nome da empresa");
+    expect(p).not.toContain("Pergunte o nome da empresa ou o CNPJ");
+  });
+
+  test("telefone sem cadastro continua pedindo a empresa ou o CNPJ", () => {
+    expect(promptAgente({ cliente: null, agora })).toContain("Pergunte o nome da empresa ou o CNPJ");
+  });
+
+  test("histórico entra no prompt quando existe", () => {
+    const p = promptAgente({ cliente: { ...cliente, historico: "3 solicitações nos últimos 30 dias." }, agora });
+    expect(p).toContain("Histórico de solicitações deste cliente: 3 solicitações");
+  });
+});
+
+describe("resumo do histórico de solicitações (30 dias)", () => {
+  const agora = new Date("2026-12-12T15:00:00Z");
+
+  test("sem chamados nos últimos 30 dias, não há resumo", () => {
+    expect(resumoHistorico([], agora)).toBeNull();
+    expect(resumoHistorico([{ category: "Manutenção", status: "finalizado", created_at: "2026-11-01T12:00:00Z" }], agora)).toBeNull();
+  });
+
+  test("conta, lista os assuntos, os abertos e o último", () => {
+    const r = resumoHistorico([
+      { category: "Manutenção", status: "finalizado", created_at: "2026-11-20T12:00:00Z" },
+      { category: "Manutenção", status: "em_andamento", created_at: "2026-12-01T12:00:00Z" },
+      { category: "Relatório", status: "aberto", created_at: "2026-12-10T12:00:00Z" },
+      { category: null, status: "finalizado", created_at: "2026-11-25T12:00:00Z" },
+      { category: "Instalação", status: "finalizado", created_at: "2026-10-01T12:00:00Z" },
+    ], agora)!;
+    expect(r).toContain("4 solicitações nos últimos 30 dias");
+    expect(r).toContain("mais comuns: Manutenção (2)");
+    expect(r).not.toContain("Instalação");
+    expect(r).toContain("2 em aberto agora");
+    expect(r).toContain("última em 10/12/2026: Relatório");
+  });
+
+  test("uma só solicitação fica no singular", () => {
+    const r = resumoHistorico([{ category: "Retirada", status: "finalizado", created_at: "2026-12-01T12:00:00Z" }], agora)!;
+    expect(r).toContain("1 solicitação nos últimos 30 dias");
+    expect(r).toContain("nenhuma em aberto agora");
+  });
+});
+
+describe("histórico calculado uma vez por atendimento", () => {
+  const h = { empresa_id: "e1", texto: "2 solicitações nos últimos 30 dias.", em: "2026-12-12T14:00:00Z" };
+
+  test("reaproveita no mesmo atendimento", () => {
+    expect(historicoGuardado({ historico: h }, "e1", "2026-12-12T13:50:00Z")).toBe(h.texto);
+  });
+
+  test("reaproveita também quando não havia chamados (null)", () => {
+    expect(historicoGuardado({ historico: { ...h, texto: null } }, "e1", "2026-12-12T13:50:00Z")).toBeNull();
+  });
+
+  test("calcula de novo em novo atendimento, outra empresa ou sem nada guardado", () => {
+    expect(historicoGuardado({ historico: h }, "e1", "2026-12-12T14:30:00Z")).toBeUndefined();
+    expect(historicoGuardado({ historico: h }, "e2", "2026-12-12T13:50:00Z")).toBeUndefined();
+    expect(historicoGuardado({}, "e1", null)).toBeUndefined();
   });
 });

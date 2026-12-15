@@ -69,7 +69,8 @@ export function NotificationPopup() {
 
   if (!current) return null;
   const meta = (current.metadata ?? {}) as Record<string, any>;
-  const chatDoRobo = current.type === "robo_chama_operador" && typeof meta.chat_id === "string" ? meta.chat_id : null;
+  // Aviso ligado a uma conversa (robô chamou, termo aceito/recusado…) oferece "Abrir conversa".
+  const chatDoRobo = typeof meta.chat_id === "string" ? meta.chat_id : null;
   const abrirConversa = async () => {
     await handleAck();
     navigate({ to: "/central", search: { chat: chatDoRobo ?? undefined, channel: meta.channel_id ?? undefined } as any });
@@ -80,7 +81,7 @@ export function NotificationPopup() {
       <DialogContent className="sm:max-w-md" onPointerDownOutside={(e) => e.preventDefault()} onEscapeKeyDown={(e) => e.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {chatDoRobo ? <Bot className="h-5 w-5 text-primary" /> : <Megaphone className="h-5 w-5 text-primary" />}
+            {current.type === "robo_chama_operador" ? <Bot className="h-5 w-5 text-primary" /> : <Megaphone className="h-5 w-5 text-primary" />}
             {current.title}
           </DialogTitle>
           <DialogDescription className="whitespace-pre-wrap pt-2 text-foreground">

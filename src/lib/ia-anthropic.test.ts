@@ -86,3 +86,13 @@ test("limparJson tira cercas e texto em volta", () => {
   assert.equal(limparJson('Segue: {"a":{"b":2}} ok'), '{"a":{"b":2}}');
   assert.equal(limparJson("nada"), "nada");
 });
+
+import { expect as _e, test as _t } from "bun:test";
+import { motivoErroIa } from "./ia-anthropic";
+_t("motivoErroIa explica o erro da Anthropic", () => {
+  _e(motivoErroIa(400, JSON.stringify({ error: { message: "Your credit balance is too low to access the Anthropic API." } }))).toMatch(/Créditos da IA esgotados/);
+  _e(motivoErroIa(401, "{}")).toMatch(/Chave da IA inválida/);
+  _e(motivoErroIa(529, JSON.stringify({ error: { message: "Overloaded" } }))).toMatch(/sobrecarregada/);
+  _e(motivoErroIa(404, JSON.stringify({ error: { message: "model: claude-x not found" } }))).toMatch(/Modelo de IA/);
+  _e(motivoErroIa(500, "oops")).toBe("Erro no serviço de IA (500).");
+});

@@ -51,3 +51,12 @@ describe("classificarStatusEstoque", () => {
   });
 });
 
+
+import { expect as _e, test as _t } from "bun:test";
+import { variantesPlaca } from "./estoque-kpis";
+_t("variantesPlaca: Mercosul ↔ antiga", () => {
+  _e(variantesPlaca("SYX4E66")).toEqual(["SYX4E66", "SYX4466"]);
+  _e(variantesPlaca("syx-4466")).toEqual(["SYX4466", "SYX4E66"]);
+  _e(variantesPlaca("ABC1K23")).toEqual(["ABC1K23"]);
+  _e(variantesPlaca("")).toEqual([]);
+});

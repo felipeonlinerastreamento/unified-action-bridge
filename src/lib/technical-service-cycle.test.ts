@@ -1,13 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
-    assert.equal(protocolPrefix({ protocol: "11071", clientName: "Raja Aluguel" }), "Protocolo: #11071\nCliente: Raja Aluguel");
+    assert.equal(protocolPrefix({ protocol: "11071", clientName: "Raja Aluguel" }), "Número do protocolo: #11071\nCliente: Raja Aluguel");
   });
   it("cabeçalho não pode ser removido nem duplicado", () => {
-    const p = "Protocolo: #11071\nCliente: Raja Aluguel";
+    const p = "Número do protocolo: #11071\nCliente: Raja Aluguel";
     assert.equal(ensureProtocolPrefix("trocar chip", p), `${p}\ntrocar chip`);
     assert.equal(ensureProtocolPrefix(`Protocolo: #1\nCliente: X\ntrocar chip`, p), `${p}\ntrocar chip`);
     assert.equal(ensureProtocolPrefix(`Protocolo #1 – antigo\ntrocar chip`, p), `${p}\ntrocar chip`);
@@ -41,5 +41,49 @@ describe("ciclo do serviço técnico", () => {
     assert.equal(canFinalizeProtocol({ isManager: false, reason: "justificativa longa" }), false);
     assert.equal(canFinalizeProtocol({ isManager: true, reason: "curta" }), false);
     assert.equal(canFinalizeProtocol({ isManager: true, reason: "cliente pediu por telefone" }), true);
+  });
+});
+
+import { separarCabecalho } from "./technical-service-cycle";
+describe("cabeçalho do Seu Instalador", () => {
+  it("separa e repõe o cabeçalho mesmo depois de outra linha", () => {
+    const p = "Número do protocolo: #00012\nCliente: ACME";
+    assert.equal(ensureProtocolPrefix(`Técnico sugerido: João\n${p}\n• Placa: ABC1D23`, p), `${p}\nTécnico sugerido: João\n• Placa: ABC1D23`);
+    assert.deepEqual(separarCabecalho(`${p}\n• Placa: ABC1D23`), { cabecalho: p, resto: "• Placa: ABC1D23" });
+  });
+});
+
+describe("Agendamento fica a resolver", () => {
+  it("só a categoria Agendamento trava em a resolver", () => {
+    assert.equal(categoriaTravaAResolver("Agendamento"), true);
+    assert.equal(categoriaTravaAResolver(" agendamento "), true);
+    assert.equal(categoriaTravaAResolver("Envio correio/Agendamento"), false);
+    assert.equal(categoriaTravaAResolver("Teste de Equipamento"), false);
+    assert.equal(categoriaTravaAResolver(null), false);
+  });
+});
+
+describe("busca do protocolo de abertura", () => {
+  it("número busca o protocolo por igualdade (protocol_number é inteiro)", () => {
+    assert.equal(filtroBuscaProtocolo("12426"), "protocol_number.eq.12426,plate.ilike.%12426%,contact_name.ilike.%12426%");
+    assert.equal(filtroBuscaProtocolo("#12426")?.startsWith("protocol_number.eq.12426,"), true);
+  });
+  it("placa ou nome não usa protocol_number; placa com hífen também busca sem", () => {
+    assert.equal(filtroBuscaProtocolo("UAG-7F62"), "plate.ilike.%UAG-7F62%,contact_name.ilike.%UAG-7F62%,plate.ilike.%UAG7F62%");
+    assert.equal(filtroBuscaProtocolo("Via, (x)"), "plate.ilike.%Via x%,contact_name.ilike.%Via x%,plate.ilike.%Viax%");
+    assert.equal(filtroBuscaProtocolo("   "), null);
+  });
+});
+
+describe("seleção automática do protocolo", () => {
+  const lista = [{ id: "a", protocol_number: 12426 }, { id: "b", protocol_number: 124260 }];
+  it("número exato seleciona", () => {
+    assert.equal(protocoloExato("12426", lista)?.id, "a");
+    assert.equal(protocoloExato(" #12426 ", lista)?.id, "a");
+  });
+  it("número parcial, placa ou nada não selecionam", () => {
+    assert.equal(protocoloExato("1242", lista), null);
+    assert.equal(protocoloExato("UAG7F62", lista), null);
+    assert.equal(protocoloExato("12426", []), null);
   });
 });

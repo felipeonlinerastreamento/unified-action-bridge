@@ -1,4 +1,5 @@
-// Central de Agendamento em Kanban: conversas dos dois números em colunas editáveis.
+// Kanban de conversas em colunas editáveis: quadro "agendamento" (Central de Agendamento, os dois números) e
+// quadro "chat" (menu Chat). Cada quadro tem colunas próprias e a conversa guarda a coluna de cada quadro.
 // Arrastar o cartão muda a coluna; clicar abre a conversa na lista.
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -23,33 +24,40 @@ function tempoDesde(iso?: string) {
   return `${Math.floor(h / 24)} d`;
 }
 
-export function useColunasKanban() {
+export type QuadroKanban = "agendamento" | "chat";
+const CAMPO_DO_QUADRO: Record<QuadroKanban, { coluna: string; chat: string }> = {
+  agendamento: { coluna: "kanban_coluna_id", chat: "kanbanColunaId" },
+  chat: { coluna: "kanban_chat_coluna_id", chat: "kanbanChatColunaId" },
+};
+
+export function useColunasKanban(quadro: QuadroKanban = "agendamento") {
   return useQuery({
-    queryKey: ["agendamento-kanban-colunas"],
+    queryKey: ["agendamento-kanban-colunas", quadro],
     queryFn: async () => {
-      const { data, error } = await db.from("agendamento_kanban_colunas").select("id, nome, cor, ordem, ativo").eq("ativo", true).order("ordem");
+      const { data, error } = await db.from("agendamento_kanban_colunas").select("id, nome, cor, ordem, ativo").eq("ativo", true).eq("quadro", quadro).order("ordem");
       if (error) throw error;
       return (data || []) as ColunaKanban[];
     },
   });
 }
 
-export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar }: { chats: any[]; onAbrir: (id: string) => void; onMovido: () => void; onFinalizar?: (id: string) => void }) {
+export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar, quadro = "agendamento" }: { chats: any[]; onAbrir: (id: string) => void; onMovido: () => void; onFinalizar?: (id: string) => void; quadro?: QuadroKanban }) {
   const qc = useQueryClient();
-  const { data: colunas = [], isLoading } = useColunasKanban();
+  const { data: colunas = [], isLoading } = useColunasKanban(quadro);
+  const campo = CAMPO_DO_QUADRO[quadro];
   const [editar, setEditar] = useState(false);
   const [sobre, setSobre] = useState<string | null>(null);
   const [movendo, setMovendo] = useState<Record<string, string>>({});
 
   const chatsComMovimento = useMemo(
-    () => chats.map((c) => (movendo[c.attendanceId] ? { ...c, kanbanColunaId: movendo[c.attendanceId] } : c)),
-    [chats, movendo],
+    () => chats.map((c) => ({ ...c, kanbanColunaId: movendo[c.attendanceId] ?? c[campo.chat] ?? null })),
+    [chats, movendo, campo.chat],
   );
   const grupos = useMemo(() => agruparPorColuna(colunas, chatsComMovimento), [colunas, chatsComMovimento]);
 
   const mover = async (chatId: string, colunaId: string) => {
     setMovendo((m) => ({ ...m, [chatId]: colunaId }));
-    const { error } = await db.from("zapi_chats").update({ kanban_coluna_id: colunaId }).eq("id", chatId);
+    const { error } = await db.from("zapi_chats").update({ [campo.coluna]: colunaId }).eq("id", chatId);
     if (error) {
       toast.error(error.message);
       setMovendo((m) => { const n = { ...m }; delete n[chatId]; return n; });
@@ -132,12 +140,12 @@ export function AgendamentoKanban({ chats, onAbrir, onMovido, onFinalizar }: { c
           ))}
         </div>
       )}
-      <EditarColunas aberto={editar} onFechar={() => setEditar(false)} colunas={colunas} onSalvo={() => qc.invalidateQueries({ queryKey: ["agendamento-kanban-colunas"] })} />
+      <EditarColunas quadro={quadro} aberto={editar} onFechar={() => setEditar(false)} colunas={colunas} onSalvo={() => qc.invalidateQueries({ queryKey: ["agendamento-kanban-colunas"] })} />
     </div>
   );
 }
 
-function EditarColunas({ aberto, onFechar, colunas, onSalvo }: { aberto: boolean; onFechar: () => void; colunas: ColunaKanban[]; onSalvo: () => void }) {
+function EditarColunas({ quadro, aberto, onFechar, colunas, onSalvo }: { quadro: QuadroKanban; aberto: boolean; onFechar: () => void; colunas: ColunaKanban[]; onSalvo: () => void }) {
   const [nova, setNova] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const executar = async (fn: () => Promise<{ error: any }>) => {
@@ -170,7 +178,7 @@ function EditarColunas({ aberto, onFechar, colunas, onSalvo }: { aberto: boolean
   const adicionar = () => {
     if (!nova.trim()) return;
     const ordem = Math.max(0, ...colunas.map((c) => c.ordem)) + 1;
-    void executar(() => db.from("agendamento_kanban_colunas").insert({ nome: nova.trim().slice(0, 60), cor: "slate", ordem }));
+    void executar(() => db.from("agendamento_kanban_colunas").insert({ nome: nova.trim().slice(0, 60), cor: "slate", ordem, quadro }));
     setNova("");
   };
   return (

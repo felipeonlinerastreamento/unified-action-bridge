@@ -9,6 +9,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { ReportKpiCard } from "@/components/relatorios/report-kpi-card";
+import { ROTULO_CES, resumoCes } from "@/lib/ces";
 import { exportToCSV } from "@/components/relatorios/export-utils";
 import { Loader2, Star, Download, MessageSquare, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,8 +20,15 @@ interface Props {
   operatorFilter?: string;
 }
 
+/** Início do CES (migração 0141 aplicada em 10/12/2026): avaliações anteriores nunca tiveram a pergunta de esforço. */
+const CES_INICIO = "2026-12-10T03:50:00Z";
+type Respondeu = "todas" | "as_duas" | "so_ces" | "so_csat";
+const respondeuDe = (r: any): Exclude<Respondeu, "todas"> | null =>
+  r.score != null && r.ces_score != null ? "as_duas" : r.ces_score != null ? "so_ces" : r.score != null ? "so_csat" : null;
+
 export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
   const [scoreFilter, setScoreFilter] = useState<number | null>(null);
+  const [respondeu, setRespondeu] = useState<Respondeu>("todas");
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["csat-report", dateFrom, dateTo, operatorFilter],
@@ -39,20 +47,29 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
   });
 
   const stats = useMemo(() => {
-    const total = rows.length;
+    // Com o CES primeiro, uma linha pode ter só o CES (cliente não respondeu o CSAT).
+    const comNota = rows.filter((r: any) => r.score != null);
+    const total = comNota.length;
     const counts = { 1: 0, 2: 0, 3: 0 } as Record<number, number>;
     let sum = 0;
-    for (const r of rows) {
+    for (const r of comNota) {
       counts[r.score] = (counts[r.score] || 0) + 1;
       sum += Number(r.score) || 0;
     }
     const avg = total ? sum / total : 0;
-    return { total, counts, avg };
+    // Só as avaliações depois que o CES passou a ser perguntado entram na conta das "duas".
+    const desdeCes = rows.filter((r: any) => r.created_at >= CES_INICIO);
+    const asDuas = desdeCes.filter((r: any) => respondeuDe(r) === "as_duas").length;
+    const soCes = desdeCes.filter((r: any) => respondeuDe(r) === "so_ces").length;
+    const soCsat = desdeCes.filter((r: any) => respondeuDe(r) === "so_csat").length;
+    return { total, counts, avg, ces: resumoCes(rows), duas: { base: desdeCes.length, asDuas, soCes, soCsat } };
   }, [rows]);
 
   const filteredRows = useMemo(
-    () => (scoreFilter == null ? rows : rows.filter((r: any) => Number(r.score) === scoreFilter)),
-    [rows, scoreFilter],
+    () => rows
+      .filter((r: any) => scoreFilter == null || Number(r.score) === scoreFilter)
+      .filter((r: any) => respondeu === "todas" || respondeuDe(r) === respondeu),
+    [rows, scoreFilter, respondeu],
   );
 
   const handleExport = () => {
@@ -63,8 +80,9 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
         Telefone: r.phone || "",
         Operador: r.operator_name || "",
         Protocolo: r.protocol || "",
-        Nota: r.score,
-        Avaliação: r.score_label,
+        Nota: r.score ?? "",
+        Avaliação: r.score_label || (r.score == null ? "Não respondeu" : ""),
+        "CES (1 a 7)": r.ces_score ?? (r.created_at < CES_INICIO ? "Antes do CES" : "Não respondeu"),
       })),
       `csat_${dateFrom}_${dateTo}`,
     );
@@ -99,6 +117,26 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
 
   return (
     <div className="space-y-4">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div><ReportKpiCard title="CES — esforço médio (1 a 7)" value={stats.ces.media != null ? stats.ces.media.toFixed(2) : "—"} icon={Star} subtitle="7 = muito fácil para o cliente" /></div>
+        <div><ReportKpiCard title="Respostas de CES" value={stats.ces.total} icon={Star} /></div>
+        <div><ReportKpiCard title="Acharam fácil (5 a 7)" value={stats.ces.pctFacil != null ? `${Math.round(stats.ces.pctFacil * 100)}%` : "—"} icon={Star} /></div>
+        <div><ReportKpiCard title="Acharam difícil (1 a 3)" value={stats.ces.pctDificil != null ? `${Math.round(stats.ces.pctDificil * 100)}%` : "—"} icon={Star} /></div>
+      </div>
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <button type="button" onClick={() => setRespondeu((x) => (x === "as_duas" ? "todas" : "as_duas"))} className={kpiBtnClass(respondeu === "as_duas")}>
+          <ReportKpiCard title="Responderam as duas (CES + CSAT)" value={stats.duas.asDuas} icon={Star} subtitle={stats.duas.base ? `${Math.round((stats.duas.asDuas / stats.duas.base) * 100)}% desde 10/12` : "desde 10/12"} />
+        </button>
+        <button type="button" onClick={() => setRespondeu((x) => (x === "so_ces" ? "todas" : "so_ces"))} className={kpiBtnClass(respondeu === "so_ces")}>
+          <ReportKpiCard title="Só o CES (não deram a nota do CSAT)" value={stats.duas.soCes} icon={Star} subtitle={stats.duas.base ? `${Math.round((stats.duas.soCes / stats.duas.base) * 100)}% desde 10/12` : "desde 10/12"} />
+        </button>
+        <button type="button" onClick={() => setRespondeu((x) => (x === "so_csat" ? "todas" : "so_csat"))} className={kpiBtnClass(respondeu === "so_csat")}>
+          <ReportKpiCard title="Só o CSAT" value={stats.duas.soCsat} icon={Star} subtitle={stats.duas.base ? `${Math.round((stats.duas.soCsat / stats.duas.base) * 100)}% desde 10/12` : "desde 10/12"} />
+        </button>
+        <div><ReportKpiCard title="Avaliações desde o CES" value={stats.duas.base} icon={Star} subtitle="CES perguntado a partir de 10/12/2026" /></div>
+      </div>
+
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div><ReportKpiCard title="Total respostas" value={stats.total} icon={Star} /></div>
         <div><ReportKpiCard title="Nota média" value={stats.avg.toFixed(2)} icon={Star} /></div>
@@ -117,6 +155,12 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
         <CardHeader className="flex flex-row items-center justify-between">
           <div className="flex items-center gap-2">
             <CardTitle className="text-base">Histórico de avaliações</CardTitle>
+            {respondeu !== "todas" && (
+              <Badge variant="outline" className="gap-1">
+                {({ as_duas: "Responderam as duas", so_ces: "Só o CES", so_csat: "Só o CSAT" } as const)[respondeu]}
+                <button onClick={() => setRespondeu("todas")} className="ml-1" aria-label="Limpar filtro"><X className="h-3 w-3" /></button>
+              </Badge>
+            )}
             {scoreFilter != null && (
               <Badge variant="outline" className="gap-1">
                 Filtro: {labelBadge(scoreFilter)}
@@ -145,6 +189,7 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
                   <TableHead>Operador</TableHead>
                   <TableHead>Protocolo</TableHead>
                   <TableHead>Avaliação</TableHead>
+                  <TableHead>CES</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
@@ -156,7 +201,12 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
                     <TableCell className="text-xs">{r.phone || "—"}</TableCell>
                     <TableCell>{r.operator_name || "—"}</TableCell>
                     <TableCell className="text-xs font-mono">{r.protocol || "—"}</TableCell>
-                    <TableCell>{labelBadge(r.score)}</TableCell>
+                    <TableCell>{r.score != null ? labelBadge(r.score) : <span className="text-xs text-muted-foreground">Não respondeu</span>}</TableCell>
+                    <TableCell className="text-xs" title={r.ces_score ? ROTULO_CES[r.ces_score] : undefined}>
+                      {r.ces_score
+                        ? `${r.ces_score} · ${ROTULO_CES[r.ces_score]}`
+                        : <span className="text-muted-foreground">{r.created_at < CES_INICIO ? "Antes do CES" : "Não respondeu"}</span>}
+                    </TableCell>
                     <TableCell className="text-right">
                       {r.chat_id ? (
                         <Button asChild size="sm" variant="ghost" title="Abrir conversa">

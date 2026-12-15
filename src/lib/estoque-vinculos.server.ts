@@ -2,24 +2,63 @@
 // Gravam no GSystem, atualizam o espelho (gsystem_equipamentos) e registram em gsystem_vinculos_historico.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { normalizePlate } from "@/lib/estoque-kpis";
+import { normalizePlate, variantesPlaca } from "@/lib/estoque-kpis";
 
 export function listFrom(res: any): any[] {
   if (Array.isArray(res)) return res;
   return res?.Items ?? res?.items ?? res?.Data ?? res?.data ?? [];
 }
 
-export async function findVeiculoByPlaca(placa: string) {
+export async function findVeiculoByPlaca(placa: string, opts: { completarPelaLista?: boolean } = {}) {
   const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
-  const target = normalizePlate(placa);
-  const res = await gsystemApiFetch(`/veiculos?Placa=${encodeURIComponent(target)}`);
-  let list = listFrom(res);
-  let v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === target);
-  if (!v) {
-    list = listFrom(await gsystemApiFetch("/veiculos"));
-    v = list.find((x: any) => normalizePlate(x?.Placa ?? "") === target);
+  // Procura a placa como digitada e na outra forma (antiga ↔ Mercosul); a digitada tem preferência.
+  const alvos = variantesPlaca(placa);
+  if (!alvos.length) return null;
+  // A mesma placa pode ter mais de um cadastro (veículo antigo/inativo e o atual): prefere o que tem
+  // equipamento e não está inativo; depois a placa como digitada.
+  const achar = (list: any[]) => melhorVeiculo(list, alvos);
+  let v = achar(listFrom(await gsystemApiFetch(`/veiculos?Placa=${alvos.map(encodeURIComponent).join("+")}`)));
+  if (!v) v = achar(listFrom(await gsystemApiFetch(`/veiculos?Busca=${encodeURIComponent(alvos[0])}`)));
+  // A consulta filtrada pode vir sem o equipamento: completa pela lista paginada (a mesma do Estoque).
+  if (opts.completarPelaLista && (!v || !v.Equipamento)) {
+    const daLista = await veiculoNaListaPaginada(alvos);
+    if (daLista) v = v ? { ...daLista, ...v, Equipamento: v.Equipamento || daLista.Equipamento, EquipamentoSecundario: v.EquipamentoSecundario || daLista.EquipamentoSecundario } : daLista;
   }
   return v ?? null;
+}
+
+/** Entre os cadastros com a placa, o melhor: com equipamento, não inativo, placa como digitada. */
+export function melhorVeiculo(lista: any[], alvos: string[]): any | null {
+  const nota = (x: any) => {
+    const i = alvos.indexOf(normalizePlate(x?.Placa ?? ""));
+    if (i < 0) return -1;
+    const inativo = /inativ|cancel|exclu|desativ/i.test(String(x?.Status ?? ""));
+    return (x?.Equipamento ? 100 : 0) + (inativo ? 0 : 10) + (alvos.length - i);
+  };
+  let melhor: any = null;
+  let n = -1;
+  for (const x of lista) {
+    const k = nota(x);
+    if (k > n) { n = k; melhor = x; }
+  }
+  return n >= 0 ? melhor : null;
+}
+
+/** Percorre a lista de veículos do GSystem (páginas de 100, como o mapa de placas do Estoque) até achar a placa. */
+async function veiculoNaListaPaginada(alvos: string[]): Promise<any | null> {
+  const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+  let cursor: string | undefined;
+  for (let pagina = 0; pagina < 200; pagina++) {
+    const qs = new URLSearchParams({ Limit: "100" });
+    if (cursor) qs.set("Cursor", cursor);
+    const res: any = await gsystemApiFetch(`/veiculos?${qs.toString()}`);
+    const lista = listFrom(res);
+    const v = melhorVeiculo(lista, alvos);
+    if (v?.Equipamento) return v;
+    cursor = Array.isArray(res) ? undefined : (res?.Pagination?.NextCursor ?? res?.pagination?.nextCursor ?? undefined);
+    if (!cursor || !lista.length) return null;
+  }
+  return null;
 }
 
 export function equipId(e: any): string {
@@ -28,6 +67,30 @@ export function equipId(e: any): string {
   return String(e);
 }
 
+
+/**
+ * Corpo do PUT /veiculos/{key} do GSystem (VeiculoAtualizacao): Tipo, Placa, Marca, Modelo, Cor, anos, Renavam e
+ * Chassi do veículo atual; Plano e Periodicidade obrigatórios e null; Cliente, vencimento e mensalidade não vão
+ * (não podem ser alterados). Mandar o veículo inteiro como veio da consulta dava erro 500.
+ */
+export function corpoAtualizacaoVeiculo(v: any, extra: Record<string, unknown>) {
+  const texto = (x: any) => (x == null ? null : typeof x === "object" ? String(x.DisplayName ?? x.Nome ?? x.Codigo ?? "") || null : String(x));
+  const ano = (x: any) => (x == null || x === "" ? null : Number(x));
+  return {
+    Tipo: texto(v.Tipo),
+    Placa: v.Placa ?? null,
+    Marca: texto(v.Marca),
+    Modelo: texto(v.Modelo),
+    Cor: texto(v.Cor),
+    AnoFabricacao: ano(v.AnoFabricacao),
+    AnoModelo: ano(v.AnoModelo),
+    Renavam: v.Renavam ?? null,
+    Chassi: v.Chassi ?? null,
+    Plano: null,
+    Periodicidade: null,
+    ...extra,
+  };
+}
 
 export async function vincularPlacaCore(
   supabase: SupabaseClient<any>,
@@ -69,8 +132,14 @@ export async function vincularPlacaCore(
       } else if (equipId(v[field]) !== serie) {
         throw new Error("Este equipamento não está vinculado a essa placa no GSystem.");
       }
-      const body = { ...v, [field]: data.operacao === "vincular" ? serie : null };
+      const body = corpoAtualizacaoVeiculo(v, { [field]: data.operacao === "vincular" ? serie : null });
       await gsystemApiFetch(`/veiculos/${encodeURIComponent(vKey)}`, "PUT", body);
+      // A API não documenta o campo do equipamento no PUT: confere se gravou de fato.
+      const depois = await findVeiculoByPlaca(data.placa);
+      const agora = depois ? equipId(depois[field]) : "";
+      if (data.operacao === "vincular" ? agora !== serie : agora === serie) {
+        throw new Error(`O GSystem aceitou a alteração do veículo, mas o equipamento não ficou ${data.operacao === "vincular" ? "vinculado" : "desvinculado"}. Faça o vínculo no GSystem e avise o suporte do Gestão.`);
+      }
 
       const newRaw = { ...raw, Status: data.operacao === "vincular" ? "Vinculado" : (raw.Chip ? "Disponível" : "Sem_Chip"), Placa: data.operacao === "vincular" ? log.placa : null };
       await supabaseAdmin.from("gsystem_equipamentos").update({ raw: newRaw }).eq("codigo", Number(data.codigo));
