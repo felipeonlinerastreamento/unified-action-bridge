@@ -91,16 +91,37 @@ export function pedeRetornoPrevisto(serviceType: string | null | undefined): boo
  * mudar o setor, os chamados abertos de outros setores (ex.: Agendamento) com
  * item pendente de liberação ou retorno previsto de retirada.
  */
-export function naFilaDoLaboratorio(t: {
+export type ChamadoFilaLab = {
   sector?: string | null;
   status?: string | null;
   retorno_previsto?: string | null;
   liberacao_items?: { status: string }[] | null;
-}): boolean {
-  if (String(t.sector || "").toLowerCase().includes("laborat")) return true;
+  /** Laboratório concluiu a parte dele (liberou o último item ou clicou em concluir). */
+  laboratorio_concluido_at?: string | null;
+};
+
+const ehSetorLaboratorio = (s?: string | null) => String(s || "").toLowerCase().includes("laborat");
+
+export function naFilaDoLaboratorio(t: ChamadoFilaLab): boolean {
+  if (ehSetorLaboratorio(t.sector)) return true;
   if (t.status === "finalizado") return false;
   if ((t.liberacao_items || []).some((i) => i.status === "pendente")) return true;
+  if (t.laboratorio_concluido_at) return false;
   return !!t.retorno_previsto;
+}
+
+/**
+ * O Laboratório é corresponsável pelo chamado de outro setor (ex.: Agendamento)
+ * enquanto ele está na fila do Laboratório. Concluída a parte do Laboratório,
+ * ele sai de corresponsável e o chamado segue só com o setor dono.
+ */
+export function laboratorioCorresponsavel(t: ChamadoFilaLab): boolean {
+  return !ehSetorLaboratorio(t.sector) && naFilaDoLaboratorio(t);
+}
+
+/** Laboratório pode concluir a parte dele: é corresponsável e não há item pendente para liberar. */
+export function podeConcluirParteLaboratorio(t: ChamadoFilaLab): boolean {
+  return laboratorioCorresponsavel(t) && !(t.liberacao_items || []).some((i) => i.status === "pendente");
 }
 
 /** Filtro de setor da lista de Atendimentos (Laboratório inclui os chamados compartilhados). */

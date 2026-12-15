@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
@@ -50,5 +50,15 @@ describe("cabeçalho do Seu Instalador", () => {
     const p = "Número do protocolo: #00012\nCliente: ACME";
     assert.equal(ensureProtocolPrefix(`Técnico sugerido: João\n${p}\n• Placa: ABC1D23`, p), `${p}\nTécnico sugerido: João\n• Placa: ABC1D23`);
     assert.deepEqual(separarCabecalho(`${p}\n• Placa: ABC1D23`), { cabecalho: p, resto: "• Placa: ABC1D23" });
+  });
+});
+
+describe("Agendamento fica a resolver", () => {
+  it("só a categoria Agendamento trava em a resolver", () => {
+    assert.equal(categoriaTravaAResolver("Agendamento"), true);
+    assert.equal(categoriaTravaAResolver(" agendamento "), true);
+    assert.equal(categoriaTravaAResolver("Envio correio/Agendamento"), false);
+    assert.equal(categoriaTravaAResolver("Teste de Equipamento"), false);
+    assert.equal(categoriaTravaAResolver(null), false);
   });
 });

@@ -1,3 +1,4 @@
+import { categoriaTravaAResolver } from "@/lib/technical-service-cycle";
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
@@ -2385,6 +2386,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       if (tipoPendencia) {
         const found = tiposPendencia.find((t) => t.Key === tipoPendencia);
         resolvedCategoryLabel = found?.Descricao || tipoPendencia;
+      }
+
+      // Agendamento de serviço técnico: o atendimento não finaliza o chamado; ele fica
+      // "A resolver" até o setor de teste finalizar (teste "Serviço concluído" com este protocolo).
+      if (!linkedId && categoriaTravaAResolver(resolvedCategoryLabel || (currentTicket as any)?.category)) {
+        pendingResolve = true;
+        status = "A resolver";
       }
 
       // Snapshot de sub-item e modelo de equipamento (capturados do header da Central)
