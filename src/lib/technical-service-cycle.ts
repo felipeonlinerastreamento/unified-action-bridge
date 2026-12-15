@@ -80,6 +80,14 @@ export function filtroBuscaProtocolo(texto: string): string | null {
   return partes.join(",");
 }
 
+/** Protocolo da lista cujo número é exatamente o digitado (com ou sem #), para selecionar sem clique. */
+export function protocoloExato<T extends { protocol_number: string | number }>(texto: string, lista: T[]): T | null {
+  const n = texto.trim().replace(/^#/, "").trim();
+  if (!/^\d{1,9}$/.test(n)) return null;
+  const achados = lista.filter((r) => String(r.protocol_number) === String(Number(n)));
+  return achados.length === 1 ? achados[0] : null;
+}
+
 export type TestResult = "parcial" | "concluido";
 /** Efeito do resultado do teste no protocolo original. */
 export function protocolAfterTest(result: TestResult): { finalize: boolean; stage: TechStage | null } {

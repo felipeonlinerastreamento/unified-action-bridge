@@ -6494,7 +6494,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   toast.error(err);
                   return;
                 }
-                if (!teProtocolo) { toast.error("Informe o protocolo de abertura do serviço."); return; }
+                if (!teProtocolo) { toast.error("Selecione o protocolo de abertura do serviço: digite o número e clique nele na lista."); return; }
                 if (!teResultado) { toast.error("Escolha o resultado do teste: Teste parcial ou Serviço concluído."); return; }
                 setShowTeDialog(false);
                 setShowFinalizeConfirm(true);
