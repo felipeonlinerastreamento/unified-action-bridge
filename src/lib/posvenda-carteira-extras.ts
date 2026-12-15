@@ -160,5 +160,5 @@ export function diasDesde(data: string | null, hoje: string): number | null {
 export const SEGMENTOS_SUGERIDOS = [
   "Agronegócio", "Construção civil", "Distribuição", "Indústria", "Locadora de veículos", "Logística",
   "Mineração", "Órgão público", "Saneamento e energia", "Serviços", "Transporte de cargas",
-  "Transporte de passageiros", "Varejo", "Outros",
+  "Transporte de passageiros", "Varejo", "Outros", "A definir",
 ];

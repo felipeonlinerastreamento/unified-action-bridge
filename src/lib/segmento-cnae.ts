@@ -8,6 +8,16 @@
  * Puro (sem banco nem rede) para ficar testável.
  */
 
+/**
+ * Segmento gravado quando não dá para descobrir pelo CNPJ (sem CNPJ, CPF, CNPJ não encontrado
+ * ou atividade sem correspondência). Conta como atualização de quem fez; depois alguém troca
+ * pelo segmento certo (e isso conta de novo).
+ */
+export const SEGMENTO_A_DEFINIR = "A definir";
+
+/** Segmento vazio (para gravar "A definir" no lugar). */
+export const semSegmento = (s: string | null | undefined) => !String(s ?? "").trim();
+
 export const soDigitosCnpj = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
 
 /** CNPJ com 14 dígitos (CPF ou incompleto não consulta). */

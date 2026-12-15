@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   chavePeriodo, cnpjConsultavel, lerRespostaCnpj, normalizarCnae, periodosEntre, segmentoPorCnae,
-  serieSegmentoPorPessoa, SEM_AUTOR, type EventoSegmento,
+  serieSegmentoPorPessoa, SEM_AUTOR, SEGMENTO_A_DEFINIR, semSegmento, type EventoSegmento,
 } from "./segmento-cnae";
 import { SEGMENTOS_SUGERIDOS } from "./posvenda-carteira-extras";
 
@@ -87,5 +87,14 @@ describe("serieSegmentoPorPessoa", () => {
       { periodo: "2026-12-15", total: 1, Ana: 0, Bruno: 1, [SEM_AUTOR]: 0 },
     ]);
     assert.deepEqual(s.ranking[0], { pessoa: "Ana", total: 2, empresas: 2 });
+  });
+});
+
+describe("A definir", () => {
+  it("vazio vira A definir; A definir já é um segmento da lista", () => {
+    assert.equal(semSegmento(null), true);
+    assert.equal(semSegmento("  "), true);
+    assert.equal(semSegmento(SEGMENTO_A_DEFINIR), false);
+    assert.ok(SEGMENTOS_SUGERIDOS.includes(SEGMENTO_A_DEFINIR));
   });
 });
