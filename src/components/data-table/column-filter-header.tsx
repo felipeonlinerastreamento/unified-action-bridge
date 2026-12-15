@@ -47,6 +47,9 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
     [state.rows, state.columns, state.filters, column.id],
   );
   const [text, setText] = useState(current?.text ?? "");
+  const [de, setDe] = useState(current?.de ?? "");
+  const [ate, setAte] = useState(current?.ate ?? "");
+  const rotulo = column.optionLabel ?? ((k: string) => k);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(
     () => new Set(current?.values ?? options.map((o) => o.value)),
@@ -54,7 +57,8 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
 
   const shown = useMemo(() => {
     const s = normalize(search);
-    return (s ? options.filter((o) => normalize(o.value).includes(s)) : options).slice(0, MAX_OPTIONS);
+    return (s ? options.filter((o) => normalize(o.value).includes(s) || normalize(rotulo(o.value)).includes(s)) : options).slice(0, MAX_OPTIONS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, search]);
 
   const allShownChecked = shown.length > 0 && shown.every((o) => selected.has(o.value));
@@ -73,9 +77,13 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
 
   const apply = () => {
     const allSelected = options.every((o) => selected.has(o.value));
-    const values = allSelected ? undefined : [...selected];
+    const values = allSelected || selected.size === 0 ? undefined : [...selected];
     const t = text.trim();
-    state.setFilter(column.id, t || values ? { text: t || undefined, values } : undefined);
+    const d = column.kind ? de.trim() : "";
+    const a = column.kind ? ate.trim() : "";
+    state.setFilter(column.id, t || values || d || a
+      ? { text: t || undefined, values, de: d || undefined, ate: a || undefined }
+      : undefined);
     onClose();
   };
   const clear = () => { state.setFilter(column.id, undefined); onClose(); };
@@ -83,6 +91,20 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
   return (
     <div className="space-y-2">
       <p className="text-xs font-medium text-muted-foreground">Filtrar “{column.label}”</p>
+      {column.kind && (
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-1">
+            <span className="text-[11px] text-muted-foreground">{column.kind === "date" ? "De (data)" : "De (mínimo)"}</span>
+            <Input type={column.kind === "date" ? "date" : "text"} inputMode={column.kind === "number" ? "decimal" : undefined}
+              value={de} onChange={(e) => setDe(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} className="h-8" />
+          </div>
+          <div className="space-y-1">
+            <span className="text-[11px] text-muted-foreground">{column.kind === "date" ? "Até (data)" : "Até (máximo)"}</span>
+            <Input type={column.kind === "date" ? "date" : "text"} inputMode={column.kind === "number" ? "decimal" : undefined}
+              value={ate} onChange={(e) => setAte(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} className="h-8" />
+          </div>
+        </div>
+      )}
       <Input
         placeholder="Contém o texto…"
         value={text}
@@ -100,7 +122,7 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
           {shown.map((o) => (
             <label key={o.value} className="flex items-center gap-2 text-xs cursor-pointer rounded px-1 py-0.5 hover:bg-muted">
               <Checkbox checked={selected.has(o.value)} onCheckedChange={() => toggle(o.value)} />
-              <span className="flex-1 truncate" title={o.value}>{o.value}</span>
+              <span className="flex-1 truncate" title={rotulo(o.value)}>{rotulo(o.value)}</span>
               <span className="text-muted-foreground">{o.count}</span>
             </label>
           ))}
@@ -112,7 +134,7 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
       </div>
       <div className="flex justify-between gap-2 pt-1">
         <Button variant="ghost" size="sm" onClick={clear}>Limpar</Button>
-        <Button size="sm" onClick={apply} disabled={selected.size === 0 && !text.trim()}>Aplicar</Button>
+        <Button size="sm" onClick={apply} disabled={selected.size === 0 && !text.trim() && !de.trim() && !ate.trim()}>Aplicar</Button>
       </div>
     </div>
   );
