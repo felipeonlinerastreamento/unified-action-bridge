@@ -12,7 +12,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { Loader2, Wand2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { preencherSegmentosCnpjFn, type ResultadoPreenchimento } from "@/lib/segmento-cnpj.functions";
-import { diaSP, serieSegmentoPorPessoa, type Agrupamento, type EventoSegmento } from "@/lib/segmento-cnae";
+import { diaSP, SEGMENTO_A_DEFINIR, serieSegmentoPorPessoa, type Agrupamento, type EventoSegmento } from "@/lib/segmento-cnae";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -38,7 +38,8 @@ export function PreencherSegmentos() {
     setRodando(true);
     setAviso(null);
     parar.current = false;
-    const tentadas = new Set(resultados.map((r) => r.id));
+    // As já gravadas deixam de estar sem segmento; as que deram erro voltam a ser tentadas ao Continuar.
+    const tentadas = new Set<string>();
     try {
       for (let volta = 0; volta < 5000 && !parar.current; volta++) {
         const r = await preencher({ data: { pular: [...tentadas], limite: 6 } });
@@ -58,8 +59,9 @@ export function PreencherSegmentos() {
     }
   };
 
-  const preenchidas = resultados.filter((r) => r.segmento).length;
-  const semSegmento = resultados.filter((r) => !r.segmento).length;
+  const preenchidas = resultados.filter((r) => r.segmento && r.segmento !== SEGMENTO_A_DEFINIR).length;
+  const aDefinir = resultados.filter((r) => r.segmento === SEGMENTO_A_DEFINIR).length;
+  const comErro = resultados.filter((r) => !r.segmento).length;
 
   return (
     <>
@@ -70,18 +72,20 @@ export function PreencherSegmentos() {
         <DialogContent className="max-w-2xl">
           <DialogHeader><DialogTitle>Preencher segmentos pelo CNPJ</DialogTitle></DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Consulta a atividade principal (CNAE) na Receita e preenche <strong>só o campo Segmento</strong> das empresas
-            que têm CNPJ e ainda estão sem segmento. Quem já tem segmento não muda. Fica registrado no Histórico com o seu nome.
+            Preenche <strong>só o campo Segmento</strong> das empresas que estão sem segmento: com CNPJ, pela atividade principal
+            (CNAE) na Receita; sem CNPJ, CPF, CNPJ não encontrado ou atividade sem correspondência, fica <strong>"{SEGMENTO_A_DEFINIR}"</strong>.
+            Quem já tem segmento não muda. Cada empresa fica registrada no Histórico com o seu nome.
           </p>
           <div className="flex flex-wrap gap-2 text-sm">
-            <Badge variant="outline">Preenchidas: {preenchidas}</Badge>
-            <Badge variant="outline">Sem correspondência/erro: {semSegmento}</Badge>
+            <Badge variant="outline">Segmento encontrado: {preenchidas}</Badge>
+            <Badge variant="outline">{SEGMENTO_A_DEFINIR}: {aDefinir}</Badge>
+            {comErro > 0 && <Badge variant="outline" className="text-destructive">Não gravadas (tentar de novo): {comErro}</Badge>}
             {restantes !== null && <Badge variant="outline">Faltam: {restantes}</Badge>}
           </div>
           {aviso && <p className="text-sm text-amber-600">{aviso}</p>}
           <div className="max-h-72 overflow-auto border rounded">
             <Table>
-              <TableHeader><TableRow><TableHead>Empresa</TableHead><TableHead>Segmento</TableHead><TableHead>Atividade / motivo</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Empresa</TableHead><TableHead>Segmento</TableHead><TableHead>Atividade na Receita / motivo</TableHead></TableRow></TableHeader>
               <TableBody>
                 {resultados.length === 0 && <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-6">Clique em Iniciar.</TableCell></TableRow>}
                 {resultados.map((r) => (

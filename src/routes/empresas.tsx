@@ -7,7 +7,7 @@ import { notificacoesDoContato, type NotificacaoContato } from "@/lib/contato-no
 import { useMemo, useState } from "react";
 import { SEGMENTOS_SUGERIDOS } from "@/lib/posvenda-carteira-extras";
 import { buscarSegmentoPorCnpjFn } from "@/lib/segmento-cnpj.functions";
-import { cnpjConsultavel } from "@/lib/segmento-cnae";
+import { cnpjConsultavel, SEGMENTO_A_DEFINIR } from "@/lib/segmento-cnae";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -335,8 +335,9 @@ function EmpresasPage() {
       if (r.segmento) {
         setFormSegmento(r.segmento);
         toast.success(`Segmento preenchido pelo CNPJ: ${r.segmento}. Confira e salve.`);
-      } else if (manual) {
-        toast.warning("A atividade desse CNPJ não tem segmento correspondente; escolha da lista.");
+      } else {
+        if (!formSegmento.trim()) setFormSegmento(SEGMENTO_A_DEFINIR);
+        if (manual) toast.warning(`A atividade desse CNPJ não tem segmento correspondente; ficou "${SEGMENTO_A_DEFINIR}". Escolha da lista se souber.`);
       }
     } catch (e: any) {
       if (manual) toast.error(e?.message ?? "Não foi possível consultar o CNPJ.");
@@ -357,7 +358,8 @@ function EmpresasPage() {
         cnpj: formCnpj.trim() || null,
         phone: formPhone.trim() || null,
         plan_tier: formPlanTier || null,
-        segmento: formSegmento.trim() || null,
+        // Sem segmento: grava "A definir" (conta como atividade de quem salvou no Histórico do Pós-venda).
+        segmento: formSegmento.trim() || SEGMENTO_A_DEFINIR,
         emails,
         contacts,
         instructions: formInstructions.trim(),
@@ -816,7 +818,7 @@ function EmpresasPage() {
                   {segmentosSugeridos.map((s) => <option key={s} value={s} />)}
                 </datalist>
                 {segmentoCnae && <p className="text-[11px] text-muted-foreground">Atividade na Receita: {segmentoCnae}</p>}
-                <p className="text-[11px] text-muted-foreground">Preenchido sozinho pelo CNPJ quando estiver vazio; você pode trocar. Aparece em CRM › Pós-venda › Carteira.</p>
+                <p className="text-[11px] text-muted-foreground">Preenchido sozinho pelo CNPJ quando estiver vazio; sem segmento encontrado fica "{SEGMENTO_A_DEFINIR}". Você pode trocar. Aparece em CRM › Pós-venda › Carteira.</p>
               </div>
 
               <div className="space-y-2">
