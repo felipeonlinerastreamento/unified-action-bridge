@@ -27,6 +27,7 @@ import { lerValorReais } from "@/lib/crm-oportunidade-posvenda";
 import { OportunidadesDoCliente } from "@/components/crm/oportunidade-posvenda";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
+import { EvolucaoSegmentos, PreencherSegmentos } from "@/components/crm/posvenda-segmentos";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -409,6 +410,7 @@ function Carteira({ carteira, hoje, onAbrir }: { carteira: Cli[]; hoje: string; 
           <Search className="h-4 w-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input className="pl-8" placeholder="Buscar cliente ou CNPJ" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        <PreencherSegmentos />
         <TableToolbar state={tabela} fileName="carteira-posvenda" count={linhas.length} />
       </div>
       {extras.error && <p className="text-xs text-destructive">Não foi possível carregar veículos, segmento e último contato: {(extras.error as Error).message}</p>}
@@ -488,6 +490,8 @@ function Painel({ carteira, contatos, hoje }: { carteira: Cli[]; contatos: Conta
 function Historico({ carteira, contatos }: { carteira: Cli[]; contatos: Contato[] }) {
   const nome = useMemo(() => new Map(carteira.map((c) => [c.id, c.nome])), [carteira]);
   return (
+    <div className="space-y-3">
+    <EvolucaoSegmentos />
     <Card>
       <Table>
         <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Cliente</TableHead><TableHead>Roteiro</TableHead><TableHead>Canal</TableHead><TableHead>Resultado</TableHead><TableHead>Resumo</TableHead><TableHead>NPS</TableHead></TableRow></TableHeader>
@@ -507,6 +511,7 @@ function Historico({ carteira, contatos }: { carteira: Cli[]; contatos: Contato[
         </TableBody>
       </Table>
     </Card>
+    </div>
   );
 }
 
