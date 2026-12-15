@@ -2392,6 +2392,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         resolvedCategoryLabel = found?.Descricao || tipoPendencia;
       }
       const lancarOportunidadeAgora = finalizeOportunidade && !linkedId && ehAssuntoComercial(resolvedCategoryLabel);
+      // Dono da oportunidade = operador com quem o chat estava (lido antes de fechar), senão quem finaliza.
+      const responsavelOportunidade: string | null = lancarOportunidadeAgora ? (assignedOperatorId || null) : null;
 
       // Agendamento de serviço técnico: o atendimento não finaliza o chamado; ele fica
       // "A resolver" até o setor de teste finalizar (teste "Serviço concluído" com este protocolo).
@@ -3108,7 +3110,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           console.warn("[Finalize] oportunidade IA falhou:", e?.message),
         );
       }
-      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras };
+      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras, responsavelOportunidade };
     },
     onSuccess: async (result) => {
       const wantFinancial = finalizeFinancial;
@@ -3117,7 +3119,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setFinalizeFinancialNotes("");
       const catFinal = tiposPendencia.find((t) => t.Key === finalizeTipoPendencia)?.Descricao || "";
       const oportunidadeParaLancar = finalizeOportunidade && !linkedTicketId && ehAssuntoComercial(catFinal)
-        ? { observacao: finalizeNotes.trim() }
+        ? { observacao: finalizeNotes.trim(), responsavelId: (result as any)?.responsavelOportunidade || undefined }
         : null;
       setFinalizeOportunidade(false);
       // Ensure a local ticket exists (covers groups / race conditions where
@@ -3211,11 +3213,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           toast.error("Não foi possível lançar a oportunidade no CRM: chamado não encontrado.");
         } else {
           try {
-            await lancarOportunidadeFinalizacao({
+            const r = await lancarOportunidadeFinalizacao({
               data: { ticketId: ticketRef.id, ...oportunidadeParaLancar },
               ...await getAuthHeaders(),
             });
-            toast.success("Oportunidade lançada no CRM — ela fica com você em CRM › Oportunidades.");
+            toast.success(r.responsavelNome
+              ? `Oportunidade lançada no CRM para ${r.responsavelNome} (CRM › Oportunidades).`
+              : "Oportunidade lançada no CRM — ela fica com você em CRM › Oportunidades.");
             queryClient.invalidateQueries({ queryKey: ["crm-opportunities"] });
           } catch (e: any) {
             toast.error(e?.message || "Falha ao lançar a oportunidade no CRM.");

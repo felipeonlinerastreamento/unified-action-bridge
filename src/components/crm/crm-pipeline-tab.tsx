@@ -176,10 +176,9 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
     },
   });
   const { data: owners = [] } = useQuery({
-    queryKey: ["crm-owners"],
-    enabled: isPrivileged,
+    queryKey: ["crm-owners", opps.length],
     queryFn: async () => {
-      const ids = Array.from(new Set(opps.map((o: any) => o.created_by || o.owner_id).filter(Boolean)));
+      const ids = Array.from(new Set(opps.map((o: any) => o.owner_id || o.created_by).filter(Boolean)));
       if (ids.length === 0) return [] as { user_id: string; name: string }[];
       const { data } = await supabase.from("profiles").select("user_id, name").in("user_id", ids);
       return (data as any[]) || [];
@@ -215,11 +214,11 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
     const min = minValue ? Number(minValue) : null;
     const max = maxValue ? Number(maxValue) : null;
     return opps.filter((o: any) => {
-      // Owner scope
-      if (isPrivileged) {
-        if (ownerFilter === "mine" && o.created_by !== user?.id && o.owner_id !== user?.id) return false;
-        if (ownerFilter !== "mine" && ownerFilter !== "all" && o.created_by !== ownerFilter && o.owner_id !== ownerFilter) return false;
-      }
+      // Responsável: por padrão cada operador vê só as oportunidades que estão com ele
+      // (owner; sem owner, quem cadastrou). "Todos" ou uma pessoa no filtro mostram as demais.
+      const dono = o.owner_id || o.created_by;
+      if (ownerFilter === "mine" && dono !== user?.id) return false;
+      if (ownerFilter !== "mine" && ownerFilter !== "all" && dono !== ownerFilter) return false;
       if (categoryFilter !== "all" && o.category_id !== categoryFilter) return false;
       if (statusFilter !== "all" && o.status !== statusFilter) return false;
       const v = Number(o.expected_value || 0);
@@ -658,10 +657,20 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
             <Input value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="h-9 pl-8"
               placeholder="Buscar por título, contato, empresa, telefone ou CNPJ..." />
           </div>
+          <Select value={ownerFilter} onValueChange={setOwnerFilter}>
+            <SelectTrigger className="h-9 text-xs w-[190px]" title="Responsável"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="mine">Minhas oportunidades</SelectItem>
+              <SelectItem value="all">Todos</SelectItem>
+              {owners.filter((o: any) => o.user_id !== user?.id).map((o: any) => (
+                <SelectItem key={o.user_id} value={o.user_id}>{o.name || o.user_id.slice(0, 8)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Button size="sm" variant={moreFilters ? "secondary" : "outline"} onClick={() => setMoreFilters((v) => !v)}>
             <SlidersHorizontal className="h-4 w-4 mr-1" /> Mais filtros
           </Button>
-          {(searchTerm || categoryFilter !== "all" || statusFilter !== "all" || minValue || maxValue || (isPrivileged && ownerFilter !== "mine")) && (
+          {(searchTerm || categoryFilter !== "all" || statusFilter !== "all" || minValue || maxValue || ownerFilter !== "mine") && (
           <Button size="sm" variant="ghost" onClick={() => { setSearchTerm(""); setCategoryFilter("all"); setStatusFilter("all"); setMinValue(""); setMaxValue(""); setOwnerFilter("mine"); }}>
             <X className="h-3 w-3 mr-1" /> Limpar
           </Button>
@@ -670,21 +679,6 @@ export function CrmPipelineTab({ abrirId }: { abrirId?: string } = {}) {
         </div>
         {moreFilters && (
           <div className="flex flex-wrap items-end gap-2 pt-1">
-        {isPrivileged && (
-          <div>
-            <Label className="text-[10px] text-muted-foreground">Responsável</Label>
-            <Select value={ownerFilter} onValueChange={setOwnerFilter}>
-              <SelectTrigger className="h-8 text-xs w-[170px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="mine">Meus cadastros</SelectItem>
-                <SelectItem value="all">Todos</SelectItem>
-                {owners.map((o: any) => (
-                  <SelectItem key={o.user_id} value={o.user_id}>{o.name || o.user_id.slice(0, 8)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
         <div>
           <Label className="text-[10px] text-muted-foreground">Categoria</Label>
           <Select value={categoryFilter} onValueChange={setCategoryFilter}>
