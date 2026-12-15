@@ -61,6 +61,10 @@ export type EstadoAgente = {
   forcar?: boolean;
   /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
   modo?: "atendimento" | "agendamento";
+  /** Quando o robô respondeu a um agradecimento do cliente (no máximo uma cortesia por atendimento). */
+  cortesia_em?: string | null;
+  /** Mensagem urgente do cliente (ex.: alarme disparou) que já gerou alerta à equipe. */
+  alerta_urgente_de?: string | null;
   /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
   historico?: { empresa_id: string; texto: string | null; em: string } | null;
   /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
@@ -144,20 +148,102 @@ export function soConfirmacao(texto: string): boolean {
   return CONFIRMACOES.has(n);
 }
 
+const PEDIDO_NO_MEIO = /\b(mas|porem|so que|e o|e a|e os|e as|preciso|precisa|precisamos|quando|como|onde|qual|quais|pode|poderia|consegue|conseguem|falta|faltou|ainda nao|nao chegou|nao funcion|nao esta|problema|erro|boleto|nota|placa)\b/;
+
 /**
- * O robô fica quieto: as mensagens do cliente desde a última nossa só confirmam ou agradecem,
- * e a nossa última mensagem não era uma pergunta (aí "ok" é resposta e o robô segue).
+ * Agradecimento sem pedido novo, mesmo em frase longa ("Entendi, muito obrigado pelo retorno e feedback").
+ * Não conta quando traz pergunta ou um pedido junto ("obrigado, mas o boleto não chegou").
  */
-export function clienteSoConfirmou(mensagens: MensagemConversa[]): boolean {
+export function ehAgradecimento(texto: string): boolean {
+  const bruto = String(texto ?? "").trim();
+  if (!bruto || bruto.includes("?")) return false;
+  const n = normalizarConfirmacao(bruto);
+  if (!/\b(obrigad[oa]s?|obg|brigad[oa]|valeu|vlw|agradec\w*|grat[oa]|gratidao)\b/.test(n)) return false;
+  if (n.split(" ").length > 14) return false;
+  return !PEDIDO_NO_MEIO.test(n);
+}
+
+/**
+ * Como o cliente encerrou: "agradeceu" (há um agradecimento) ou "confirmou" ("ok", "no aguardo", 👍),
+ * sem pedido novo desde a nossa última mensagem. Null quando há algo para responder, ou quando a nossa
+ * última mensagem era uma pergunta (aí "ok" é resposta e o robô segue).
+ */
+export function fechamentoDoCliente(mensagens: MensagemConversa[]): "agradeceu" | "confirmou" | null {
   const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
   let i = lista.length - 1;
   const doCliente: MensagemConversa[] = [];
   while (i >= 0 && !lista[i].from_me) doCliente.unshift(lista[i--]);
-  if (!doCliente.length) return false;
+  if (!doCliente.length) return null;
   const soTexto = (m: MensagemConversa) => !m.media_type || m.media_type === "text";
-  if (!doCliente.every((m) => soTexto(m) && soConfirmacao(String(m.text ?? "")))) return false;
+  const textos = doCliente.map((m) => (soTexto(m) ? String(m.text ?? "") : null));
+  if (textos.some((t) => t === null || !(soConfirmacao(t) || ehAgradecimento(t)))) return null;
   const nossa = i >= 0 ? String(lista[i].text ?? "").trim() : "";
-  return !nossa.endsWith("?");
+  if (nossa.endsWith("?")) return null;
+  return textos.some((t) => ehAgradecimento(t as string)) ? "agradeceu" : "confirmou";
+}
+
+/** O robô fica quieto ou só agradece de volta: o cliente confirmou ou agradeceu, sem pedido novo. */
+export function clienteSoConfirmou(mensagens: MensagemConversa[]): boolean {
+  return fechamentoDoCliente(mensagens) !== null;
+}
+
+/** Já mandou a cortesia neste atendimento? */
+export function jaAgradeceu(estado: EstadoAgente | null | undefined, inicioAtendimento: string | null): boolean {
+  const em = estado?.cortesia_em;
+  return !!em && (!inicioAtendimento || em >= inicioAtendimento);
+}
+
+/**
+ * Resposta curta e natural a um agradecimento, variando entre conversas. Não diz que é pessoa
+ * nem que é robô: só retribui e deixa o canal aberto.
+ */
+export function cortesia(semente: string, agora: Date = new Date()): string {
+  const hora = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(agora));
+  const periodo = hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite";
+  const opcoes = [
+    "Imagina, estamos sempre por aqui! Qualquer coisa é só chamar.",
+    `Por nada! Fico feliz em ajudar. ${periodo} pra você.`,
+    "Disponha! Precisando, é só mandar mensagem.",
+    "Nós que agradecemos! Qualquer coisa, estamos por aqui.",
+  ];
+  let h = 0;
+  for (const ch of `${semente}|${agora.toISOString().slice(0, 10)}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return opcoes[h % opcoes.length];
+}
+
+/** "Certo, Me confirme" → "Certo, me confirme": maiúscula depois de vírgula denuncia texto montado. */
+const MINUSCULA_DEPOIS_DA_VIRGULA = /([,;] )(Me|Anotei|Vou|Recebi|Pode|Poderia|Vamos|Estou|Já|Seguimos|Aguardo|Consegue|Confirme|Envie|Mande|Informe)\b/g;
+export function ajustarMaiusculas(texto: string): string {
+  return String(texto ?? "").replace(MINUSCULA_DEPOIS_DA_VIRGULA, (_, sep: string, w: string) => sep + w.charAt(0).toLowerCase() + w.slice(1));
+}
+
+// ---------- Pedidos urgentes (alarme, roubo) sem resposta ----------
+
+const URGENTE = /\b(alarme\w*|sirene|panico|roub\w*|furt\w*|assalt\w*|sequestr\w*)\b/;
+
+/** Mensagem do cliente que pede atenção imediata (alarme disparou, roubo, botão de pânico). */
+export function pedidoUrgente(texto: string): boolean {
+  return URGENTE.test(normalizarConfirmacao(String(texto ?? "")));
+}
+
+/** Resposta de verdade da equipe (não conta robô, nota interna nem aviso automático do canal). */
+export function respostaDaEquipe(m: MensagemConversa): boolean {
+  if (!m.from_me || m.is_bot_message || m.is_whisper) return false;
+  return !/mensagem automatica/.test(normalizarConfirmacao(String(m.text ?? "")));
+}
+
+/**
+ * Pedido urgente sem resposta da equipe há `minutos` ou mais: devolve o horário da mensagem urgente
+ * (para alertar uma vez só por mensagem). Null quando não há pedido urgente pendente.
+ */
+export function urgenteSemResposta(mensagens: MensagemConversa[], agora: Date, minutos: number): string | null {
+  const lista = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const urgentes = lista.filter((m) => !m.from_me && pedidoUrgente(String(m.transcricao || m.text || "")));
+  const ultima = urgentes.pop();
+  if (!ultima) return null;
+  if (lista.some((m) => m.created_at > ultima.created_at && respostaDaEquipe(m))) return null;
+  if (agora.getTime() - Date.parse(ultima.created_at) < minutos * 60_000) return null;
+  return ultima.created_at;
 }
 
 /**
@@ -250,12 +336,14 @@ export function promptAgente(p: {
   const instrucoes = (p.instrucoes ?? "").trim();
   const quem = outra ? `${outra} (serviços técnicos: instalação, manutenção e retirada de rastreadores e acessórios veiculares)` : "Online Rastreamento (rastreamento veicular e gestão de frotas)";
   return `Você é da equipe de atendimento da ${quem} no WhatsApp.
-O cliente não sabe que fala com um robô: escreva como a pessoa da equipe responsável pela conversa. Nunca diga que é robô, IA ou assistente virtual.
+Escreva de forma natural e calorosa, como a equipe escreve, sem frases prontas de robô e sem se apresentar como robô ou assistente virtual. Nunca diga que é uma pessoa. Se o cliente perguntar com sinceridade se está falando com um robô, não negue: diga com naturalidade que é o atendimento automático da Online e que uma pessoa da equipe assume se ele preferir (e chame o operador se ele quiser).
 Agora: ${data} (horário de Brasília).
 ${cliente}
 
 Como conduzir:
 - Leia a conversa inteira. Cumprimente só no início. Descubra o que o cliente precisa e peça só o dado que falta, um de cada vez quando possível.
+- Não peça de novo o que a pessoa já mandou. Se ela mandou a localização ou o endereço, aceite; se ainda faltar algo (número, ponto de referência, nome do local), peça tudo numa pergunta só, uma vez.
+- Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma ou duas opções; as 3 opções valem só para agendar com cliente.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.

@@ -31,7 +31,11 @@ import {
   promptAgente,
   respostaPermitida,
   situacaoAgente,
-  clienteSoConfirmou,
+  fechamentoDoCliente,
+  jaAgradeceu,
+  cortesia,
+  ajustarMaiusculas,
+  urgenteSemResposta,
   variacoesTelefone,
   resumoHistorico,
   historicoGuardado,
@@ -134,6 +138,7 @@ export async function agendarAgente(chatId: string, cfg: ConfigAgente, esperaMs?
 /** Rede de segurança do scanner: rodadas vencidas que ninguém processou (ex.: servidor reiniciou). */
 export async function processarAgentesPendentes(): Promise<number> {
   await escalarChamadasSemResposta().catch((e) => console.error("[robo-agente] escalonamento", e));
+  await alertarUrgentesSemResposta().catch((e) => console.error("[robo-agente] urgentes", e));
   const { data } = await db.from("zapi_chats").select("id, bot_state").not("bot_state->agente->pendente_ate", "is", null).limit(100);
   let n = 0;
   for (const c of (data ?? []) as any[]) {
@@ -143,6 +148,51 @@ export async function processarAgentesPendentes(): Promise<number> {
     n++;
   }
   return n;
+}
+
+/**
+ * Cliente avisou algo urgente (alarme disparou, roubo, pânico) e ninguém da equipe respondeu em
+ * X minutos: pop-up urgente para o responsável, o setor ou a gestão. Vale com o robô em escuta
+ * também, porque só avisa a equipe (não fala com o cliente). Um alerta por mensagem urgente.
+ */
+async function alertarUrgentesSemResposta(): Promise<void> {
+  const cfg = await lerConfig();
+  if (!cfg?.modo_agente) return;
+  // Pelo menos 10 min: a equipe costuma responder em 2 a 3 min, e "alarme" também aparece em pedidos comuns.
+  const minutos = Math.max(10, Number(cfg.agente_escalar_minutos ?? 5) || 5);
+  const desde = new Date(Date.now() - 3 * 3600_000).toISOString();
+  const filtro = ["alarme", "sirene", "panico", "pânico", "roub", "furt", "assalt"]
+    .flatMap((t) => [`text.ilike.%${t}%`, `transcricao.ilike.%${t}%`]).join(",");
+  const { data: msgs } = await db.from("zapi_messages").select("chat_id")
+    .eq("from_me", false).gte("created_at", desde).or(filtro).limit(200);
+  const ids = [...new Set(((msgs ?? []) as any[]).map((m) => m.chat_id))].slice(0, 50);
+  if (!ids.length) return;
+  const { data: chats } = await db.from("zapi_chats")
+    .select("id, channel_id, phone, contact_name, sector_name, assigned_to, bot_state").in("id", ids);
+  for (const c of (chats ?? []) as any[]) {
+    if (/-group|@g\.us/.test(String(c.phone ?? ""))) continue;
+    const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
+    const urgente = urgenteSemResposta(await mensagensDaConversa(c.id), new Date(), minutos);
+    if (!urgente || estado.alerta_urgente_de === urgente) continue;
+    let destinos: string[] = c.assigned_to ? [c.assigned_to] : await pessoasDoSetor(c.sector_name);
+    if (!destinos.length) {
+      const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
+      destinos = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
+    }
+    const espera = Math.round((Date.now() - Date.parse(urgente)) / 60_000);
+    if (destinos.length) {
+      await db.from("notifications").insert(destinos.map((user_id) => ({
+        user_id,
+        type: "robo_chama_operador",
+        title: `Urgente: ${c.contact_name || c.phone} sem resposta há ${espera} min`,
+        message: "O cliente avisou de alarme, roubo ou pânico e ninguém respondeu ainda. Abra a conversa e responda.",
+        show_as_popup: true,
+        metadata: { chat_id: c.id, channel_id: c.channel_id, urgente: true },
+      })));
+    }
+    const { agente: atual } = await lerEstado(c.id);
+    await gravarEstado(c.id, { ...atual, alerta_urgente_de: urgente });
+  }
 }
 
 /** Chamadas do robô em que ninguém entrou depois de X minutos: avisa o resto do setor. */
@@ -604,9 +654,23 @@ export async function processarAgente(chatId: string): Promise<void> {
       if (!limpo.pausado) await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: false, motivo: situacao.motivo, pausado_em: new Date().toISOString() });
       return;
     }
-    // Cliente só confirmou ou agradeceu ("ok", "obrigado", "no aguardo"): nada a responder nem a passar.
-    if (!agente.forcar && clienteSoConfirmou(mensagens)) {
-      if (escuta) await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: cliente só confirmou" });
+    // Cliente só confirmou ("ok", "no aguardo") ou agradeceu: nada a passar para a equipe.
+    // Ao agradecimento o robô retribui uma vez por atendimento; ao resto fica quieto.
+    const fechamento = agente.forcar ? null : fechamentoDoCliente(mensagens);
+    if (fechamento) {
+      const inicio = mensagens[0]?.created_at ?? null;
+      const texto = fechamento === "agradeceu" && !jaAgradeceu(limpo, inicio) ? cortesia(chatId) : null;
+      if (escuta) {
+        await registrar(chat, textoCliente, "simulated", texto
+          ? { detected_intent: "Robô (conversa)", reply_text: texto }
+          : { detected_intent: "Ficaria quieto: cliente só confirmou" });
+        return;
+      }
+      if (texto) {
+        await enviarAoCliente(chat, texto);
+        await gravarEstado(chatId, { ...limpo, respostas: (limpo.respostas ?? 0) + 1, cortesia_em: new Date().toISOString() });
+        await registrar(chat, textoCliente, "sent", { reply_text: texto });
+      }
       return;
     }
 
@@ -618,6 +682,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     if ((limpo.respostas ?? 0) >= max && decisao.acao === "responder") {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };
     }
+    if (decisao.acao === "responder") decisao = { ...decisao, texto: ajustarMaiusculas(decisao.texto) };
     if (decisao.acao === "responder" && !respostaPermitida(decisao.texto)) {
       decisao = { acao: "chamar_operador", motivo: "O robô não soube responder", resumo: "", setor: null, mensagemAoCliente: "" };
     }

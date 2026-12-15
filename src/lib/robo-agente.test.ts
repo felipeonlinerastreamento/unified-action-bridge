@@ -114,7 +114,8 @@ describe("prompt", () => {
   test("cliente não identificado: pede empresa e proíbe dados", () => {
     const p = promptAgente({ cliente: null, agora: new Date("2026-12-04T12:00:00Z") });
     expect(p).toContain("NÃO está cadastrado");
-    expect(p).toContain("Nunca diga que é robô");
+    expect(p).toContain("Nunca diga que é uma pessoa");
+    expect(p).toContain("não negue");
   });
 
   test("leva as instruções da gestão e os exemplos aprovados", () => {
