@@ -1,3 +1,4 @@
+import { laboratorioCorresponsavel } from "@/lib/laboratorio-itens";
 import { responsavelDoChamado } from "@/lib/ticket-responsavel";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -118,6 +119,7 @@ export function TicketListView({ tickets, onSelect, profiles = [] }: TicketListV
                   {t.sector && (
                     <span className="flex items-center gap-1">
                       <Layers className="h-3 w-3" /> {t.sector}
+                      {laboratorioCorresponsavel(t) && <span title="O Laboratório é corresponsável até liberar o equipamento"> + Laboratório (corresponsável)</span>}
                     </span>
                   )}
                   {t.assigned_to && (

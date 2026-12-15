@@ -76,3 +76,15 @@ export function canFinalizeProtocol(o: { isManager: boolean; reason?: string | n
   if (o.viaFlow) return true;
   return o.isManager && (o.reason || "").trim().length >= 10;
 }
+
+/**
+ * Categorias cujo chamado nasce e fica "A resolver": o atendimento não finaliza,
+ * só o fluxo de teste de equipamento (setor de teste) ou gestor com justificativa.
+ * Mesma regra no banco: public.categoria_trava_a_resolver (migração 0150).
+ */
+export const CATEGORIAS_TRAVA_A_RESOLVER = ["agendamento"];
+
+export function categoriaTravaAResolver(category?: string | null): boolean {
+  const c = String(category ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return CATEGORIAS_TRAVA_A_RESOLVER.includes(c);
+}

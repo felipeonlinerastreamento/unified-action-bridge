@@ -67,6 +67,7 @@ import { TicketReminderSection } from "./ticket-reminder-section";
 import { TicketAgentsSection } from "./ticket-agents-section";
 import { TicketTrackingSection } from "./ticket-tracking-section";
 import { TicketLiberacaoSection } from "./ticket-liberacao-section";
+import { LaboratorioCorresponsavel } from "./laboratorio-corresponsavel";
 import { TicketCadastroVeiculoSection } from "./ticket-cadastro-veiculo-section";
 import { TicketSuprimentoSection } from "./ticket-suprimento-section";
 import { TicketCompraEquipamentoSection } from "./ticket-compra-equipamento-section";
@@ -1301,6 +1302,7 @@ export function TicketDetailPanel({ ticket, open, onClose, onRefetch, profiles }
               companies={companiesList}
             />
             <DetailRow label="Setor" value={ticket.sector} />
+            <LaboratorioCorresponsavel ticket={ticket} userId={userId} onRefetch={onRefetch} />
             <div className="flex gap-2 text-sm items-start">
               <span className="font-medium text-muted-foreground min-w-[120px] pt-0.5">Responsável:</span>
               <div className="flex-1 min-w-0 space-y-1">

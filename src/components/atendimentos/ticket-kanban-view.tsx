@@ -1,3 +1,4 @@
+import { laboratorioCorresponsavel } from "@/lib/laboratorio-itens";
 import { useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -168,7 +169,7 @@ export function TicketKanbanView({ tickets, onSelect, onRefetch }: TicketKanbanV
                     )}
                     <span className="flex items-center gap-1 text-xs text-muted-foreground truncate" title={t.sector || "Sem setor"}>
                       <Layers className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{t.sector || "Sem setor"}</span>
+                      <span className="truncate">{t.sector || "Sem setor"}{laboratorioCorresponsavel(t) ? " + Laboratório (corresponsável)" : ""}</span>
                     </span>
                     {t.created_at && (
                       <span className="flex items-center gap-1 text-xs text-muted-foreground" title="Criação">
