@@ -65,6 +65,13 @@ const CHIP_CANDIDATES = ["Chips", "Chip", "SIM", "SimCard", "Linhas", "Linha"];
 
 function EstoquePage() {
   const { isAuthenticated, isLoading, hasRole } = useAuth();
+  // Cadastrar acessório e dar entrada no estoque: quem tem o menu Estoque liberado (mesma regra do banco, menu_liberado).
+  const { data: podeEditarEstoque } = useQuery({
+    queryKey: ["menu-liberado", "estoque"],
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+    queryFn: async () => (await (supabase as any).rpc("pode_editar_estoque")).data as boolean | null,
+  });
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [modelFilter, setModelFilter] = useState<string>("all");
@@ -590,7 +597,7 @@ function EstoquePage() {
             <EquipChipsTab modo="resumo" onFiltro={(f) => { setFiltroEquipChips({ ...f, n: Date.now() }); setTab("equipchips"); }} />
           </TabsContent>
           <TabsContent value="equipchips"><EquipChipsTab filtro={filtroEquipChips} /></TabsContent>
-          <TabsContent value="acessorios"><AccessoryCatalogTab canEdit={hasRole("admin") || hasRole("gestor")} /></TabsContent>
+          <TabsContent value="acessorios"><AccessoryCatalogTab canEdit={hasRole("admin") || hasRole("gestor") || podeEditarEstoque === true} /></TabsContent>
           <TabsContent value="historico"><VinculosHistoricoTab /></TabsContent>
         </Tabs>
       </div>

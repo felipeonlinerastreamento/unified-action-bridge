@@ -9,7 +9,7 @@ export default defineTool({
   title: "Estoque: entrada de acessórios",
   description:
     "Registra a entrada (compra/recebimento) de unidades de um acessório e soma no saldo, com nota, fornecedor e custo quando o usuário disser. " +
-    "Segue a regra da tela: só admin ou gestor registram entrada. Antes de gravar, repita o acessório e a quantidade e grave depois que o usuário confirmar.",
+    "Segue a regra da tela: quem tem o menu Estoque liberado registra entrada. Antes de gravar, repita o acessório e a quantidade e grave depois que o usuário confirmar.",
   inputSchema: {
     acessorio: z.string().trim().min(2).max(120).describe("Nome do acessório (como em estoque_acessorios)."),
     quantidade: z.number().int().min(1).max(100000),
