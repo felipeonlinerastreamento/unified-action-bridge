@@ -1,4 +1,6 @@
-// Estoque › Chips: cadastro dos chips (planilha exportada do GSystem), com vínculo a equipamento gravado no GSystem.
+// Estoque › Chips: cadastro dos chips. Número, status, fornecedor, operadora e APN vêm do GSystem (GET /chips),
+// sincronizados de hora em hora com os equipamentos; plano, observação e data de ativação são do Gestão.
+// O vínculo com equipamento é gravado no GSystem.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMovimentacoesItem } from "@/components/estoque/movimentacoes-item-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,6 +30,9 @@ const db = supabase as any;
 const PAGE = 100;
 
 export type ChipEstoque = ChipPlanilha & { equipamento_codigo: number | null; updated_at: string; equip?: EquipRow | null;
+  /** Preenchidos pela sincronização com o GSystem. */
+  gsystem_status?: string | null; equipamento_gsystem?: string | null; valor_mensal?: number | null; empresa?: string | null;
+  gsystem_synced_at?: string | null;
   /** Chip que só existe num equipamento do GSystem (não está na planilha de chips do Gestão). */
   soGsystem?: boolean };
 
@@ -49,11 +54,15 @@ export function useChipsEstoque() {
 }
 
 const dataBR = (d: string | null) => (d ? d.split("-").reverse().join("/") : "");
+const dataHoraBR = (d: string | null | undefined) => (d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "");
+const reais = (v: number | null | undefined) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+/** Status mostrado: o do GSystem quando o chip já foi sincronizado; senão, o da planilha/equipamento. */
+const statusChip = (c: ChipEstoque) => (c.gsystem_status ? c.status : c.equip ? "Vinculado" : c.status);
 
 const COLUNAS: TableColumn<ChipEstoque>[] = [
   { id: "iccid", label: "ICCID", value: (c) => c.iccid },
   { id: "numero", label: "Número", value: (c) => c.numero },
-  { id: "status", label: "Status", value: (c) => (c.equip ? "Vinculado" : c.status) },
+  { id: "status", label: "Status", value: (c) => statusChip(c) },
   { id: "equipamento", label: "Equipamento", value: (c) => (c.equip ? String(c.equip.equipamento ?? c.equip.serie ?? c.equip.codigo) : "") },
   { id: "fornecedor", label: "Fornecedor", value: (c) => c.fornecedor },
   { id: "operadora", label: "Operadora", value: (c) => c.operadora },
@@ -61,6 +70,9 @@ const COLUNAS: TableColumn<ChipEstoque>[] = [
   { id: "plano", label: "Plano", value: (c) => c.plano },
   { id: "observacao", label: "Observação", value: (c) => c.observacao },
   { id: "data_ativacao", label: "Data de Ativação", value: (c) => dataBR(c.data_ativacao) },
+  { id: "valor_mensal", label: "Valor mensal", value: (c) => reais(c.valor_mensal) },
+  { id: "empresa", label: "Empresa", value: (c) => c.empresa },
+  { id: "gsystem_synced_at", label: "Atualizado do GSystem", value: (c) => dataHoraBR(c.gsystem_synced_at) },
 ];
 
 export function ChipsEstoqueTab() {
@@ -125,6 +137,12 @@ export function ChipsEstoqueTab() {
   const pg = Math.min(page, paginas - 1);
   const pagina = linhas.slice(pg * PAGE, (pg + 1) * PAGE);
   const livres = comEquip.filter((c) => !c.equip).length;
+  const { data: syncChips } = useQuery({
+    queryKey: ["gsystem-sync-status", "chips"],
+    refetchInterval: 60_000,
+    queryFn: async () => (await db.from("gsystem_sync_status").select("last_success_at, last_error, items_count").eq("id", "chips").maybeSingle()).data as
+      { last_success_at: string | null; last_error: string | null; items_count: number | null } | null,
+  });
 
   return (
     <div className="space-y-3">
@@ -153,6 +171,12 @@ export function ChipsEstoqueTab() {
         <Button variant="outline" onClick={() => setVincularLivre(true)}><Cpu className="h-4 w-4 mr-1" />Vincular equipamento</Button>
         <Button onClick={() => setImportar(true)}><Upload className="h-4 w-4 mr-1" />Importar planilha</Button>
       </div>
+      <p className="text-xs text-muted-foreground">
+        {syncChips?.last_success_at
+          ? `Status, número, operadora e fornecedor atualizados do GSystem em ${dataHoraBR(syncChips.last_success_at)} (${syncChips.items_count ?? 0} chips). Atualiza sozinho de hora em hora.`
+          : "Os chips passam a ser atualizados do GSystem de hora em hora."}
+        {syncChips?.last_error ? ` · ${syncChips.last_error}` : ""}
+      </p>
       <TableToolbar state={table} fileName="estoque-chips" count={linhas.length} />
       <Card>
         <CardContent className="p-0 overflow-x-auto">
@@ -169,13 +193,13 @@ export function ChipsEstoqueTab() {
                 <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
               ) : pagina.length === 0 ? (
                 <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8 text-muted-foreground">
-                  {chips.length ? "Nenhum chip encontrado." : "Nenhum chip cadastrado. Use Importar planilha (exportação de chips do GSystem)."}
+                  {chips.length ? "Nenhum chip encontrado." : "Nenhum chip ainda. Eles chegam do GSystem na próxima sincronização (de hora em hora)."}
                 </TableCell></TableRow>
               ) : pagina.map((c) => {
                 const cel: Record<string, React.ReactNode> = {
                   iccid: <TableCell key="iccid" className="font-mono text-xs">{c.iccid}</TableCell>,
                   numero: <TableCell key="numero" className="text-xs whitespace-nowrap">{c.numero ?? "—"}</TableCell>,
-                  status: <TableCell key="status"><Badge variant={c.equip ? "secondary" : "outline"}>{c.equip ? "Vinculado" : c.status ?? "—"}</Badge></TableCell>,
+                  status: <TableCell key="status"><Badge variant={statusChip(c) === "Vinculado" ? "secondary" : statusChip(c) === "Bloqueado" || statusChip(c) === "Cancelado" ? "destructive" : "outline"}>{statusChip(c) ?? "—"}</Badge></TableCell>,
                   equipamento: <TableCell key="equipamento" className="font-mono text-xs">{c.equip ? `${c.equip.equipamento ?? c.equip.serie ?? c.equip.codigo}` : "—"}</TableCell>,
                   fornecedor: <TableCell key="fornecedor" className="text-xs">{c.fornecedor ?? "—"}</TableCell>,
                   operadora: <TableCell key="operadora" className="text-xs">{c.operadora ?? "—"}</TableCell>,
@@ -183,6 +207,9 @@ export function ChipsEstoqueTab() {
                   plano: <TableCell key="plano" className="text-xs">{c.plano ?? "—"}</TableCell>,
                   observacao: <TableCell key="observacao" className="text-xs max-w-[180px] truncate" title={c.observacao ?? ""}>{c.observacao ?? "—"}</TableCell>,
                   data_ativacao: <TableCell key="data_ativacao" className="text-xs">{dataBR(c.data_ativacao) || "—"}</TableCell>,
+                  valor_mensal: <TableCell key="valor_mensal" className="text-xs whitespace-nowrap">{reais(c.valor_mensal) || "—"}</TableCell>,
+                  empresa: <TableCell key="empresa" className="text-xs">{c.empresa ?? "—"}</TableCell>,
+                  gsystem_synced_at: <TableCell key="gsystem_synced_at" className="text-xs whitespace-nowrap">{dataHoraBR(c.gsystem_synced_at) || "—"}</TableCell>,
                   acoes: (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
                       {!c.equip && <Button size="sm" variant="outline" className="h-7 mr-1" onClick={() => setVincular(c)}><Cpu className="h-3.5 w-3.5 mr-1" />Vincular equipamento</Button>}
@@ -348,7 +375,7 @@ function EditarChipDialog({ chip, onClose, onDone }: { chip: ChipEstoque; onClos
           {campo("data_ativacao", "Data de Ativação", "date")}
           <div className="sm:col-span-2"><Label>Observação</Label><Textarea rows={2} value={f.observacao} onChange={(e) => set("observacao", e.target.value)} /></div>
         </div>
-        <p className="text-xs text-muted-foreground">Estes dados ficam no Gestão. O vínculo com equipamento é feito em Vincular equipamento e vai para o GSystem.</p>
+        <p className="text-xs text-muted-foreground">Número, status, fornecedor, operadora e APN são atualizados do GSystem de hora em hora: mudanças feitas aqui nesses campos são substituídas pelo que está no GSystem. Plano, data de ativação e observação ficam só no Gestão. O vínculo com equipamento é feito em Vincular equipamento e vai para o GSystem.</p>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={salvando}>Cancelar</Button>
           <Button onClick={salvar} disabled={salvando}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>

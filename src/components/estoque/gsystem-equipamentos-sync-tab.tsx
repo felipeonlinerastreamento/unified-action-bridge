@@ -90,12 +90,14 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
     mutationFn: () => syncFn(),
     onSuccess: (res: any) => {
       if (res?.ok) {
-        toast.success(`Sincronizado: ${res.itemsCount} itens (${res.removed} removidos)`);
+        toast.success(`Sincronizado: ${res.itemsCount} equipamentos (${res.removed} removidos)${res.chips?.ok ? ` e ${res.chips.itemsCount} chips` : ""}`);
+        if (res.chips && !res.chips.ok) toast.error(`Chips: ${res.chips.error ?? "falha na sincronização"}`);
       } else {
         toast.error(`Falha: ${res?.error ?? "erro desconhecido"}`);
       }
       qc.invalidateQueries({ queryKey: ["gsystem-equipamentos-mirror"] });
       qc.invalidateQueries({ queryKey: ["gsystem-sync-status", "equipamentos"] });
+      qc.invalidateQueries({ queryKey: ["estoque-chips"] });
     },
     onError: (e: any) => toast.error(e?.message ?? "Erro ao sincronizar"),
   });
@@ -126,7 +128,7 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
             <div>
               <p className="font-medium">Espelho local do GSystem</p>
               <p className="text-xs text-muted-foreground">
-                Sincroniza automaticamente a cada 15 minutos. Consultas nesta aba são instantâneas.
+                Sincroniza automaticamente de hora em hora (equipamentos e chips). Consultas nesta aba são instantâneas.
               </p>
             </div>
           </div>
