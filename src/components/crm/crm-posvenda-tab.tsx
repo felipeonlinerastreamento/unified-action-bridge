@@ -19,6 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatBRL, formatDataBR, hojeSP } from "@/lib/finance";
 import { atualizarCarteira, recalcularRisco } from "@/lib/posvenda.functions";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
+import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -139,6 +140,7 @@ function CrmPosVendaCarteira() {
             <TabsTrigger value="carteira">Carteira</TabsTrigger>
             <TabsTrigger value="painel">Painel</TabsTrigger>
             <TabsTrigger value="historico">Histórico</TabsTrigger>
+            <TabsTrigger value="reunioes">Reuniões</TabsTrigger>
             <TabsTrigger value="roteiros">Roteiros</TabsTrigger>
           </TabsList>
           <TabsContent value="agenda" className="mt-4"><Agenda carteira={carteira} hoje={hoje} onRegistrar={(cli, roteiro) => setRegistrar({ cli, roteiro })} onAbrir={setDetalhe} /></TabsContent>
@@ -146,6 +148,7 @@ function CrmPosVendaCarteira() {
           <TabsContent value="carteira" className="mt-4"><Carteira carteira={carteira} hoje={hoje} onAbrir={setDetalhe} /></TabsContent>
           <TabsContent value="painel" className="mt-4"><Painel carteira={carteira} contatos={contatos} hoje={hoje} /></TabsContent>
           <TabsContent value="historico" className="mt-4"><Historico carteira={carteira} contatos={contatos} /></TabsContent>
+          <TabsContent value="reunioes" className="mt-4"><ReunioesPosVendaAba clientes={carteira} onAbrirCliente={(id) => { const c = carteira.find((x) => x.id === id); if (c) setDetalhe(c); }} /></TabsContent>
           <TabsContent value="roteiros" className="mt-4"><Roteiros /></TabsContent>
         </Tabs>
       )}
@@ -605,6 +608,7 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
         </div>
         <LembretesPosVenda carteiraId={cli.id} nomeCliente={cli.nome} />
         <AnexosPosVenda carteiraId={cli.id} />
+        <ReunioesDoCliente carteiraId={cli.id} />
         <div className="space-y-1">
           <div className="text-sm font-medium flex items-center gap-1"><History className="h-4 w-4" />Histórico de contatos</div>
           {contatos.length === 0 && <p className="text-sm text-muted-foreground">Nenhum contato registrado.</p>}
