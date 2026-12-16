@@ -111,6 +111,16 @@ export async function tecnicosDoSeuInstalador(userName: string, search?: string)
   return lista.map((t) => String(t?.name ?? t?.nome ?? t?.technicianName ?? t?.full_name ?? "").trim()).filter(Boolean);
 }
 
+/** Resposta crua da lista de técnicos do Seu Instalador (o RH lê id, nome e contatos). */
+export async function tecnicosDoSeuInstaladorBruto(userName: string): Promise<any> {
+  return callApi<any>({ path: "/technicians", userName });
+}
+
+/** Nome do usuário logado (a API do Seu Instalador registra quem pediu). */
+export async function nomeUsuarioSeuInstalador(context: any): Promise<string> {
+  return resolveUserName(context);
+}
+
 /** Grava a situação no estoque da base do Seu Instalador (mesma chamada da tela; usada também pelo conector). */
 export async function statusEstoqueNoSeuInstalador(series: string[], status: string, observacao: string | null | undefined, userName: string) {
   const resultados: { serie: string; ok: boolean; motivo?: string }[] = [];
