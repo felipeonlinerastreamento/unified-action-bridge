@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { TIPOS_AUSENCIA, TIPOS_OCORRENCIA, periodosFerias, textoOcorrencia, diasCorridos, type TipoAusencia } from "@/lib/rh";
+import { TIPOS_AUSENCIA, TIPOS_OCORRENCIA, periodosFerias, textoOcorrencia, diasCorridos, minutosDoPeriodo, type TipoAusencia } from "@/lib/rh";
 import { dataBR, hojeSP, rh, useEnviarArquivoRh, useRhRecarregar, type ColabRh, type AusenciaRh, type FeriasRh, type DocumentoRh, type OcorrenciaRh } from "./use-rh";
 
 const NONE = "__none__";
@@ -106,16 +106,29 @@ export function AusenciaDialog({ colabs, ausencia, colaboradorId, onFechar }: { 
   const [busy, setBusy] = useState(false);
   const set = (k: string, v: any) => setF((p: any) => ({ ...p, [k]: v }));
   const porMin = TIPOS_AUSENCIA[f.tipo as TipoAusencia]?.porMinutos;
+  // Horário (opcional) só num dia: meio período, atraso, saída antecipada.
+  const umDia = porMin || f.data_inicio === f.data_fim;
+  const hora = (v: any) => (v ? String(v).slice(0, 5) : "");
+  const setHora = (k: "hora_inicio" | "hora_fim", v: string) => setF((p: any) => {
+    const n = { ...p, [k]: v };
+    const min = minutosDoPeriodo(n);
+    if (porMin && min !== null) n.minutos = min; // atraso/saída: minutos pelo horário
+    return n;
+  });
+  const minutosHorario = umDia ? minutosDoPeriodo(f) : null;
   const salvar = async () => {
     if (!f.colaborador_id) { toast.error("Escolha o colaborador."); return; }
     if (f.data_fim < f.data_inicio) { toast.error("A data final é antes da inicial."); return; }
+    if (umDia && f.hora_inicio && f.hora_fim && minutosHorario === null) { toast.error("O horário final precisa ser depois do inicial."); return; }
     setBusy(true);
     try {
       let arq: any = {};
       if (arquivo) { const r = await enviarArquivo("ausencias", f.colaborador_id, arquivo); arq = { arquivo_path: r.path, arquivo_nome: r.nome }; }
       await gravar("rh_ausencias", ausencia?.id, {
         colaborador_id: f.colaborador_id, tipo: f.tipo, data_inicio: f.data_inicio, data_fim: porMin ? f.data_inicio : f.data_fim,
-        minutos: porMin ? Number(f.minutos) || 0 : null, situacao: f.situacao, desconta: !!f.desconta, observacao: f.observacao || null, ...arq,
+        minutos: porMin ? Number(f.minutos) || 0 : null,
+        hora_inicio: umDia ? hora(f.hora_inicio) || null : null, hora_fim: umDia ? hora(f.hora_fim) || null : null,
+        situacao: f.situacao, desconta: !!f.desconta, observacao: f.observacao || null, ...arq,
       });
       toast.success("Ausência salva."); recarregar(); onFechar();
     } catch (e: any) { toast.error(e?.message ?? "Falha ao salvar."); }
@@ -133,6 +146,23 @@ export function AusenciaDialog({ colabs, ausencia, colaboradorId, onFechar }: { 
           {porMin ? <Campo label="Minutos"><Input type="number" value={f.minutos ?? ""} onChange={(e) => set("minutos", e.target.value)} /></Campo>
             : <Campo label="Até"><Input type="date" value={f.data_fim} onChange={(e) => set("data_fim", e.target.value)} /></Campo>}
           {!porMin && f.data_inicio && f.data_fim >= f.data_inicio && <p className="sm:col-span-2 text-xs text-muted-foreground">{diasCorridos(f.data_inicio, f.data_fim)} dia(s) corrido(s).</p>}
+          {umDia ? (
+            <>
+              <Campo label={f.tipo === "atraso" ? "Horário de entrada (previsto)" : f.tipo === "saida_antecipada" ? "Saiu às" : "Horário: das"}>
+                <Input type="time" value={hora(f.hora_inicio)} onChange={(e) => setHora("hora_inicio", e.target.value)} />
+              </Campo>
+              <Campo label={f.tipo === "atraso" ? "Chegou às" : f.tipo === "saida_antecipada" ? "Fim do expediente" : "Às"}>
+                <Input type="time" value={hora(f.hora_fim)} onChange={(e) => setHora("hora_fim", e.target.value)} />
+              </Campo>
+              <p className="sm:col-span-2 text-xs text-muted-foreground">
+                {porMin
+                  ? "Opcional. Com os dois horários, os minutos são calculados sozinhos."
+                  : minutosHorario !== null
+                    ? `Ausência parcial: ${Math.floor(minutosHorario / 60)}h${String(minutosHorario % 60).padStart(2, "0")} (é o que conta no absenteísmo). Deixe em branco para o dia inteiro.`
+                    : "Opcional. Preencha para falta de meio período; em branco = dia inteiro."}
+              </p>
+            </>
+          ) : <p className="sm:col-span-2 text-xs text-muted-foreground">Horário só pode ser informado em lançamento de um dia.</p>}
           <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={!!f.desconta} onCheckedChange={(v) => set("desconta", !!v)} />Descontar do salário</label>
           <Campo label={f.tipo === "atestado" ? "Atestado (PDF ou foto)" : "Comprovante (opcional)"} className="sm:col-span-2">
             {ausencia?.arquivo_nome && !arquivo && <p className="text-xs text-muted-foreground">Atual: {ausencia.arquivo_nome}</p>}
