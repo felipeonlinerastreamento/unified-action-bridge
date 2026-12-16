@@ -65,3 +65,36 @@ export function tituloOportunidadePosVenda(oferecido: string, nomeCliente: strin
   const base = t || `Nova oferta · ${nomeCliente.trim()}`;
   return base.slice(0, 200);
 }
+
+/** Quantidade de itens digitada → inteiro ≥ 1 (vazio ou inválido vira 1). */
+export function lerQuantidadeItens(txt: string | number | null | undefined): number {
+  const n = Math.floor(Number(String(txt ?? "").replace(/\D/g, "")));
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
+export type OfertaPosVenda = {
+  titulo: string;
+  quantidade: number;
+  /** Mensalidade de cada item (R$/mês). */
+  valorMensal: number | null;
+  /** Ativação de cada item (R$, cobrada uma vez). */
+  ativacao: number | null;
+};
+
+/**
+ * A oferta do pós-venda vira uma linha de itens do contrato da oportunidade, no mesmo formato do funil
+ * (quantidade × valor por item), e os totais seguem a regra do funil: valor esperado = ativação + mensal.
+ */
+export function itensOfertaPosVenda(o: OfertaPosVenda) {
+  const quantity = lerQuantidadeItens(o.quantidade);
+  const monthlyValue = o.valorMensal ?? 0;
+  const activationValue = o.ativacao ?? 0;
+  const totalMensal = Math.round(monthlyValue * quantity * 100) / 100;
+  const totalAtivacao = Math.round(activationValue * quantity * 100) / 100;
+  return {
+    items: [{ name: o.titulo.trim().slice(0, 200), quantity, monthlyValue, activationValue }],
+    totalMensal,
+    totalAtivacao,
+    valorEsperado: Math.round((totalMensal + totalAtivacao) * 100) / 100,
+  };
+}

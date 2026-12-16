@@ -23,7 +23,7 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
-import { lerValorReais } from "@/lib/crm-oportunidade-posvenda";
+import { itensOfertaPosVenda, lerQuantidadeItens, lerValorReais } from "@/lib/crm-oportunidade-posvenda";
 import { OportunidadesDoCliente } from "@/components/crm/oportunidade-posvenda";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
@@ -547,6 +547,8 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
     proximo_contato_em: "",
     oportunidade: "",
     oportunidade_valor: "",
+    oportunidade_ativacao: "",
+    oportunidade_qtd: "1",
     frota_total: cli.frota_total ? String(cli.frota_total) : "",
     decisor_nome: cli.decisor_nome ?? "",
     decisor_telefone: cli.decisor_telefone ?? "",
@@ -562,12 +564,16 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
     if (f.resultado === "realizado" && !f.resumo.trim()) { toast.error("Escreva o resumo do contato."); return; }
     setSalvando(true);
     const oferecido = f.resultado === "realizado" ? f.oportunidade.trim() : "";
-    const valorOferta = f.resultado === "realizado" ? lerValorReais(f.oportunidade_valor) : null;
+    const valorItem = f.resultado === "realizado" ? lerValorReais(f.oportunidade_valor) : null;
+    const ativacaoItem = f.resultado === "realizado" ? lerValorReais(f.oportunidade_ativacao) : null;
+    const qtdItens = lerQuantidadeItens(f.oportunidade_qtd);
+    // Valor do contato = total mensal da oferta (quantidade × mensalidade de cada item).
+    const valorOferta = valorItem == null ? null : itensOfertaPosVenda({ titulo: oferecido, quantidade: qtdItens, valorMensal: valorItem, ativacao: null }).totalMensal;
     // Oferta feita ao cliente: cria a oportunidade (Upsell) no funil, ligada a este cliente, para acompanhar a negociação.
     let opportunityId: string | null = null;
     if (oferecido && f.criar_no_funil) {
       try {
-        const r = await criarOportunidadePosVenda({ data: { carteira_id: cli.id, titulo: oferecido, valor_mensal: valorOferta, observacao: f.resumo.trim() } });
+        const r = await criarOportunidadePosVenda({ data: { carteira_id: cli.id, titulo: oferecido, quantidade: qtdItens, valor_mensal: valorItem, ativacao: ativacaoItem, observacao: f.resumo.trim() } });
         opportunityId = r.id;
       } catch (e: any) {
         setSalvando(false);
@@ -651,8 +657,18 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
               <Select value={f.nps} onValueChange={(v) => set("nps", v)}><SelectTrigger><SelectValue placeholder="não perguntado" /></SelectTrigger>
                 <SelectContent>{Array.from({ length: 11 }, (_, i) => <SelectItem key={i} value={String(i)}>{i}</SelectItem>)}</SelectContent></Select>
             </div>
-            <div><Label>Oportunidade (solução oferecida)</Label><Input value={f.oportunidade} onChange={(e) => set("oportunidade", e.target.value)} placeholder="Ex.: 5 câmeras veiculares" /></div>
-            <div><Label>Valor estimado (R$/mês)</Label><Input inputMode="decimal" value={f.oportunidade_valor} onChange={(e) => set("oportunidade_valor", e.target.value)} /></div>
+            <div><Label>Oportunidade (solução oferecida)</Label><Input value={f.oportunidade} onChange={(e) => set("oportunidade", e.target.value)} placeholder="Ex.: câmeras veiculares" /></div>
+            <div><Label>Quantidade de itens</Label><Input inputMode="numeric" value={f.oportunidade_qtd} onChange={(e) => set("oportunidade_qtd", e.target.value.replace(/\D/g, ""))} placeholder="1" /></div>
+            <div><Label>Valor por item (R$/mês)</Label><Input inputMode="decimal" value={f.oportunidade_valor} onChange={(e) => set("oportunidade_valor", e.target.value)} /></div>
+            <div><Label>Ativação por item (R$)</Label><Input inputMode="decimal" value={f.oportunidade_ativacao} onChange={(e) => set("oportunidade_ativacao", e.target.value)} placeholder="0,00" /></div>
+            {f.oportunidade.trim() && (lerValorReais(f.oportunidade_valor) != null || lerValorReais(f.oportunidade_ativacao) != null) && (() => {
+              const t = itensOfertaPosVenda({ titulo: f.oportunidade, quantidade: lerQuantidadeItens(f.oportunidade_qtd), valorMensal: lerValorReais(f.oportunidade_valor), ativacao: lerValorReais(f.oportunidade_ativacao) });
+              return (
+                <p className="sm:col-span-2 text-xs text-muted-foreground">
+                  Total: <strong className="text-foreground">{formatBRL(t.totalMensal)}/mês</strong> + <strong className="text-foreground">{formatBRL(t.totalAtivacao)}</strong> de ativação ({lerQuantidadeItens(f.oportunidade_qtd)} {lerQuantidadeItens(f.oportunidade_qtd) === 1 ? "item" : "itens"})
+                </p>
+              );
+            })()}
             {f.oportunidade.trim() && (
               <label className="sm:col-span-2 flex items-center gap-2 text-sm">
                 <Checkbox checked={f.criar_no_funil} onCheckedChange={(v) => set("criar_no_funil", v === true)} />
