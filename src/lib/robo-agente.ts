@@ -55,6 +55,8 @@ export type EstadoAgente = {
   escalado_em?: string | null;
   /** Quando o cliente recebeu o aviso de espera ao chamar o operador (no máximo um por atendimento). */
   aviso_espera_em?: string | null;
+  /** Quando o robô respondeu que é o atendimento virtual e ofereceu passar para um atendente. */
+  ofereceu_atendente_em?: string | null;
   /** Orientação do operador ao ligar/devolver o robô nesta conversa (ex.: "agendar manutenção de duas placas"). */
   orientacao?: string | null;
   /** Rodada pedida pelo operador: o robô fala mesmo sem mensagem nova do cliente. */
@@ -217,6 +219,88 @@ export function ajustarMaiusculas(texto: string): string {
   return String(texto ?? "").replace(MINUSCULA_DEPOIS_DA_VIRGULA, (_, sep: string, w: string) => sep + w.charAt(0).toLowerCase() + w.slice(1));
 }
 
+// ---------- "É robô?": responde sem negar e oferece um atendente ----------
+
+const SOBRE_ROBO = /\b(robo|robozinho|bot|chatbot|maquina|inteligencia artificial|automatico|automatica|virtual|gravacao)\b/;
+const SOBRE_PESSOA = /\b(pessoa|humano|humana|gente|atendente) (de verdade|real|mesmo)\b|\b(e|eh|voce e|vc e|e voce|sera que e|to falando com|estou falando com|falando com) (uma |um )?(pessoa|humano|humana)\b/;
+const PEDE_ATENDENTE = /\b(quero|queria|prefiro|preciso|gostaria de|posso|pode|me passa|passa|transfere|transferir|chama|chamar)\b.*\b(atendente|pessoa|humano|humana|alguem da equipe|alguem de verdade|falar com alguem)\b/;
+const ACEITE = new Set([
+  "sim", "s", "quero", "quero sim", "sim quero", "pode", "pode sim", "sim pode", "por favor", "sim por favor", "pode ser",
+  "prefiro", "prefiro sim", "transfere", "pode transferir", "sim pode transferir", "transfere sim", "quero falar com atendente",
+  "quero falar com um atendente", "ok", "ok pode", "pode passar", "passa", "pode chamar", "chama", "isso", "isso mesmo", "beleza", "blz",
+]);
+
+/** O cliente quer saber se está falando com robô ("é robô?", "tô falando com uma pessoa?"). */
+export function perguntaSeERobo(texto: string): boolean {
+  const bruto = String(texto ?? "");
+  const n = normalizarConfirmacao(bruto);
+  if (!n || n.split(" ").length > 20) return false;
+  if (SOBRE_PESSOA.test(n)) return true;
+  if (!SOBRE_ROBO.test(n)) return false;
+  return bruto.includes("?") || /^(e|eh|voce|vc|isso|aqui|to|estou|sera|ta|tem|quem)\b/.test(n);
+}
+
+/** O cliente já pede para falar com uma pessoa ("quero falar com um atendente"). */
+export function pedeAtendente(texto: string): boolean {
+  const n = normalizarConfirmacao(String(texto ?? ""));
+  return !!n && n.split(" ").length <= 20 && PEDE_ATENDENTE.test(n) && !/\b(nao|n) (quero|precisa|precisa nao)\b/.test(n);
+}
+
+/** Respostas à pergunta "é robô?": sem negar, curtas, com a oferta de passar para um atendente. */
+export function ofertasDeAtendente(empresa: string): string[] {
+  const nome = String(empresa ?? "").trim() || "Online";
+  return [
+    `Sou o atendimento virtual da ${nome}, e a equipe acompanha toda a conversa por aqui. Se preferir, transfiro agora mesmo para um atendente. Quer?`,
+    `Isso, aqui é o atendimento virtual da ${nome}, com a equipe acompanhando tudo. Prefere que eu transfira agora mesmo para um atendente?`,
+    `Aqui é o atendimento virtual da ${nome}, e a equipe está acompanhando a conversa. Se quiser falar com um atendente, transfiro agora mesmo. Quer?`,
+  ];
+}
+
+export function ofertaDeAtendente(semente: string, empresa: string): string {
+  const opcoes = ofertasDeAtendente(empresa);
+  let h = 0;
+  for (const ch of semente) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return opcoes[h % opcoes.length];
+}
+
+/** O que dizer ao cliente quando ele aceita o atendente. */
+export function avisoDeTransferencia(semente: string): string {
+  const opcoes = [
+    "Combinado! Já chamei um atendente, em instantes alguém da equipe fala com você.",
+    "Certo! Já avisei a equipe, um atendente responde você em instantes.",
+    "Perfeito, já chamei um atendente pra continuar com você. É rapidinho.",
+  ];
+  let h = 0;
+  for (const ch of semente) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return opcoes[h % opcoes.length];
+}
+
+/**
+ * Pergunta sobre robô na última fala do cliente: "oferta" (responde que é o atendimento virtual e
+ * oferece um atendente) ou "transferir" (pediu um atendente, ou aceitou a oferta que o robô fez).
+ * Null quando a conversa segue normal.
+ */
+export function pedidoSobreRobo(mensagens: MensagemConversa[]): "oferta" | "transferir" | null {
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let i = lista.length - 1;
+  const doCliente: string[] = [];
+  while (i >= 0 && !lista[i].from_me) {
+    doCliente.unshift(String(lista[i].transcricao || lista[i].text || ""));
+    i--;
+  }
+  if (!doCliente.length) return null;
+  const fala = doCliente.join(" ").trim();
+  const nossa = i >= 0 && lista[i].is_bot_message ? normalizarConfirmacao(String(lista[i].text ?? "")) : "";
+  const ofereceu = !!nossa && /\batendimento virtual\b/.test(nossa) && /\btransf(iro|ira)\b/.test(nossa);
+  if (ofereceu) {
+    const n = normalizarConfirmacao(fala);
+    if (ACEITE.has(n) || pedeAtendente(fala) || /^(sim|quero|pode|prefiro)\b/.test(n) && !/\bnao\b/.test(n)) return "transferir";
+  }
+  if (pedeAtendente(fala) && perguntaSeERobo(fala)) return "transferir";
+  if (perguntaSeERobo(fala)) return ofereceu ? null : "oferta";
+  return null;
+}
+
 // ---------- Pedidos urgentes (alarme, roubo) sem resposta ----------
 
 const URGENTE = /\b(alarme\w*|sirene|panico|roub\w*|furt\w*|assalt\w*|sequestr\w*)\b/;
@@ -336,7 +420,7 @@ export function promptAgente(p: {
   const instrucoes = (p.instrucoes ?? "").trim();
   const quem = outra ? `${outra} (serviços técnicos: instalação, manutenção e retirada de rastreadores e acessórios veiculares)` : "Online Rastreamento (rastreamento veicular e gestão de frotas)";
   return `Você é da equipe de atendimento da ${quem} no WhatsApp.
-Escreva de forma natural e calorosa, como a equipe escreve, sem frases prontas de robô e sem se apresentar como robô ou assistente virtual. Nunca diga que é uma pessoa. Se o cliente perguntar com sinceridade se está falando com um robô, não negue: diga com naturalidade que é o atendimento automático da Online e que uma pessoa da equipe assume se ele preferir (e chame o operador se ele quiser).
+Escreva de forma natural e calorosa, como a equipe escreve, sem frases prontas de robô e sem se apresentar como robô ou assistente virtual. Nunca diga que é uma pessoa. Se o cliente perguntar com sinceridade se está falando com um robô, não negue: diga com naturalidade que é o atendimento virtual da Online, que a equipe acompanha a conversa e que você transfere agora mesmo para um atendente se ele preferir (e chame o operador se ele quiser).
 Agora: ${data} (horário de Brasília).
 ${cliente}
 

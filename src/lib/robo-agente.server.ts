@@ -36,6 +36,9 @@ import {
   cortesia,
   ajustarMaiusculas,
   urgenteSemResposta,
+  pedidoSobreRobo,
+  ofertaDeAtendente,
+  avisoDeTransferencia,
   variacoesTelefone,
   resumoHistorico,
   historicoGuardado,
@@ -543,7 +546,7 @@ async function enviarAoCliente(chat: any, texto: string): Promise<void> {
 }
 
 /** Pop-up para quem vai assumir: o responsável da conversa; sem responsável, quem o setor indicar; senão a gestão. */
-async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado, avisoAoCliente: string | null): Promise<string[]> {
+async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado, avisoAoCliente: string | null, urgente = false): Promise<string[]> {
   if (d.setor && !chat.assigned_to) await assignIfNeeded(chat.id, d.setor);
   const { data: atual } = await db.from("zapi_chats").select("assigned_to").eq("id", chat.id).maybeSingle();
   let destinos: string[] = atual?.assigned_to ? [atual.assigned_to] : [];
@@ -558,10 +561,10 @@ async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "cham
     await db.from("notifications").insert(destinos.map((user_id) => ({
       user_id,
       type: "robo_chama_operador",
-      title: `Robô chamou você: ${quem}`,
+      title: urgente ? `Urgente: ${quem} quer falar com um atendente agora` : `Robô chamou você: ${quem}`,
       message: mensagem,
       show_as_popup: true,
-      metadata: { chat_id: chat.id, channel_id: chat.channel_id },
+      metadata: { chat_id: chat.id, channel_id: chat.channel_id, ...(urgente ? { urgente: true } : {}) },
     })));
   }
   return destinos;
@@ -654,9 +657,24 @@ export async function processarAgente(chatId: string): Promise<void> {
       if (!limpo.pausado) await gravarEstado(chatId, { ...limpo, pausado: true, chamou_operador: false, motivo: situacao.motivo, pausado_em: new Date().toISOString() });
       return;
     }
+    // "É robô?": não nega, diz que a equipe acompanha e oferece um atendente; se o cliente aceitar
+    // (ou já pedir um atendente), chama a equipe com aviso urgente.
+    const sobreRobo = agente.forcar ? null : pedidoSobreRobo(mensagens);
+    if (sobreRobo === "oferta") {
+      const texto = ofertaDeAtendente(`${chatId}|${mensagens[0]?.created_at ?? ""}`, emp.outra ?? "Online");
+      if (escuta) {
+        await registrar(chat, textoCliente, "simulated", { detected_intent: "Robô (conversa)", reply_text: texto });
+        return;
+      }
+      await enviarAoCliente(chat, texto);
+      await gravarEstado(chatId, { ...limpo, respostas: (limpo.respostas ?? 0) + 1, ofereceu_atendente_em: new Date().toISOString() });
+      await registrar(chat, textoCliente, "sent", { reply_text: texto });
+      return;
+    }
+
     // Cliente só confirmou ("ok", "no aguardo") ou agradeceu: nada a passar para a equipe.
     // Ao agradecimento o robô retribui uma vez por atendimento; ao resto fica quieto.
-    const fechamento = agente.forcar ? null : fechamentoDoCliente(mensagens);
+    const fechamento = agente.forcar || sobreRobo ? null : fechamentoDoCliente(mensagens);
     if (fechamento) {
       const inicio = mensagens[0]?.created_at ?? null;
       const texto = fechamento === "agradeceu" && !jaAgradeceu(limpo, inicio) ? cortesia(chatId) : null;
@@ -678,7 +696,10 @@ export async function processarAgente(chatId: string): Promise<void> {
     const identificado = emp.outra ? null : await identificarCliente(chat.phone);
     const { cliente, estado: comHist } = await comHistorico(chatId, identificado, limpo, mensagens[0]?.created_at ?? null);
     limpo = comHist;
-    let decisao = await decidir(cfg, chat, mensagens, cliente, limpo, emp);
+    const transferir = sobreRobo === "transferir";
+    let decisao: DecisaoFinal = transferir
+      ? { acao: "chamar_operador", motivo: "Cliente pediu para falar com um atendente", resumo: "", setor: null, mensagemAoCliente: avisoDeTransferencia(chatId) }
+      : await decidir(cfg, chat, mensagens, cliente, limpo, emp);
     if ((limpo.respostas ?? 0) >= max && decisao.acao === "responder") {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };
     }
@@ -708,7 +729,8 @@ export async function processarAgente(chatId: string): Promise<void> {
     }
 
     // Cliente nunca fica no silêncio: um aviso curto de espera, no máximo um por atendimento.
-    const aviso = mensagemAoChamarOperador(limpo, mensagens[0]?.created_at ?? null, decisao.mensagemAoCliente);
+    // Quem aceitou o atendente sempre ouve que a equipe já foi chamada.
+    const aviso = transferir ? decisao.mensagemAoCliente : mensagemAoChamarOperador(limpo, mensagens[0]?.created_at ?? null, decisao.mensagemAoCliente);
     let avisoEnviado: string | null = null;
     if (aviso) {
       try {
@@ -723,7 +745,7 @@ export async function processarAgente(chatId: string): Promise<void> {
       ...limpo, pausado: true, chamou_operador: true, motivo: decisao.motivo, resumo: decisao.resumo || null, pausado_em: pausadoEm, escalado_em: null,
       aviso_espera_em: avisoEnviado ? pausadoEm : (limpo.aviso_espera_em ?? null),
     });
-    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente, avisoEnviado);
+    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente, avisoEnviado, transferir);
     const { agente: depois } = await lerEstado(chatId);
     await gravarEstado(chatId, { ...depois, notificados });
     await registrar(chat, textoCliente, "handoff", {
