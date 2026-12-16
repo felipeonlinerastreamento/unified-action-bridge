@@ -8,12 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ExternalLink, Loader2, Paperclip, Plus, Trash2, TrendingUp, Video } from "lucide-react";
+import { Download, ExternalLink, Loader2, Paperclip, Plus, Trash2, TrendingUp, Video } from "lucide-react";
 import { toast } from "sonner";
 import { criarOportunidadePosVenda } from "@/lib/posvenda.functions";
 import {
   LIMITE_ANEXO_BYTES,
   caminhoAnexoOportunidade,
+  itensOfertaPosVenda,
+  lerQuantidadeItens,
   lerValorReais,
   ordenarOportunidadesDoCliente,
   situacaoOportunidade,
@@ -30,6 +32,47 @@ const tamanho = (b: number | null) =>
   b == null ? "" : b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
 // ------------------------------------------------------------------ Anexos da oportunidade
+/**
+ * Envia arquivos para a pasta da oportunidade (bucket crm-projetos) e registra cada um em crm_opportunity_anexos.
+ * Arquivo acima do limite é pulado com aviso; se o registro falhar, o arquivo enviado é apagado.
+ */
+export async function anexarArquivosOportunidade(opportunityId: string, files: File[] | FileList): Promise<number> {
+  let enviados = 0;
+  for (const f of Array.from(files)) {
+    if (f.size > LIMITE_ANEXO_BYTES) { toast.error(`${f.name}: limite de 25 MB.`); continue; }
+    const path = caminhoAnexoOportunidade(opportunityId, f.name);
+    const up = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type || undefined });
+    if (up.error) throw new Error(up.error.message);
+    const { error } = await db.from("crm_opportunity_anexos").insert({
+      opportunity_id: opportunityId, nome: f.name, path, tamanho: f.size, tipo: f.type || null,
+    });
+    if (error) { await supabase.storage.from(BUCKET).remove([path]); throw new Error(error.message); }
+    enviados++;
+  }
+  return enviados;
+}
+
+/** Campo de arquivo para escolher a proposta (ou outros anexos) antes de a oportunidade existir. */
+export function EscolherAnexos({ arquivos, onChange, rotulo = "Proposta (anexo)" }: { arquivos: File[]; onChange: (f: File[]) => void; rotulo?: string }) {
+  return (
+    <div className="space-y-1">
+      <Label className="text-xs">{rotulo}</Label>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex items-center gap-1 rounded-md border px-3 h-8 text-sm cursor-pointer hover:bg-accent">
+          <Paperclip className="h-4 w-4" />Escolher arquivo
+          <input type="file" multiple className="hidden" onChange={(e) => { onChange([...arquivos, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
+        </label>
+        {arquivos.map((f, i) => (
+          <span key={`${f.name}-${i}`} className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs">
+            {f.name} · {tamanho(f.size)}
+            <button type="button" title="Tirar" className="text-muted-foreground hover:text-foreground" onClick={() => onChange(arquivos.filter((_, j) => j !== i))}>×</button>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 type Anexo = { id: string; nome: string; path: string; tamanho: number | null; created_at: string };
 
 /** Anexos da oportunidade (proposta, reunião gravada, fotos...). Bucket privado crm-projetos, pasta oportunidades/<id>/. */
@@ -53,17 +96,8 @@ export function AnexosOportunidade({ opportunityId }: { opportunityId: string })
     if (!files?.length) return;
     setEnviando(true);
     try {
-      for (const f of Array.from(files)) {
-        if (f.size > LIMITE_ANEXO_BYTES) { toast.error(`${f.name}: limite de 25 MB.`); continue; }
-        const path = caminhoAnexoOportunidade(opportunityId, f.name);
-        const up = await supabase.storage.from(BUCKET).upload(path, f, { contentType: f.type || undefined });
-        if (up.error) throw new Error(up.error.message);
-        const { error } = await db.from("crm_opportunity_anexos").insert({
-          opportunity_id: opportunityId, nome: f.name, path, tamanho: f.size, tipo: f.type || null,
-        });
-        if (error) { await supabase.storage.from(BUCKET).remove([path]); throw new Error(error.message); }
-      }
-      toast.success("Anexo(s) enviado(s).");
+      const n = await anexarArquivosOportunidade(opportunityId, files);
+      if (n) toast.success("Anexo(s) enviado(s).");
     } catch (e: any) {
       toast.error(e?.message ?? "Falha ao enviar o anexo.");
     } finally {
@@ -75,6 +109,16 @@ export function AnexosOportunidade({ opportunityId }: { opportunityId: string })
     const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 600);
     if (error || !data) return toast.error(error?.message ?? "Não foi possível abrir.");
     window.open(data.signedUrl, "_blank", "noopener");
+  };
+  const baixar = async (a: Anexo) => {
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(a.path, 600, { download: a.nome });
+    if (error || !data) return toast.error(error?.message ?? "Não foi possível baixar.");
+    const link = document.createElement("a");
+    link.href = data.signedUrl;
+    link.download = a.nome;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   };
   const remover = async (a: Anexo) => {
     if (!confirm("Excluir este anexo?")) return;
@@ -103,6 +147,7 @@ export function AnexosOportunidade({ opportunityId }: { opportunityId: string })
             <button type="button" className="truncate text-left hover:underline" onClick={() => abrir(a.path)}>{a.nome}</button>
             <div className="flex items-center gap-2 shrink-0 text-xs text-muted-foreground">
               {tamanho(a.tamanho)} · {dataBR(a.created_at)}
+              <Button size="icon" variant="ghost" className="h-7 w-7" title="Baixar" onClick={() => baixar(a)}><Download className="h-4 w-4" /></Button>
               <Button size="icon" variant="ghost" className="h-7 w-7" title="Excluir" onClick={() => remover(a)}><Trash2 className="h-4 w-4" /></Button>
             </div>
           </div>
@@ -131,7 +176,8 @@ export function OportunidadesDoCliente({ carteiraId }: { carteiraId: string }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const etapas = useEtapas();
-  const [nova, setNova] = useState<{ titulo: string; valor: string } | null>(null);
+  const [nova, setNova] = useState<{ titulo: string; qtd: string; valor: string; ativacao: string; arquivos: File[] } | null>(null);
+  const [anexosAbertos, setAnexosAbertos] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const chave = ["posvenda-oportunidades", carteiraId];
   const opps = useQuery({
@@ -150,7 +196,20 @@ export function OportunidadesDoCliente({ carteiraId }: { carteiraId: string }) {
     if (!nova?.titulo.trim()) { toast.error("Escreva o que foi oferecido."); return; }
     setSalvando(true);
     try {
-      await criarOportunidadePosVenda({ data: { carteira_id: carteiraId, titulo: nova.titulo, valor_mensal: lerValorReais(nova.valor), observacao: "" } });
+      const r = await criarOportunidadePosVenda({
+        data: {
+          carteira_id: carteiraId,
+          titulo: nova.titulo,
+          quantidade: lerQuantidadeItens(nova.qtd),
+          valor_mensal: lerValorReais(nova.valor),
+          ativacao: lerValorReais(nova.ativacao),
+          observacao: "",
+        },
+      });
+      if (nova.arquivos.length) {
+        try { await anexarArquivosOportunidade(r.id, nova.arquivos); }
+        catch (e: any) { toast.error(`Oportunidade criada, mas o anexo não foi enviado: ${e?.message ?? "erro"}`); }
+      }
       toast.success("Oportunidade criada no funil.");
       setNova(null);
       qc.invalidateQueries({ queryKey: chave });
@@ -167,18 +226,29 @@ export function OportunidadesDoCliente({ carteiraId }: { carteiraId: string }) {
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <div className="text-sm font-medium flex items-center gap-1"><TrendingUp className="h-4 w-4" />Oportunidades no funil</div>
-        {!nova && <Button size="sm" variant="outline" className="h-8" onClick={() => setNova({ titulo: "", valor: "" })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>}
+        {!nova && <Button size="sm" variant="outline" className="h-8" onClick={() => setNova({ titulo: "", qtd: "1", valor: "", ativacao: "", arquivos: [] })}><Plus className="h-4 w-4 mr-1" />Nova oportunidade</Button>}
       </div>
-      {nova && (
-        <div className="grid gap-2 sm:grid-cols-[1fr_10rem_auto] items-end rounded-md border p-2">
-          <div><Label className="text-xs">O que foi oferecido</Label><Input value={nova.titulo} onChange={(e) => setNova({ ...nova, titulo: e.target.value })} placeholder="Ex.: 5 câmeras veiculares" /></div>
-          <div><Label className="text-xs">Valor (R$/mês)</Label><Input inputMode="decimal" value={nova.valor} onChange={(e) => setNova({ ...nova, valor: e.target.value })} /></div>
-          <div className="flex gap-1">
-            <Button size="sm" onClick={criar} disabled={salvando}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Criar</Button>
-            <Button size="sm" variant="ghost" onClick={() => setNova(null)}>Cancelar</Button>
+      {nova && (() => {
+        const t = itensOfertaPosVenda({ titulo: nova.titulo, quantidade: lerQuantidadeItens(nova.qtd), valorMensal: lerValorReais(nova.valor), ativacao: lerValorReais(nova.ativacao) });
+        return (
+          <div className="space-y-2 rounded-md border p-2">
+            <div className="grid gap-2 sm:grid-cols-[1fr_6rem_9rem_9rem] items-end">
+              <div><Label className="text-xs">O que foi oferecido</Label><Input value={nova.titulo} onChange={(e) => setNova({ ...nova, titulo: e.target.value })} placeholder="Ex.: câmeras veiculares" /></div>
+              <div><Label className="text-xs">Quantidade</Label><Input inputMode="numeric" value={nova.qtd} onChange={(e) => setNova({ ...nova, qtd: e.target.value.replace(/\D/g, "") })} placeholder="1" /></div>
+              <div><Label className="text-xs">Valor por item (R$/mês)</Label><Input inputMode="decimal" value={nova.valor} onChange={(e) => setNova({ ...nova, valor: e.target.value })} /></div>
+              <div><Label className="text-xs">Ativação por item (R$)</Label><Input inputMode="decimal" value={nova.ativacao} onChange={(e) => setNova({ ...nova, ativacao: e.target.value })} placeholder="0,00" /></div>
+            </div>
+            <EscolherAnexos arquivos={nova.arquivos} onChange={(arquivos) => setNova({ ...nova, arquivos })} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Total: {formatBRL(t.totalMensal)}/mês + {formatBRL(t.totalAtivacao)} de ativação</span>
+              <div className="flex gap-1">
+                <Button size="sm" onClick={criar} disabled={salvando}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Criar</Button>
+                <Button size="sm" variant="ghost" onClick={() => setNova(null)}>Cancelar</Button>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {opps.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : opps.error ? (
         <p className="text-sm text-destructive">Não foi possível carregar as oportunidades (migração 0145 aplicada?).</p>
       ) : (opps.data ?? []).length === 0 ? (
@@ -187,7 +257,8 @@ export function OportunidadesDoCliente({ carteiraId }: { carteiraId: string }) {
         (opps.data ?? []).map((o) => {
           const sit = situacaoOportunidade(o.status);
           return (
-            <div key={o.id} className="flex items-center justify-between gap-2 text-sm border rounded-md px-2 py-1">
+            <div key={o.id} className="text-sm border rounded-md px-2 py-1 space-y-2">
+            <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate">{o.title}</div>
                 <div className="text-xs text-muted-foreground">
@@ -196,8 +267,11 @@ export function OportunidadesDoCliente({ carteiraId }: { carteiraId: string }) {
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <Badge variant={sit === "ganha" ? "default" : sit === "perdida" ? "destructive" : "secondary"}>{sit}</Badge>
+                <Button size="icon" variant={anexosAbertos === o.id ? "secondary" : "ghost"} className="h-7 w-7" title="Anexos (proposta)" onClick={() => setAnexosAbertos(anexosAbertos === o.id ? null : o.id)}><Paperclip className="h-4 w-4" /></Button>
                 <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir no funil" onClick={() => abrirNoFunil(o.id)}><ExternalLink className="h-4 w-4" /></Button>
               </div>
+            </div>
+            {anexosAbertos === o.id && <div className="border-t pt-2"><AnexosOportunidade opportunityId={o.id} /></div>}
             </div>
           );
         })

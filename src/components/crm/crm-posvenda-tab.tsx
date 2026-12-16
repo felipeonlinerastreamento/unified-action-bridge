@@ -24,7 +24,7 @@ import { ColumnFilterHeader } from "@/components/data-table/column-filter-header
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
 import { itensOfertaPosVenda, lerQuantidadeItens, lerValorReais } from "@/lib/crm-oportunidade-posvenda";
-import { OportunidadesDoCliente } from "@/components/crm/oportunidade-posvenda";
+import { EscolherAnexos, OportunidadesDoCliente, anexarArquivosOportunidade } from "@/components/crm/oportunidade-posvenda";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
 import { EvolucaoSegmentos, PreencherSegmentos } from "@/components/crm/posvenda-segmentos";
@@ -556,6 +556,7 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
     criar_no_funil: true,
   });
   const [salvando, setSalvando] = useState(false);
+  const [arquivos, setArquivos] = useState<File[]>([]);
   const set = (k: keyof typeof f, v: any) => setF((p) => ({ ...p, [k]: v }));
   const roteiro = ROTEIROS[f.roteiro];
   const diagnostico = f.roteiro === "primeiro_contato";
@@ -575,6 +576,10 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
       try {
         const r = await criarOportunidadePosVenda({ data: { carteira_id: cli.id, titulo: oferecido, quantidade: qtdItens, valor_mensal: valorItem, ativacao: ativacaoItem, observacao: f.resumo.trim() } });
         opportunityId = r.id;
+        if (arquivos.length) {
+          try { await anexarArquivosOportunidade(r.id, arquivos); }
+          catch (e: any) { toast.error(`Oportunidade criada, mas o anexo não foi enviado: ${e?.message ?? "erro"}`); }
+        }
       } catch (e: any) {
         setSalvando(false);
         toast.error(`Oportunidade não criada: ${e?.message ?? "erro"}. Desmarque "Acompanhar no funil" para salvar só o contato.`);
@@ -674,6 +679,9 @@ function RegistrarContato({ cli, roteiroInicial, onClose, onSalvo }: { cli: Cli;
                 <Checkbox checked={f.criar_no_funil} onCheckedChange={(v) => set("criar_no_funil", v === true)} />
                 Acompanhar no funil de Oportunidades (cria uma oportunidade de Upsell ligada a este cliente)
               </label>
+            )}
+            {f.oportunidade.trim() && f.criar_no_funil && (
+              <div className="sm:col-span-2"><EscolherAnexos arquivos={arquivos} onChange={setArquivos} /></div>
             )}
           </div>
         )}
