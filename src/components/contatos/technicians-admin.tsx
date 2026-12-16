@@ -34,7 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Search, Loader2, Pencil, Trash2, Wrench, RefreshCw, Plus, MessageSquare, Star, History, Send } from "lucide-react";
+import { Search, Loader2, Pencil, Trash2, Wrench, RefreshCw, Plus, MessageSquare, Star, History, Send, MapPin } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -42,6 +42,15 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { ContactChatActions } from "@/components/contatos/contact-chat-actions";
+import {
+  criarIndiceMunicipios,
+  mesmoMunicipio,
+  municipioDoCadastro,
+  resolverCidade,
+  rotuloMunicipio,
+  tecnicosMaisProximos,
+  type LinhaMunicipio,
+} from "@/lib/tecnicos-proximos";
 
 type Technician = {
   id: string;
@@ -90,6 +99,7 @@ export function TechniciansAdmin() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [newNote, setNewNote] = useState("");
+  const [ufEscolhida, setUfEscolhida] = useState<string | null>(null);
 
   const clearCityDefault = async (city: string, isDefault: boolean, ignoreId: string | null) => {
     const c = city.trim();
@@ -134,6 +144,46 @@ export function TechniciansAdmin() {
       (a.name || "").localeCompare(b.name || "", "pt-BR", { sensitivity: "base" }),
     );
   }, [data, search]);
+
+  // Tabela de municípios do IBGE (com coordenadas), baixada só quando a busca começa.
+  const precisaMunicipios = search.trim().length >= 3;
+  const { data: indiceMunicipios } = useQuery({
+    queryKey: ["municipios-br"],
+    enabled: precisaMunicipios,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    queryFn: async () => {
+      const mod = await import("@/lib/municipios-br.json");
+      return criarIndiceMunicipios(mod.default as LinhaMunicipio[]);
+    },
+  });
+
+  const tecnicosComMunicipio = useMemo(
+    () =>
+      indiceMunicipios
+        ? data.map((t) => ({ tecnico: t, municipio: municipioDoCadastro(t.city_state, indiceMunicipios) }))
+        : [],
+    [data, indiceMunicipios],
+  );
+
+  // Busca por cidade sem técnico: mostra os 5 mais próximos com a distância em linha reta.
+  const proximos = useMemo(() => {
+    const term = search.trim();
+    if (!indiceMunicipios || term.length < 3) return null;
+    const termNorm = term.toLowerCase();
+    if (data.some((t) => (t.name || "").toLowerCase().includes(termNorm))) return null;
+    const candidatos = resolverCidade(term, indiceMunicipios);
+    if (!candidatos.length) return null;
+    const origem = candidatos.find((m) => m.uf === ufEscolhida) || candidatos[0];
+    const naCidade = tecnicosComMunicipio.some((t) => mesmoMunicipio(t.municipio, origem));
+    if (naCidade) return null;
+    return {
+      origem,
+      candidatos,
+      lista: tecnicosMaisProximos(origem, tecnicosComMunicipio, 5),
+      semCidade: tecnicosComMunicipio.filter((t) => !t.municipio).length,
+    };
+  }, [search, indiceMunicipios, data, tecnicosComMunicipio, ufEscolhida]);
 
   const startChatFromTechnician = async (t: Technician) => {
     const digits = (t.phone || t.contact_phone || "").replace(/\D/g, "");
@@ -419,9 +469,91 @@ export function TechniciansAdmin() {
           placeholder="Buscar por nome, telefone, endereço, cidade..."
           className="pl-8"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setUfEscolhida(null);
+          }}
         />
       </div>
+
+      {proximos && (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardContent className="p-3 space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <MapPin className="h-4 w-4 text-amber-600" />
+              <span>
+                Nenhum técnico em <strong>{rotuloMunicipio(proximos.origem)}</strong>. Os mais próximos:
+              </span>
+              {proximos.candidatos.length > 1 && (
+                <div className="flex flex-wrap gap-1">
+                  {proximos.candidatos.map((m) => (
+                    <Button
+                      key={m.uf + m.nome}
+                      size="sm"
+                      variant={m === proximos.origem ? "default" : "outline"}
+                      className="h-6 px-2 text-xs"
+                      onClick={() => setUfEscolhida(m.uf)}
+                      title={`Usar ${rotuloMunicipio(m)}`}
+                    >
+                      {m.uf}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {proximos.lista.length === 0 ? (
+              <p className="text-xs text-muted-foreground">Nenhum técnico com cidade reconhecida no cadastro.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Técnico</TableHead>
+                    <TableHead>Cidade</TableHead>
+                    <TableHead className="text-right">Distância</TableHead>
+                    <TableHead>Telefone</TableHead>
+                    <TableHead className="w-24">Ações</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {proximos.lista.map(({ tecnico: t, municipio, km }) => (
+                    <TableRow key={t.id}>
+                      <TableCell className="font-medium">{t.name}</TableCell>
+                      <TableCell>{rotuloMunicipio(municipio)}</TableCell>
+                      <TableCell className="text-right font-mono">{km.toLocaleString("pt-BR")} km</TableCell>
+                      <TableCell className="font-mono text-sm">{t.phone || "—"}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => startChatFromTechnician(t)}
+                            disabled={startingId === t.id}
+                            title="Encaminhar para conversa no chat"
+                          >
+                            {startingId === t.id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <MessageSquare className="h-4 w-4" />
+                            )}
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => openEdit(t)} title="Editar">
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              Distância em linha reta entre as cidades (pela estrada costuma ser uns 30% a mais).
+              {proximos.semCidade > 0 &&
+                ` ${proximos.semCidade} técnico(s) ficaram de fora por não ter cidade/UF reconhecida no cadastro.`}
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardContent className="p-0">
@@ -448,7 +580,7 @@ export function TechniciansAdmin() {
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">
                     <Wrench className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    Nenhum técnico cadastrado.
+                    {search.trim() ? "Nenhum técnico encontrado na busca." : "Nenhum técnico cadastrado."}
                   </TableCell>
                 </TableRow>
               ) : (
