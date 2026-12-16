@@ -73,3 +73,50 @@ export function semIccidRepetido(linhas: LinhaChipSync[]): LinhaChipSync[] {
   for (const l of linhas) m.set(l.iccid, l);
   return [...m.values()];
 }
+
+// ------------------------------------------------------------------ vínculo chip × equipamento (PUT /equipamentos)
+// O PUT pode responder OK sem gravar o chip (vínculos de dez/2026 que voltaram "Sem_Chip" na sincronização),
+// então o vínculo confere o detalhe depois de cada tentativa e só dá sucesso quando o chip aparece lá.
+
+const digitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+
+/** Texto de todos os campos de chip do detalhe do equipamento (Chip, ChipKey, ChipCodigo, objeto Chip...). */
+export function chipsDoDetalhe(detalhe: Record<string, unknown> | null | undefined): string[] {
+  if (!detalhe || typeof detalhe !== "object") return [];
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(detalhe)) {
+    if (!/chip|iccid/i.test(k) || v == null || v === "") continue;
+    out.push(typeof v === "object" ? JSON.stringify(v) : String(v));
+  }
+  return out;
+}
+
+/** O detalhe mostra o chip? Pelo ICCID (ou parte final, ≥ 10 dígitos) ou pelo código do chip num campo de chave. */
+export function detalheTemChip(detalhe: Record<string, unknown> | null | undefined, chip: { iccid: string; codigo?: number | null }): boolean {
+  const iccid = digitos(chip.iccid);
+  if (!detalhe) return false;
+  for (const [k, v] of Object.entries(detalhe)) {
+    if (!/chip|iccid/i.test(k) || v == null || v === "") continue;
+    const texto = typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (iccid.length >= 10 && digitos(texto).includes(iccid.slice(-Math.min(iccid.length, 19)))) return true;
+    if (chip.codigo != null && /key|codigo|id$/i.test(k) && digitos(texto) === String(chip.codigo)) return true;
+    if (chip.codigo != null && typeof v === "object" && digitos((v as any).Codigo ?? (v as any).Key ?? (v as any).Id) === String(chip.codigo)) return true;
+  }
+  return false;
+}
+
+/**
+ * Corpos do PUT para tentar, em ordem: campos de chave do chip (ChipKey/ChipCodigo/ChipId) com o código e Chip com o
+ * ICCID; Chip com o código do chip no GSystem; Chip com o ICCID (o formato antigo). Sem código, só o ICCID.
+ */
+export function tentativasVinculoChip(base: Record<string, unknown>, chip: { iccid: string; codigo?: number | null }): Record<string, unknown>[] {
+  const iccid = digitos(chip.iccid);
+  const out: Record<string, unknown>[] = [];
+  const chaves = Object.keys(base).filter((k) => /^chip.*(key|codigo|id)$/i.test(k));
+  if (chip.codigo != null) {
+    if (chaves.length) out.push({ ...base, ...Object.fromEntries(chaves.map((k) => [k, chip.codigo])), Chip: iccid });
+    out.push({ ...base, Chip: chip.codigo });
+  }
+  out.push({ ...base, Chip: iccid });
+  return out;
+}

@@ -161,7 +161,7 @@ export async function vincularChipCore(
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
 
-    const chip = data.chip.replace(/\D/g, "");
+    let chip = data.chip.replace(/\D/g, "");
     if (chip.length < 8) throw new Error("Número do chip inválido.");
     const { data: eq } = await supabase
       .from("gsystem_equipamentos")
@@ -198,9 +198,35 @@ export async function vincularChipCore(
     };
 
     try {
-      const atual = await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "GET");
-      const base = atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : raw;
-      await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "PUT", { ...base, Chip: chip });
+      const { tentativasVinculoChip, detalheTemChip, chipsDoDetalhe } = await import("@/lib/gsystem-chips");
+      const url = `/equipamentos/${encodeURIComponent(data.codigo)}`;
+      const lerDetalhe = async () => {
+        const atual = await gsystemApiFetch(url, "GET");
+        return (atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : null) as Record<string, unknown> | null;
+      };
+      // Código do chip no GSystem (Estoque › Chips, sincronizado do GET /chips), pelo ICCID.
+      const { data: cad } = await (supabaseAdmin as any).from("estoque_chips").select("iccid, gsystem_codigo").eq("iccid", chip).maybeSingle();
+      const alvo = { iccid: cad?.iccid ?? chip, codigo: cad?.gsystem_codigo != null ? Number(cad.gsystem_codigo) : null };
+      log.chip = alvo.iccid;
+
+      const base = (await lerDetalhe()) ?? raw;
+      const falhas: string[] = [];
+      let gravou = false;
+      for (const corpo of tentativasVinculoChip(base, alvo)) {
+        try {
+          await gsystemApiFetch(url, "PUT", corpo);
+        } catch (e: any) {
+          falhas.push(String(e?.message ?? e).slice(0, 160));
+          continue;
+        }
+        const depois = await lerDetalhe();
+        if (detalheTemChip(depois, alvo)) { gravou = true; break; }
+        falhas.push(`PUT aceito, mas o GSystem continuou sem o chip (${chipsDoDetalhe(depois).join(" | ") || "vazio"})`);
+      }
+      if (!gravou) {
+        throw new Error(`O GSystem não gravou o chip ${alvo.iccid} no equipamento ${eq.equipamento ?? eq.serie ?? data.codigo}. ${alvo.codigo == null ? "O chip não está cadastrado no GSystem (Estoque › Chips sem código do GSystem): cadastre o chip no GSystem e tente de novo. " : ""}Detalhe: ${falhas.join(" · ")}`);
+      }
+      chip = alvo.iccid;
       // Estoque › Chips: marca o chip (pelo ICCID) como vinculado a este equipamento.
       if (chipAntigo && chipAntigo.length >= 15) {
         await (supabaseAdmin as any).from("estoque_chips").update({ equipamento_codigo: null, status: "Disponível", updated_at: new Date().toISOString() }).eq("iccid", chipAntigo);
