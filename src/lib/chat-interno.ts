@@ -167,3 +167,56 @@ export function resumoTexto(t: string, max = 160): string {
   const s = String(t ?? "").replace(/\s+/g, " ").trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
+
+/**
+ * Travar a tela do destinatário até ele responder (mesma regra do botão
+ * "Bloquear tela do destinatário até a resposta" do painel do chat).
+ * Conversa direta: quem manda vira o criador e o outro o destinatário, com
+ * lock_until_reply/is_locked; o gatilho de nova mensagem destrava quando o
+ * destinatário responde. Grupo: trava a participação de todos, menos quem manda.
+ * A trava vai sempre DEPOIS da mensagem gravada, como na tela.
+ */
+export type PlanoTrava =
+  | {
+      tipo: "direta";
+      atualizar: {
+        created_by: string;
+        created_by_name: string;
+        recipient_user_id: string;
+        lock_until_reply: true;
+        is_locked: true;
+      };
+    }
+  | { tipo: "grupo"; travarUsuarios: string[] };
+
+export function planoTrava(
+  conversa: ConversaInterna,
+  remetenteId: string,
+  remetenteNome: string,
+  participantes: string[],
+): PlanoTrava | { erro: string } {
+  if (conversa.is_group) {
+    const outros = [...new Set(participantes.filter((u) => u && u !== remetenteId))];
+    if (!outros.length) return { erro: "O grupo não tem outros participantes para travar." };
+    return { tipo: "grupo", travarUsuarios: outros };
+  }
+  const outro = outroLado(conversa, remetenteId);
+  if (!outro || outro === remetenteId) return { erro: "Não achei o outro lado da conversa para travar." };
+  return {
+    tipo: "direta",
+    atualizar: {
+      created_by: remetenteId,
+      created_by_name: remetenteNome,
+      recipient_user_id: outro,
+      lock_until_reply: true,
+      is_locked: true,
+    },
+  };
+}
+
+/** Frase da conferência (etapa 1) que deixa claro que a mensagem vai travar a tela. */
+export function avisoTrava(destino: string, emGrupo: boolean): string {
+  return emGrupo
+    ? `A tela de cada participante do ${destino} fica travada até ele responder nesta conversa.`
+    : `A tela de ${destino} fica travada até ${destino} responder esta mensagem.`;
+}
