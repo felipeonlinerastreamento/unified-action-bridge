@@ -41,6 +41,12 @@ export function assinarPasseOnline360(passe: PasseOnline360, segredo: string): s
 }
 
 /** Endereço que abre o Online 360 já logado. `base` sem barra no fim (ex.: https://online360-rastreamento.fly.dev). */
-export function urlEntradaOnline360(base: string, token: string): string {
-  return `${base.replace(/\/+$/, "")}/sso/gestao?t=${encodeURIComponent(token)}`;
+export function urlEntradaOnline360(base: string, token: string, ir?: string): string {
+  const destino = ir && /^[a-z0-9-]+(\/[a-z0-9-]+)*$/.test(ir) ? `&ir=${ir}` : "";
+  return `${base.replace(/\/+$/, "")}/sso/gestao?t=${encodeURIComponent(token)}${destino}`;
+}
+
+/** Endereço comum de uma tela do Online 360 (sem login único). */
+export function urlTelaOnline360(base: string, ir: string): string {
+  return `${base.replace(/\/+$/, "")}/#/${ir}`;
 }
