@@ -22,7 +22,7 @@ export const Route = createFileRoute("/contrato/$token")({
   },
   head: ({ loaderData }) => ({
     meta: [
-      { title: loaderData ? `Contrato nº ${loaderData.numero} — ${loaderData.branding.companyName}` : "Contrato indisponível" },
+      { title: loaderData ? `${loaderData.titulo ?? `Contrato nº ${loaderData.numero}`} — ${loaderData.branding.companyName}` : "Contrato indisponível" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
@@ -65,7 +65,7 @@ function Contrato({ token }: { token: string }) {
   const cabecalho = (
     <header className="flex items-center justify-between gap-3 border-b pb-3 mb-4">
       <img src={b.logoUrl || defaultLogo} alt={b.companyName} className="h-10 w-auto" />
-      <div className="text-right text-xs text-muted-foreground">Contrato nº {gate.numero}<br />{gate.cliente}</div>
+      <div className="text-right text-xs text-muted-foreground">{gate.titulo ?? `Contrato nº ${gate.numero}`}<br />{gate.cliente}</div>
     </header>
   );
 
@@ -82,11 +82,11 @@ function Contrato({ token }: { token: string }) {
       <div className="min-h-screen bg-muted/40 px-4 py-10">
         <form onSubmit={entrar} className="max-w-md mx-auto bg-background rounded-lg border p-6 space-y-4">
           {cabecalho}
-          <h1 className="text-lg font-semibold">Contrato para assinatura eletrônica</h1>
-          <p className="text-sm text-muted-foreground">Para ver o contrato, informe o CPF do responsável pela assinatura.</p>
+          <h1 className="text-lg font-semibold">{gate.termo ? "Termo" : "Contrato"} para assinatura eletrônica</h1>
+          <p className="text-sm text-muted-foreground">Para ver o {gate.termo ? "termo" : "contrato"}, informe o CPF do responsável pela assinatura.</p>
           <div><Label>CPF</Label><Input inputMode="numeric" value={cpf} onChange={(e) => setCpf(formatCpf(e.target.value))} placeholder="000.000.000-00" /></div>
           {erro && <p className="text-sm text-destructive">{erro}</p>}
-          <Button type="submit" className="w-full" disabled={carregando}>{carregando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Abrir contrato</Button>
+          <Button type="submit" className="w-full" disabled={carregando}>{carregando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Abrir {gate.termo ? "termo" : "contrato"}</Button>
         </form>
       </div>
     );
@@ -102,7 +102,7 @@ function Contrato({ token }: { token: string }) {
         {doc.status === "assinado" ? (
           <div className="mt-6 rounded-md border border-emerald-600/40 bg-emerald-50 p-4 text-sm flex gap-2">
             <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-            <div>Contrato assinado eletronicamente{doc.assinadoEm ? ` em ${new Date(doc.assinadoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.
+            <div>{doc.termo ? "Termo" : "Contrato"} assinado eletronicamente{doc.assinadoEm ? ` em ${new Date(doc.assinadoEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.
               <Button variant="link" className="px-1 h-auto" onClick={() => window.print()}><Printer className="h-4 w-4 mr-1" />Imprimir / salvar PDF</Button></div>
           </div>
         ) : (
@@ -159,9 +159,9 @@ function Assinar({ token, cpf, doc, onAssinado }: { token: string; cpf: string; 
           </div>
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={aceite} onCheckedChange={(v) => setAceite(v === true)} className="mt-0.5" />
-            <span>Li o contrato e o Anexo I e concordo com todos os termos. Reconheço esta assinatura eletrônica como válida, nos termos do art. 10, §2º, da MP 2.200-2/2001 e da Lei 14.063/2020.</span>
+            <span>{doc.termo ? "Li o termo e concordo com todo o seu conteúdo." : "Li o contrato e o Anexo I e concordo com todos os termos."} Reconheço esta assinatura eletrônica como válida, nos termos do art. 10, §2º, da MP 2.200-2/2001 e da Lei 14.063/2020.</span>
           </label>
-          <Button onClick={confirmar} disabled={ocupado || codigo.length !== 6 || nome.trim().length < 3}>{ocupado && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Assinar contrato</Button>
+          <Button onClick={confirmar} disabled={ocupado || codigo.length !== 6 || nome.trim().length < 3}>{ocupado && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Assinar {doc.termo ? "termo" : "contrato"}</Button>
         </>
       )}
       {erro && <p className="text-sm text-destructive">{erro}</p>}

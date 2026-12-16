@@ -3,7 +3,7 @@
  * Server-only e sem depender da requisição (serve para as telas e para a rotina diária).
  */
 import { basePublica as baseDoDominio } from "@/lib/public-url";
-import { soDigitos } from "@/lib/contratos";
+import { soDigitos, rotuloDocumento, rotuloNaFrase } from "@/lib/contratos";
 import type { ModoEnvio } from "@/lib/contratos-automacao";
 
 type Admin = any;
@@ -83,10 +83,10 @@ const canaisDoModo = (modo: ModoEnvio) => ({ whatsapp: modo === "whatsapp" || mo
 export async function reenviarUmContrato(admin: Admin, brand: any, c: any, modo: ModoEnvio, userId: string | null, lembrete = true): Promise<{ ok: boolean; detalhe: string }> {
   if (c.status !== "enviado") throw new Error(c.status === "rascunho" ? "ainda é rascunho (envie pela tela do contrato)" : `está ${c.status}`);
   const empresa = brand.company_name || "Online Rastreamento";
-  const assunto = `${lembrete ? "Lembrete: " : ""}Contrato nº ${c.numero} para assinatura — ${empresa}`;
+  const assunto = `${lembrete ? "Lembrete: " : ""}${rotuloDocumento(c)} para assinatura — ${empresa}`;
   const montar = (url: string, rodape: string) => lembrete
-    ? `Olá, ${c.signatario_nome || ""}! Lembrete: o contrato nº ${c.numero} (${c.cliente_nome}) da ${empresa} ainda aguarda sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`
-    : `Olá, ${c.signatario_nome}! A ${empresa} enviou o contrato nº ${c.numero} (${c.cliente_nome}) para sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`;
+    ? `Olá, ${c.signatario_nome || ""}! Lembrete: o ${rotuloNaFrase(c)} (${c.cliente_nome}) da ${empresa} ainda aguarda sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`
+    : `Olá, ${c.signatario_nome}! A ${empresa} enviou o ${rotuloNaFrase(c)} (${c.cliente_nome}) para sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`;
   const quem = userId ? null : " (automático)";
 
   if (c.provedor === "autentique") {

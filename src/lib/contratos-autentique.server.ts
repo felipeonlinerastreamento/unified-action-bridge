@@ -3,7 +3,7 @@
  * O status só muda a partir da consulta à API do Autentique, nunca pelo corpo do webhook.
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { montarDocumento, soDigitos, telefoneInternacional, type DadosContrato } from "@/lib/contratos";
+import { rotuloDocumento, rotuloNaFrase, soDigitos, telefoneInternacional } from "@/lib/contratos";
 import { gerarPdfContrato } from "@/lib/contrato-pdf.server";
 import { consultarDocumentoAutentique, criarDocumentoAutentique, autentiqueSandbox } from "@/lib/autentique.server";
 import { signatariosDoDocumento, situacaoDosSignatarios } from "@/lib/contratos-signatarios";
@@ -23,7 +23,8 @@ export type Verificacao = "nenhuma" | "LIVE" | "PF_FACIAL" | "UPLOAD";
 
 export async function enviarPeloAutentique(opts: {
   contratoId: string; userId: string; verificacao: Verificacao; canal: "email" | "whatsapp";
-  modelos: { contrato: { conteudo: string; versao: number }; termo: { conteudo: string; versao: number } };
+  /** Monta o texto do documento (contrato + Anexo I, ou só o termo) com as versões dos modelos. */
+  documento: (c: any, extras: { assinaturas?: string }) => Promise<{ html: string; faltando: string[]; versoes: Record<string, number> }>;
 }) {
   const { data: c } = await db.from("contratos").select("*").eq("id", opts.contratoId).maybeSingle();
   if (!c) throw new Error("Contrato não encontrado.");
@@ -33,11 +34,12 @@ export async function enviarPeloAutentique(opts: {
   if (opts.canal === "email" && !email.includes("@")) throw new Error("Informe o e-mail do signatário.");
   if (opts.canal === "whatsapp" && !fone) throw new Error("Informe o WhatsApp do signatário.");
 
-  const { html, faltando } = montarDocumento(opts.modelos.contrato.conteudo, opts.modelos.termo.conteudo, c.dados as DadosContrato,
+  const { html, faltando, versoes } = await opts.documento(c,
     { assinaturas: "Assinado eletronicamente pelas partes na plataforma Autentique, conforme certificado de assinaturas anexo." });
+  const rotulo = rotuloDocumento(c);
   if (faltando.length) throw new Error(`Preencha antes de enviar: ${faltando.join(", ")}.`);
   const hash = await sha256(html);
-  const pdf = await gerarPdfContrato({ html, titulo: `Contrato nº ${c.numero}`, rodape: `Contrato nº ${c.numero} — ${c.cliente_nome} — SHA-256 do texto ${hash.slice(0, 16)}…` });
+  const pdf = await gerarPdfContrato({ html, titulo: rotulo, rodape: `${rotulo} — ${c.cliente_nome} — SHA-256 do texto ${hash.slice(0, 16)}…` });
 
   // CONTRATADA: quem envia, pelo e-mail da conta.
   const { data: u } = await db.auth.admin.getUserById(opts.userId);
@@ -46,7 +48,7 @@ export async function enviarPeloAutentique(opts: {
   if (!emailContratada) throw new Error("Seu usuário não tem e-mail para assinar como CONTRATADA.");
 
   const doc = await criarDocumentoAutentique({
-    nome: `Contrato nº ${c.numero} — ${c.cliente_nome}`,
+    nome: `${rotulo} — ${c.cliente_nome}`,
     pdf,
     arquivo: `contrato-${c.numero}.pdf`,
     signatarios: [
@@ -69,7 +71,7 @@ export async function enviarPeloAutentique(opts: {
     status: "enviado", provedor: "autentique", provedor_documento_id: doc.id, provedor_link: contratante?.link?.short_link ?? null,
     provedor_signatarios: papeis, provedor_verificacao: opts.verificacao, provedor_sandbox: await autentiqueSandbox(),
     conteudo_html: html, hash_sha256: hash, enviado_em: new Date().toISOString(),
-    modelos_versao: { licenciamento: opts.modelos.contrato.versao, termo_adesao: opts.modelos.termo.versao },
+    modelos_versao: versoes,
   }).eq("id", c.id).eq("status", "rascunho");
   if (error) throw new Error(error.message);
   await evento(c.id, "enviado", `Autentique${(await autentiqueSandbox()) ? " (teste)" : ""} — documento ${doc.id}, ${opts.canal === "email" ? "e-mail" : "WhatsApp"}, verificação ${opts.verificacao}. SHA-256 ${hash}`, opts.userId);
@@ -136,7 +138,7 @@ export async function sincronizarAutentique(contratoId: string): Promise<{ statu
   if (upd.status === "assinado" && c.created_by) {
     await db.from("notifications").insert({
       user_id: c.created_by, type: "contrato", title: "✍️ Contrato assinado",
-      message: `${upd.assinatura_nome} assinou o contrato nº ${c.numero} (${c.cliente_nome}) no Autentique.`, metadata: { contrato_id: c.id },
+      message: `${upd.assinatura_nome} assinou o ${rotuloNaFrase(c)} (${c.cliente_nome}) no Autentique.`, metadata: { contrato_id: c.id },
     });
   }
   return { status: (upd.status as string) ?? c.status, mudou: Object.keys(upd).length > 0 || novosEventos.length > 0 };

@@ -11,7 +11,7 @@ import {
   CONFIG_PADRAO, INDICE_LABEL, SERIE_BCB, acumulado12, avisosVencimento, conferirValor, lembretesDevidos, mensagemReajuste,
   percentualReajuste, rascunhoDaProposta, reajustesPendentes, valorMensalVigente, type ConfigContratos, type Indice,
 } from "@/lib/contratos-automacao";
-import { soDigitos } from "@/lib/contratos";
+import { soDigitos, rotuloDocumento } from "@/lib/contratos";
 
 const db = supabaseAdmin as any;
 
@@ -65,7 +65,7 @@ export async function atualizarIndices(forcar = false) {
   return { indices: out, erros };
 }
 
-const COLS = "id, numero, status, categoria, cliente_nome, cliente_documento, dados, provedor, provedor_signatarios, provedor_link, token, signatario_nome, signatario_email, signatario_telefone, enviado_em, lembretes_enviados, vigencia_inicio, vigencia_meses, renovacao_automatica, avisos_enviados, valor_mensal, valor_mensal_atual, reajustes, created_by";
+const COLS = "id, numero, status, categoria, tipo_documento, modelo_termo_nome, cliente_nome, cliente_documento, dados, provedor, provedor_signatarios, provedor_link, token, signatario_nome, signatario_email, signatario_telefone, enviado_em, lembretes_enviados, vigencia_inicio, vigencia_meses, renovacao_automatica, avisos_enviados, valor_mensal, valor_mensal_atual, reajustes, created_by";
 
 async function lerContratos(status: string[]) {
   const out: any[] = [];
@@ -115,7 +115,7 @@ export async function rotinaDiariaContratos(limiteMs = 50_000) {
         await db.from("contratos").update({ lembretes_enviados: etapa, ultimo_lembrete_em: new Date().toISOString() }).eq("id", c.id);
         if (cfg.lembrete_avisar_responsavel || cfg.lembrete_avisar_setores?.length) {
           await notificar([cfg.lembrete_avisar_responsavel ? c.created_by : null], "⏳ Contrato sem assinatura",
-            `O contrato nº ${c.numero} (${c.cliente_nome}) está há ${diasDesdeEnvio} dias sem assinatura. ${ok ? `Lembrete ${etapa} enviado ao cliente.` : `O lembrete ${etapa} não pôde ser enviado: ${motivo}.`}`, c.id, cfg.lembrete_avisar_setores);
+            `${rotuloDocumento(c)} (${c.cliente_nome}) está há ${diasDesdeEnvio} dias sem assinatura. ${ok ? `Lembrete ${etapa} enviado ao cliente.` : `O lembrete ${etapa} não pôde ser enviado: ${motivo}.`}`, c.id, cfg.lembrete_avisar_setores);
         }
       }
     }
@@ -124,7 +124,8 @@ export async function rotinaDiariaContratos(limiteMs = 50_000) {
   resumo.lembretesFalha = lembretesFalha;
 
   // 3) vencimento e reajuste (contratos assinados)
-  const assinados = await lerContratos(["assinado"]);
+  // Termos avulsos não têm vigência nem reajuste.
+  const assinados = (await lerContratos(["assinado"])).filter((c) => c.tipo_documento !== "termo");
   let vencimentos = 0;
   if (cfg.vencimento_ativo && cfg.vencimento_dias.length) {
     for (const a of avisosVencimento(assinados, cfg.vencimento_dias, hoje, cfg.vencimento_fornecedores)) {
@@ -198,7 +199,7 @@ function inicioMes(hoje: string, meses: number) {
  */
 export async function financeiroDosContratos() {
   const cfg = await lerConfigContratos();
-  const contratos = await lerContratos(["assinado", "enviado"]);
+  const contratos = (await lerContratos(["assinado", "enviado"])).filter((c) => c.tipo_documento !== "termo");
   const docs = [...new Set(contratos.map((c) => soDigitos(c.cliente_documento)).filter((d) => d.length >= 11))];
   const receita = new Map<string, number>();
   const pagos = new Map<string, number>();
@@ -230,7 +231,7 @@ export async function financeiroDosContratos() {
 export async function listarReajustes() {
   const cfg = await lerConfigContratos();
   const pct = percentualReajuste(cfg);
-  const assinados = (await lerContratos(["assinado"])).filter((c) => c.categoria !== "fornecedor");
+  const assinados = (await lerContratos(["assinado"])).filter((c) => c.categoria !== "fornecedor" && c.tipo_documento !== "termo");
   const pend = reajustesPendentes(assinados, hojeSP(), Math.max(cfg.reajuste_aviso_dias, 1), pct);
   return {
     indice: cfg.reajuste_indice, indiceLabel: INDICE_LABEL[cfg.reajuste_indice], pct, info: cfg.reajuste_indice === "FIXO" ? null : cfg.indices?.[cfg.reajuste_indice] ?? null,
@@ -268,7 +269,7 @@ export async function aplicarReajuste(opts: { id: string; data: string; pct: num
 
 /** PDF de um contrato para o download em lote: o assinado do Autentique ou o gerado do texto congelado. */
 export async function pdfDoContrato(id: string): Promise<{ nome: string; base64: string } | { erro: string }> {
-  const { data: c } = await db.from("contratos").select("id, numero, cliente_nome, provedor, provedor_documento_id, arquivo_assinado_url, conteudo_html, hash_sha256, status").eq("id", id).maybeSingle();
+  const { data: c } = await db.from("contratos").select("id, numero, cliente_nome, provedor, provedor_documento_id, arquivo_assinado_url, conteudo_html, hash_sha256, status, tipo_documento, modelo_termo_nome").eq("id", id).maybeSingle();
   if (!c) return { erro: "não encontrado" };
   const { nomeArquivoContrato } = await import("@/lib/contratos-automacao");
   const nome = nomeArquivoContrato(c.numero, c.cliente_nome);
@@ -287,6 +288,6 @@ export async function pdfDoContrato(id: string): Promise<{ nome: string; base64:
   }
   if (!c.conteudo_html) return { erro: "rascunho sem texto" };
   const { gerarPdfContrato } = await import("@/lib/contrato-pdf.server");
-  const pdf = await gerarPdfContrato({ html: c.conteudo_html, titulo: `Contrato nº ${c.numero}`, rodape: `Contrato nº ${c.numero} — ${c.cliente_nome}${c.hash_sha256 ? ` — SHA-256 do texto ${String(c.hash_sha256).slice(0, 16)}…` : ""}` });
+  const pdf = await gerarPdfContrato({ html: c.conteudo_html, titulo: rotuloDocumento(c), rodape: `${rotuloDocumento(c)} — ${c.cliente_nome}${c.hash_sha256 ? ` — SHA-256 do texto ${String(c.hash_sha256).slice(0, 16)}…` : ""}` });
   return { nome, base64: b64(pdf) };
 }

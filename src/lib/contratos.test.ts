@@ -121,3 +121,32 @@ describe("webhook do Autentique", () => {
     assert.equal(documentoDoWebhook({ event: { type: "member.created", data: { user: {} } } }).docId, null);
   });
 });
+
+import { rotuloDocumento, montarTermo, dadosDoClienteParaTermo, tipoDoDocumento } from "./contratos";
+
+it("rótulo de contrato e termo", () => {
+  assert.equal(rotuloDocumento({ numero: 12 }), "Contrato nº 12");
+  assert.equal(rotuloDocumento({ numero: 15, tipo_documento: "termo", modelo_termo_nome: "Termo aditivo" }), "Termo aditivo nº 15");
+  assert.equal(rotuloDocumento({ numero: 16, tipo_documento: "termo" }), "Termo nº 16");
+  assert.equal(tipoDoDocumento({}), "contrato");
+});
+
+it("termo herda os dados do cliente e monta só o modelo do termo", () => {
+  const d = dadosDoClienteParaTermo({ tipo_pessoa: "PJ", cliente_nome: "Transportes ABC", cliente_documento: "12.345.678/0001-90", endereco: "Rua A, 1", importado: true } as any, { nome: "x", documento: "1" }, "2026-12-16");
+  assert.equal(d.cliente_documento, "12345678000190");
+  assert.equal(d.data_documento, "2026-12-16");
+  assert.equal((d as any).importado, undefined);
+  const { html, faltando } = montarTermo("TERMO ADITIVO\n\nCONTRATANTE: {{cliente_qualificacao}}.\n\n{{local}}, {{data_extenso}}.\n\n{{assinaturas}}", d);
+  assert.match(html, /Transportes ABC, inscrita no CNPJ sob nº 12\.345\.678\/0001-90/);
+  assert.match(html, /16 de dezembro de 2026/);
+  assert.deepEqual(faltando, []);
+  assert.doesNotMatch(html, /ANEXO I/);
+});
+
+it("termo de contrato importado sem dados usa o cadastro da linha", () => {
+  const d = dadosDoClienteParaTermo(null, { nome: "Maria Silva", documento: "529.982.247-25" }, "2026-12-16");
+  assert.equal(d.tipo_pessoa, "PF");
+  assert.equal(d.cliente_nome, "Maria Silva");
+  const { faltando } = montarTermo("{{cliente_qualificacao}} {{endereco_extra}}", d);
+  assert.deepEqual(faltando, ["endereco_extra"]);
+});
