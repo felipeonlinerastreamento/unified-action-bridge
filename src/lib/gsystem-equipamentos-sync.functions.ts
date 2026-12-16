@@ -22,5 +22,8 @@ export const triggerGsystemEquipamentosSync = createServerFn({ method: "POST" })
     const res = await syncGsystemEquipamentos();
     const { syncGsystemChips } = await import("@/lib/gsystem-chips-sync.server");
     const chips = await syncGsystemChips();
-    return { ...res, chips };
+    // Vínculos de chip feitos no Gestão que o GSystem não guardou: reenvia uma vez e confere.
+    const { replicarVinculosChipPendentes } = await import("@/lib/estoque-vinculos.server");
+    const replicacao = await replicarVinculosChipPendentes().catch((e: any) => ({ tentados: 0, ok: 0, falhas: [String(e?.message ?? e)] }));
+    return { ...res, chips, replicacao };
   });

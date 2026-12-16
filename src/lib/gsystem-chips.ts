@@ -120,3 +120,44 @@ export function tentativasVinculoChip(base: Record<string, unknown>, chip: { icc
   out.push({ ...base, Chip: iccid });
   return out;
 }
+
+// ------------------------------------------------------------------ replicação de vínculos que não chegaram ao GSystem
+export type LinhaHistoricoVinculo = {
+  operacao: string; equipamento_codigo: string | number | null; chip: string | null; sucesso: boolean | null; created_at: string; user_id: string | null;
+};
+
+/**
+ * Vínculos de chip feitos no Gestão que o GSystem não guardou: para cada equipamento, o último registro de chip
+ * (vincular/trocar/desvincular/replicar) é um vínculo com sucesso, o equipamento continua sem chip no espelho
+ * (já sincronizado do GSystem) e o chip continua livre no GSystem. Uma tentativa automática por vínculo: depois
+ * dela o último registro passa a ser "replicar_chip" e o equipamento sai da lista.
+ */
+export function vinculosParaReplicar(
+  historico: LinhaHistoricoVinculo[],
+  espelho: Map<string, { chip: string | null }>,
+  chips: Map<string, { gsystem_status: string | null; gsystem_codigo: number | null }>,
+): { codigo: string; iccid: string; user_id: string | null }[] {
+  const ops = new Set(["vincular_chip", "trocar_chip", "desvincular_chip", "replicar_chip"]);
+  const ultimo = new Map<string, LinhaHistoricoVinculo>();
+  for (const h of historico) {
+    if (!ops.has(h.operacao) || h.equipamento_codigo == null) continue;
+    const k = String(h.equipamento_codigo);
+    const atual = ultimo.get(k);
+    if (!atual || h.created_at > atual.created_at) ultimo.set(k, h);
+  }
+  const usados = new Set<string>();
+  for (const e of espelho.values()) { const d = digitos(e.chip).match(/\d{15,22}/)?.[0]; if (d) usados.add(d); }
+  const out: { codigo: string; iccid: string; user_id: string | null }[] = [];
+  const iccidsNaLista = new Set<string>();
+  for (const [codigo, h] of ultimo) {
+    if (!(h.operacao === "vincular_chip" || h.operacao === "trocar_chip") || h.sucesso !== true) continue;
+    const eq = espelho.get(codigo);
+    if (!eq || digitos(eq.chip)) continue;
+    const iccid = digitos(h.chip);
+    const c = chips.get(iccid);
+    if (!c || c.gsystem_status === "Com_Equipamento" || usados.has(iccid) || iccidsNaLista.has(iccid)) continue;
+    iccidsNaLista.add(iccid);
+    out.push({ codigo, iccid, user_id: h.user_id });
+  }
+  return out;
+}
