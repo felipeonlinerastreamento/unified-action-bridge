@@ -58,9 +58,18 @@ export const desvincularChip = createServerFn({ method: "POST" })
     };
 
     try {
-      const atual = await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "GET");
-      const base = atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : raw;
-      await gsystemApiFetch(`/equipamentos/${encodeURIComponent(data.codigo)}`, "PUT", { ...base, Chip: null });
+      const url = `/equipamentos/${encodeURIComponent(data.codigo)}`;
+      const lerDetalhe = async () => {
+        const atual = await gsystemApiFetch(url, "GET");
+        return (atual && typeof atual === "object" && !Array.isArray(atual) ? (atual.Data ?? atual.data ?? atual) : null) as Record<string, unknown> | null;
+      };
+      const base = (await lerDetalhe()) ?? raw;
+      // Limpa o Chip e os campos de chave do chip (ChipKey/ChipCodigo...), e confere no GSystem que saiu.
+      const semChip = { ...base, ...Object.fromEntries(Object.keys(base).filter((k) => /^chip/i.test(k)).map((k) => [k, null])), Chip: null };
+      await gsystemApiFetch(url, "PUT", semChip);
+      const { chipsDoDetalhe } = await import("@/lib/gsystem-chips");
+      const restante = chipsDoDetalhe(await lerDetalhe());
+      if (restante.length) throw new Error(`O GSystem não retirou o chip do equipamento (continua: ${restante.join(" | ")}).`);
       // Estoque › Chips: o chip volta a ficar sem equipamento.
       const iccidAntigo = String(raw.Chip).match(/\d{15,22}/)?.[0];
       await (supabaseAdmin as any).from("estoque_chips").update({ equipamento_codigo: null, status: "Sem Equipamento", updated_at: new Date().toISOString() })
