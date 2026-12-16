@@ -9,7 +9,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
-  montarDocumento, montarTermo, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, dadosDoClienteParaTermo, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
+  montarDocumento, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
   MAX_TENTATIVAS_CODIGO, VALIDADE_CODIGO_MIN, type DadosContrato,
 } from "@/lib/contratos";
 import { MODELO_CONTRATO_LICENCIAMENTO, MODELO_TERMO_ADESAO } from "@/lib/contratos-modelos";
@@ -60,20 +60,9 @@ async function modelos(admin: Admin) {
   return { contrato: porChave.get("licenciamento") as any, termo: porChave.get("termo_adesao") as any };
 }
 
-/** Modelo de termo avulso (tipo 'termo'). */
-async function modeloTermo(admin: Admin, id: string | null | undefined) {
-  if (!id) throw new Error("Este termo está sem modelo. Crie o termo de novo escolhendo um modelo.");
-  const { data } = await admin.from("contratos_modelos").select("id, nome, conteudo, versao, tipo").eq("id", id).maybeSingle();
-  if (!data || data.tipo !== "termo") throw new Error("Modelo do termo não encontrado.");
-  return data as { id: string; nome: string; conteudo: string; versao: number };
-}
-
-/** Texto do documento (contrato + Anexo I, ou só o termo) e as versões dos modelos usados. */
+/** Texto do contrato (contrato + Anexo I) e as versões dos modelos usados. */
 export async function documentoDoContrato(admin: Admin, c: any, extras: { assinaturas?: string } = {}) {
-  if (tipoDoDocumento(c) === "termo") {
-    const m = await modeloTermo(admin, c.modelo_termo_id);
-    return { ...montarTermo(m.conteudo, c.dados as DadosContrato, extras), versoes: { [`termo:${m.id}`]: m.versao } };
-  }
+  if (tipoDoDocumento(c) === "termo") throw new Error("Termo anexado é enviado pelo Autentique na criação.");
   const m = await modelos(admin);
   return { ...montarDocumento(m.contrato.conteudo, m.termo.conteudo, c.dados as DadosContrato, extras), versoes: { licenciamento: m.contrato.versao, termo_adesao: m.termo.versao } };
 }
@@ -108,55 +97,114 @@ const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").re
 // ------------------------------------------------------------------ funções internas (logado)
 
 /**
- * Outro termo para um cliente já cadastrado: cria um rascunho tipo 'termo' com os dados do cliente
- * do documento de origem e o modelo escolhido. Grava com o login do usuário (RLS de contratos).
+ * Termo anexado (pedido do Felipe, 16/12/2026): o usuário anexa o PDF do termo a um cliente que já tem
+ * documento no Contratos e informa quem assina (nome, e-mail e/ou WhatsApp). Vai direto para o Autentique:
+ * cada pessoa recebe pelo e-mail (ou pelo WhatsApp do Autentique, sem e-mail); quem tem os dois também
+ * recebe o link pelo WhatsApp da Central. A linha fica tipo 'termo' e segue a sincronização do Autentique.
  */
-export const criarTermo = createServerFn({ method: "POST" })
+export const enviarTermoAnexo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({
     origemId: z.string().uuid(),
-    modeloId: z.string().uuid(),
-    signatario: z.object({
+    titulo: z.string().trim().min(3).max(120),
+    arquivoNome: z.string().trim().max(200),
+    pdfBase64: z.string().min(100).max(20_000_000),
+    empresaAssina: z.boolean(),
+    signatarios: z.array(z.object({
       nome: z.string().trim().min(3).max(160),
-      cpf: z.string().trim().max(20),
       email: z.string().trim().max(200).optional().default(""),
       telefone: z.string().trim().max(30).optional().default(""),
-    }),
+    })).min(1).max(10),
   }).parse(d))
   .handler(async ({ data, context }) => {
-    const { supabase } = context as any;
+    const { supabase, userId } = context as any;
     await assertContratos(supabase);
-    if (!isValidCpf(data.signatario.cpf)) throw new Error("Informe um CPF válido do signatário.");
+    const { validarSignatariosTermo } = await import("@/lib/contratos");
+    const erro = validarSignatariosTermo(data.signatarios);
+    if (erro) throw new Error(erro);
+    const { autentiqueConfigurado, autentiqueSandbox, criarDocumentoAutentique } = await import("@/lib/autentique.server");
+    if (!(await autentiqueConfigurado())) throw new Error("O Autentique não está configurado (Configurações › Integrações).");
     const db = supabase as any;
+    const admin = await adminDb();
     const { data: o } = await db.from("contratos").select("id, cliente_nome, cliente_documento, dados, categoria, pasta").eq("id", data.origemId).maybeSingle();
     if (!o) throw new Error("Cliente (contrato de origem) não encontrado.");
-    const m = await modeloTermo(await adminDb(), data.modeloId);
+
+    const pdf = Uint8Array.from(atob(data.pdfBase64), (ch) => ch.charCodeAt(0));
+    if (new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-") throw new Error("O arquivo precisa ser um PDF.");
+    const hash = await sha256Bytes(pdf);
+
+    const { telefoneInternacional } = await import("@/lib/contratos");
+    const pessoas = data.signatarios.map((p) => ({
+      nome: p.nome, email: p.email.includes("@") ? p.email.trim() : "", fone: telefoneInternacional(p.telefone) ?? "",
+    }));
+    const signers: any[] = pessoas.map((p) => ({ nome: p.nome, acao: "SIGN", email: p.email || null, telefone: p.email ? null : p.fone }));
+    let emailEmpresa: string | null = null;
+    if (data.empresaAssina) {
+      const { data: u } = await admin.auth.admin.getUserById(userId);
+      const { data: perfil } = await admin.from("profiles").select("name").eq("user_id", userId).maybeSingle();
+      emailEmpresa = u?.user?.email ?? null;
+      if (!emailEmpresa) throw new Error("Seu usuário não tem e-mail para assinar pela empresa.");
+      signers.push({ nome: perfil?.name || "Online Rastreamento", email: emailEmpresa, acao: "SIGN" });
+    }
+
+    // Cria a linha antes para ter o número no nome do documento.
     const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
-    const dados = dadosDoClienteParaTermo(o.dados, { nome: o.cliente_nome, documento: o.cliente_documento }, hoje);
     const { data: novo, error } = await db.from("contratos").insert({
-      tipo_documento: "termo", modelo_termo_id: m.id, modelo_termo_nome: m.nome, origem_contrato_id: o.id,
-      cliente_nome: o.cliente_nome, cliente_documento: soDigitos(o.cliente_documento), dados,
+      tipo_documento: "termo", modelo_termo_nome: data.titulo, origem_contrato_id: o.id,
+      cliente_nome: o.cliente_nome, cliente_documento: soDigitos(o.cliente_documento),
+      dados: { ...(o.dados || {}), data_documento: hoje, termo_anexo: { arquivo: data.arquivoNome, sha256: hash, pessoas: data.signatarios } },
       categoria: o.categoria ?? "cliente", pasta: o.pasta ?? null,
-      vigencia_inicio: null, renovacao_automatica: false, valor_mensal: null, valor_implantacao: null,
-      signatario_nome: data.signatario.nome, signatario_cpf: soDigitos(data.signatario.cpf),
-      signatario_email: data.signatario.email || null, signatario_telefone: soDigitos(data.signatario.telefone) || null,
-    }).select("id").single();
+      vigencia_inicio: null, renovacao_automatica: false,
+      signatario_nome: pessoas[0].nome, signatario_email: pessoas[0].email || null, signatario_telefone: soDigitos(data.signatarios[0].telefone) || null,
+    }).select("id, numero").single();
     if (error) throw new Error(error.message);
-    return { id: novo.id as string };
+    const rotulo = rotuloDocumento({ numero: novo.numero, tipo_documento: "termo", modelo_termo_nome: data.titulo });
+
+    let doc: Awaited<ReturnType<typeof criarDocumentoAutentique>>;
+    try {
+      doc = await criarDocumentoAutentique({ nome: `${rotulo} — ${o.cliente_nome}`, pdf, arquivo: data.arquivoNome || `termo-${novo.numero}.pdf`, signatarios: signers });
+    } catch (e: any) {
+      await admin.from("contratos").delete().eq("id", novo.id).eq("status", "rascunho");
+      throw new Error(`Autentique: ${e?.message ?? e}`);
+    }
+    const sigs = doc.signatures || [];
+    // As assinaturas voltam na ordem dos signatários.
+    const papeis = sigs.map((s, i) => ({
+      public_id: s.public_id, nome: s.name,
+      papel: emailEmpresa && s.email?.toLowerCase() === emailEmpresa.toLowerCase() ? "contratada" : i < pessoas.length ? "contratante" : "outro",
+    }));
+    const linkDe = (i: number) => sigs[i]?.link?.short_link ?? null;
+    const sandbox = await autentiqueSandbox();
+    await admin.from("contratos").update({
+      status: "enviado", provedor: "autentique", provedor_documento_id: doc.id, provedor_link: linkDe(0),
+      provedor_signatarios: papeis, provedor_verificacao: "nenhuma", provedor_sandbox: sandbox,
+      hash_sha256: hash, enviado_em: new Date().toISOString(), modelos_versao: { termo_anexo: 1 },
+    }).eq("id", novo.id);
+    await evento(admin, novo.id, "enviado", `Termo anexado "${data.arquivoNome}" enviado pelo Autentique${sandbox ? " (teste)" : ""} — documento ${doc.id}, ${pessoas.length} pessoa(s). SHA-256 do PDF ${hash}`, userId);
+
+    // Quem tem e-mail e WhatsApp: além do e-mail do Autentique, o link vai pelo WhatsApp da Central.
+    const brand = await marca(admin);
+    const empresa = brand.company_name || "Online Rastreamento";
+    const whatsapp: string[] = [];
+    const erros: string[] = [];
+    for (let i = 0; i < pessoas.length; i++) {
+      const p = pessoas[i];
+      const link = linkDe(i);
+      if (!p.email || !p.fone || !link) continue;
+      try {
+        await enviarWhatsapp(admin, brand, soDigitos(p.fone), `Olá, ${p.nome}! A ${empresa} enviou o ${rotuloNaFrase({ numero: novo.numero, tipo_documento: "termo", modelo_termo_nome: data.titulo })} (${o.cliente_nome}) para sua assinatura eletrônica.\n\nAssine aqui: ${link}`);
+        whatsapp.push(p.nome);
+      } catch (e: any) { erros.push(`${p.nome}: ${e?.message ?? "falha no WhatsApp"}`); }
+    }
+    if (whatsapp.length) await evento(admin, novo.id, "reenviado", `Link também pelo WhatsApp da Central para: ${whatsapp.join(", ")}`, userId);
+    return { id: novo.id as string, numero: novo.numero as number, whatsapp, erros };
   });
 
-/** Prévia de um termo (rascunho), com os campos que faltam preencher. */
-export const previaTermo = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
-  .handler(async ({ data, context }) => {
-    const { supabase } = context as any;
-    await assertContratos(supabase);
-    const { data: c } = await (supabase as any).from("contratos").select("id, tipo_documento, modelo_termo_id, dados").eq("id", data.id).maybeSingle();
-    if (!c) throw new Error("Termo não encontrado.");
-    const { html, faltando } = await documentoDoContrato(await adminDb(), c);
-    return { html, faltando };
-  });
+async function sha256Bytes(b: Uint8Array): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new Uint8Array(b));
+  return [...new Uint8Array(buf)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
 export const prepararModelos = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

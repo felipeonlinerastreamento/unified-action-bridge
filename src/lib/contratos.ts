@@ -321,40 +321,24 @@ export function rotuloDocumento(c: { numero: number; tipo_documento?: string | n
   return `${nome} nº ${c.numero}`;
 }
 
-/** Documento de um termo avulso: só o modelo do termo, com os mesmos campos {{...}} do contrato. */
-export function montarTermo(modeloTermo: string, d: DadosContrato, extras: { assinaturas?: string } = {}) {
-  const vars = variaveisDe(d, extras);
-  const html = `<section class="contrato">${textoParaHtml(preencher(modeloTermo, vars))}</section>`;
-  return { html, faltando: camposFaltando(modeloTermo, vars) };
+/** Pessoas que assinam um termo anexado: nome e ao menos um canal (e-mail ou WhatsApp) válido, sem repetir. */
+export function validarSignatariosTermo(lista: { nome: string; email?: string; telefone?: string }[]): string | null {
+  if (!lista.length) return "Informe ao menos uma pessoa para assinar.";
+  const vistos = new Set<string>();
+  for (const [i, p] of lista.entries()) {
+    const quem = p.nome.trim() || `Pessoa ${i + 1}`;
+    if (p.nome.trim().length < 3) return `Informe o nome da pessoa ${i + 1}.`;
+    const email = String(p.email ?? "").trim();
+    const fone = soDigitos(p.telefone);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return `E-mail inválido para ${quem}.`;
+    if (fone && !telefoneInternacional(p.telefone ?? "")) return `WhatsApp inválido para ${quem}.`;
+    if (!email && !fone) return `Informe e-mail ou WhatsApp de ${quem}.`;
+    const chave = email.toLowerCase() || fone;
+    if (vistos.has(chave)) return `${quem} está repetido(a).`;
+    vistos.add(chave);
+  }
+  return null;
 }
-
-/**
- * Dados do cliente que o termo herda do contrato de origem (qualificação, endereço, representante, local).
- * Planos, veículos, valores e vigência ficam de fora: o termo usa só o que o modelo dele pedir.
- */
-export function dadosDoClienteParaTermo(
-  origem: Partial<DadosContrato> & { importado?: boolean } | null | undefined,
-  cliente: { nome: string; documento: string },
-  hoje: string,
-): DadosContrato {
-  const { importado: _imp, ...o } = (origem ?? {}) as any;
-  const doc = soDigitos(o.cliente_documento || cliente.documento);
-  return {
-    planos: [], instalacao: "credenciado", vigencia_meses: 12, veiculos: [],
-    ...o,
-    tipo_pessoa: o.tipo_pessoa === "PF" || (!o.tipo_pessoa && doc.length === 11) ? "PF" : "PJ",
-    cliente_nome: String(o.cliente_nome || cliente.nome || "").trim(),
-    cliente_documento: doc,
-    endereco: String(o.endereco ?? ""),
-    data_documento: hoje,
-    vigencia_inicio: hoje,
-  } as DadosContrato;
-}
-
-/** Campos {{...}} que podem ser usados nos modelos de termo (ajuda da tela Modelos). */
-export const CAMPOS_TERMO = [
-  "cliente_qualificacao", "veiculos", "equipamentos", "valor_mensalidade", "valor_implantacao", "email_cobranca", "local", "data_extenso", "assinaturas",
-] as const;
 
 /** Rótulo no meio da frase: "o contrato nº 12", "o termo aditivo nº 15". */
 export function rotuloNaFrase(c: { numero: number; tipo_documento?: string | null; modelo_termo_nome?: string | null }): string {
