@@ -7,6 +7,8 @@ import {
   LIMITE_MENSAGEM,
   outroLado,
   participa,
+  planoTrava,
+  avisoTrava,
   resumirConversas,
 } from "./chat-interno";
 
@@ -91,5 +93,27 @@ describe("chat interno pelo Claude", () => {
     expect(r[1].ultima_mensagem).toBe("bom dia");
     expect(r[1].ultima_mensagem_de).toBe("Derick");
     expect(r[1].nao_lidas_por_mim).toBe(1);
+  });
+
+  test("travar tela em conversa direta: quem manda vira criador e o outro fica travado", () => {
+    const c = { id: "c1", created_by: "d", recipient_user_id: "eu" };
+    const p = planoTrava(c, "eu", "Felipe", []);
+    expect(p).toEqual({
+      tipo: "direta",
+      atualizar: { created_by: "eu", created_by_name: "Felipe", recipient_user_id: "d", lock_until_reply: true, is_locked: true },
+    });
+    const p2 = planoTrava({ id: "c2", created_by: "eu", recipient_user_id: "d" }, "eu", "Felipe", []);
+    expect("tipo" in p2 && p2.tipo === "direta" && p2.atualizar.recipient_user_id).toBe("d");
+  });
+
+  test("travar tela em grupo: trava todos os outros participantes, nunca quem manda", () => {
+    const g = { id: "g1", created_by: "x", recipient_user_id: "x", is_group: true };
+    expect(planoTrava(g, "eu", "Felipe", ["x", "eu", "d", "d"])).toEqual({ tipo: "grupo", travarUsuarios: ["x", "d"] });
+    expect("erro" in planoTrava(g, "eu", "Felipe", ["eu"])).toBe(true);
+  });
+
+  test("aviso de trava da conferência cita o destinatário", () => {
+    expect(avisoTrava("Derick", false)).toContain("Derick");
+    expect(avisoTrava('grupo "Turno"', true)).toContain("cada participante");
   });
 });
