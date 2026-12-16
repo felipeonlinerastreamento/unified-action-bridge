@@ -214,6 +214,7 @@ export function OportunidadesDoCliente({ carteiraId }: { carteiraId: string }) {
       setNova(null);
       qc.invalidateQueries({ queryKey: chave });
       qc.invalidateQueries({ queryKey: ["crm-opportunities"] });
+      qc.invalidateQueries({ queryKey: ["posvenda-oportunidades-semana"] });
     } catch (e: any) {
       toast.error(e?.message ?? "Não foi possível criar a oportunidade.");
     } finally {
