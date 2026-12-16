@@ -21,15 +21,15 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatDataBR, hojeSP } from "@/lib/finance";
 import { formatCpf, isValidCpf } from "@/lib/crm-proposal";
 import {
-  PLANOS, STATUS_LABEL, EVENTO_LABEL, situacao, fimVigencia, formatarDoc, soDigitos, mascararCpf, rotuloDocumento, tipoDoDocumento, CAMPOS_TERMO,
+  PLANOS, STATUS_LABEL, EVENTO_LABEL, situacao, fimVigencia, formatarDoc, soDigitos, mascararCpf, rotuloDocumento, tipoDoDocumento,
   type DadosContrato, type Veiculo, type SituacaoContrato,
 } from "@/lib/contratos";
-import { NovoTermoDialog } from "./novo-termo";
+import { TermoAnexoDialog } from "./novo-termo";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
-import { previaTermo, ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
+import { ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
 
 const db = supabase as any; // tabelas novas ainda fora dos tipos gerados
@@ -195,7 +195,7 @@ function Lista() {
             Valor divergente ({Object.values(finPor).filter((x) => x.status === "abaixo" || x.status === "acima").length})
           </Button>
         )}
-        <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Enviar termo</Button>
+        <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Anexar termo para assinatura</Button>
         <Button onClick={() => setEditar("novo")}><Plus className="h-4 w-4 mr-1" />Novo contrato</Button>
       </div>
       <AcoesLote selecionados={contratos.filter((c) => sel.includes(c.id))} pastasLocais={pastas} onLimpar={() => setSel([])} />
@@ -223,7 +223,7 @@ function Lista() {
       </Card>
       {editar && <Editor contrato={editar === "novo" ? null : editar} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
-      {novoTermo && <NovoTermoDialog documentos={contratos.filter((c) => c.status !== "cancelado")} onClose={() => setNovoTermo(false)} onCriado={(id) => { setNovoTermo(false); void abrirPorId(id); }} />}
+      {novoTermo && <TermoAnexoDialog documentos={contratos.filter((c) => c.status !== "cancelado")} onClose={() => setNovoTermo(false)} onEnviado={(id) => { setNovoTermo(false); void abrirPorId(id); }} />}
     </div>
   );
 }
@@ -452,19 +452,6 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
   const url = typeof window !== "undefined" ? `${window.location.origin}/contrato/${c.token}` : "";
   const ehTermo = tipoDoDocumento(c) === "termo";
   const [novoTermo, setNovoTermo] = useState(false);
-  const previaFn = useServerFn(previaTermo);
-  const { data: previa } = useQuery({
-    queryKey: ["termo-previa", c.id],
-    enabled: ehTermo && c.status === "rascunho",
-    queryFn: () => previaFn({ data: { id: c.id } }),
-    retry: false,
-  });
-  const excluirRascunho = async () => {
-    if (!confirm("Excluir este rascunho de termo?")) return;
-    const { error } = await db.from("contratos").delete().eq("id", c.id);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Rascunho excluído."); qc.invalidateQueries({ queryKey: ["contratos"] }); onClose();
-  };
 
   const doEnviar = async () => {
     if (!canais.whatsapp && !canais.email) { toast.error("Escolha WhatsApp e/ou e-mail."); return; }
@@ -587,13 +574,8 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
           </Card>
         )}
 
-        {ehTermo && c.status === "rascunho" && previa && (
-          <details className="rounded-md border p-3" open>
-            <summary className="cursor-pointer text-sm font-medium">Prévia do termo (o texto é congelado no envio)</summary>
-            {previa.faltando.length > 0 && <p className="text-sm text-amber-700 mt-2">Faltam dados do cliente para: {previa.faltando.join(", ")}. Complete o cadastro do cliente no contrato de origem ou ajuste o modelo antes de enviar.</p>}
-            <style>{CONTRATO_CSS}</style>
-            <article className="contrato-doc mt-3" dangerouslySetInnerHTML={{ __html: previa.html }} />
-          </details>
+        {ehTermo && (c.dados as any)?.termo_anexo && (
+          <p className="text-sm text-muted-foreground">Arquivo anexado: {(c.dados as any).termo_anexo.arquivo} · {((c.dados as any).termo_anexo.pessoas || []).length} pessoa(s) para assinar.</p>
         )}
         {c.conteudo_html && (
           <details className="rounded-md border p-3">
@@ -614,12 +596,11 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
 
         <DialogFooter className="gap-2">
           {c.status !== "cancelado" && c.status !== "rascunho" && <Button variant="ghost" className="text-destructive mr-auto" onClick={doCancelar}><Ban className="h-4 w-4 mr-1" />Cancelar {ehTermo ? "termo" : "contrato"}</Button>}
-          {ehTermo && c.status === "rascunho" && <Button variant="ghost" className="text-destructive mr-auto" onClick={excluirRascunho}><Trash2 className="h-4 w-4 mr-1" />Excluir rascunho</Button>}
-          {c.status !== "cancelado" && onAbrirId && <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Enviar outro termo</Button>}
+          {c.status !== "cancelado" && onAbrirId && <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Anexar termo para assinatura</Button>}
           {c.conteudo_html && <Button variant="outline" onClick={imprimir}><Printer className="h-4 w-4 mr-1" />Imprimir / PDF</Button>}
           <Button onClick={onClose}>Fechar</Button>
         </DialogFooter>
-        {novoTermo && <NovoTermoDialog origem={c} onClose={() => setNovoTermo(false)} onCriado={(id) => { setNovoTermo(false); onAbrirId?.(id); }} />}
+        {novoTermo && <TermoAnexoDialog origem={c} onClose={() => setNovoTermo(false)} onEnviado={(id) => { setNovoTermo(false); onAbrirId?.(id); }} />}
       </DialogContent>
     </Dialog>
   );
@@ -634,80 +615,26 @@ function Modelos() {
     queryFn: async () => (await db.from("contratos_modelos").select("*").order("chave")).data || [],
   });
   const [texto, setTexto] = useState<Record<string, string>>({});
-  const [nomes, setNomes] = useState<Record<string, string>>({});
-  const [novo, setNovo] = useState<{ nome: string; conteudo: string } | null>(null);
-  const atualizar = () => { qc.invalidateQueries({ queryKey: ["contratos-modelos"] }); qc.invalidateQueries({ queryKey: ["contratos-modelos-termo"] }); };
   const salvar = async (m: any) => {
     const conteudo = texto[m.id] ?? m.conteudo;
-    const nome = (nomes[m.id] ?? m.nome).trim();
-    if (!nome) { toast.error("Informe o nome do modelo."); return; }
-    const { error } = await db.from("contratos_modelos").update({ conteudo, nome, versao: m.versao + 1, updated_by: user?.id, updated_at: new Date().toISOString() }).eq("id", m.id);
-    if (error) toast.error(error.message); else { toast.success("Modelo salvo. Vale para os próximos envios; documentos já enviados não mudam."); atualizar(); }
-  };
-  const alternarAtivo = async (m: any) => {
-    const { error } = await db.from("contratos_modelos").update({ ativo: m.ativo === false, updated_by: user?.id, updated_at: new Date().toISOString() }).eq("id", m.id);
-    if (error) toast.error(error.message); else atualizar();
-  };
-  const criar = async () => {
-    if (!novo || !novo.nome.trim() || !novo.conteudo.trim()) { toast.error("Informe o nome e o texto do termo."); return; }
-    const chave = `termo:${novo.nome.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-${Date.now().toString(36)}`;
-    const { error } = await db.from("contratos_modelos").insert({ chave, nome: novo.nome.trim(), conteudo: novo.conteudo, tipo: "termo", ativo: true, updated_by: user?.id });
-    if (error) toast.error(error.message); else { toast.success("Modelo de termo criado."); setNovo(null); atualizar(); }
+    const { error } = await db.from("contratos_modelos").update({ conteudo, versao: m.versao + 1, updated_by: user?.id, updated_at: new Date().toISOString() }).eq("id", m.id);
+    if (error) toast.error(error.message); else { toast.success("Modelo salvo. Vale para os próximos envios; contratos já enviados não mudam."); qc.invalidateQueries({ queryKey: ["contratos-modelos"] }); }
   };
   if (isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
-  const doContrato = modelos.filter((m: any) => (m.tipo ?? "contrato") !== "termo");
-  const deTermo = modelos.filter((m: any) => m.tipo === "termo");
   return (
-    <div className="space-y-6">
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">Contrato (licenciamento + Anexo I)</h2>
-        <p className="text-sm text-muted-foreground">
-          Campos disponíveis: {"{{cliente_qualificacao}} {{x:plano_frotas}} {{vigencia_texto}} {{vigencia_inicio_extenso}} {{remuneracao}} {{veiculos}} {{equipamentos}} {{valor_implantacao}} {{valor_mensalidade}} {{email_cobranca}} {{local}} {{data_extenso}} {{assinaturas}}"} e os demais valores do Termo. Linha curta em maiúsculas vira título.
-        </p>
-        {doContrato.map((m: any) => (
-          <Card key={m.id}>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">{m.nome} · versão {m.versao}</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <Textarea rows={18} className="font-mono text-xs" value={texto[m.id] ?? m.conteudo} onChange={(e) => setTexto({ ...texto, [m.id]: e.target.value })} />
-              <Button size="sm" onClick={() => salvar(m)}>Salvar modelo</Button>
-            </CardContent>
-          </Card>
-        ))}
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold mr-auto">Outros termos</h2>
-          {!novo && <Button size="sm" onClick={() => setNovo({ nome: "", conteudo: "" })}><Plus className="h-4 w-4 mr-1" />Novo modelo de termo</Button>}
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Termos avulsos enviados ao cliente já cadastrado (ex.: termo aditivo, termo de responsabilidade, termo de cancelamento). Campos que você pode usar: {CAMPOS_TERMO.map((k) => `{{${k}}}`).join(" ")}. Eles vêm do cadastro do cliente no contrato de origem.
-        </p>
-        {novo && (
-          <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm">Novo modelo de termo</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <Input placeholder="Nome do termo (ex.: Termo Aditivo)" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
-              <Textarea rows={14} className="font-mono text-xs" placeholder={"TERMO ADITIVO\n\nCONTRATANTE: {{cliente_qualificacao}}.\n\n...\n\n{{local}}, {{data_extenso}}.\n\n{{assinaturas}}"} value={novo.conteudo} onChange={(e) => setNovo({ ...novo, conteudo: e.target.value })} />
-              <div className="flex gap-2"><Button size="sm" onClick={criar}>Criar modelo</Button><Button size="sm" variant="ghost" onClick={() => setNovo(null)}>Cancelar</Button></div>
-            </CardContent>
-          </Card>
-        )}
-        {deTermo.length === 0 && !novo && <p className="text-sm text-muted-foreground">Nenhum modelo de termo ainda.</p>}
-        {deTermo.map((m: any) => (
-          <Card key={m.id} className={m.ativo === false ? "opacity-60" : ""}>
-            <CardHeader className="pb-2 flex flex-row items-center gap-2 space-y-0">
-              <Input className="h-8 max-w-sm" value={nomes[m.id] ?? m.nome} onChange={(e) => setNomes({ ...nomes, [m.id]: e.target.value })} />
-              <span className="text-xs text-muted-foreground">versão {m.versao}</span>
-              <label className="ml-auto flex items-center gap-2 text-xs">Ativo <Switch checked={m.ativo !== false} onCheckedChange={() => alternarAtivo(m)} /></label>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <Textarea rows={12} className="font-mono text-xs" value={texto[m.id] ?? m.conteudo} onChange={(e) => setTexto({ ...texto, [m.id]: e.target.value })} />
-              <Button size="sm" onClick={() => salvar(m)}>Salvar modelo</Button>
-            </CardContent>
-          </Card>
-        ))}
-      </section>
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Campos disponíveis: {"{{cliente_qualificacao}} {{x:plano_frotas}} {{vigencia_texto}} {{vigencia_inicio_extenso}} {{remuneracao}} {{veiculos}} {{equipamentos}} {{valor_implantacao}} {{valor_mensalidade}} {{email_cobranca}} {{local}} {{data_extenso}} {{assinaturas}}"} e os demais valores do Termo. Linha curta em maiúsculas vira título.
+      </p>
+      {modelos.filter((m: any) => (m.tipo ?? "contrato") !== "termo").map((m: any) => (
+        <Card key={m.id}>
+          <CardHeader className="pb-2"><CardTitle className="text-sm">{m.nome} · versão {m.versao}</CardTitle></CardHeader>
+          <CardContent className="space-y-2">
+            <Textarea rows={18} className="font-mono text-xs" value={texto[m.id] ?? m.conteudo} onChange={(e) => setTexto({ ...texto, [m.id]: e.target.value })} />
+            <Button size="sm" onClick={() => salvar(m)}>Salvar modelo</Button>
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }
