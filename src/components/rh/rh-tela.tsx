@@ -18,7 +18,7 @@ import {
   CONFIG_RH_PADRAO, TIPOS_AUSENCIA, TIPOS_OCORRENCIA, absenteismo, avisosRh, calendarioMes, diasCorridos, formatarMinutos,
   periodosFerias, proximoAniversario, saldoBancoHoras, situacaoDocumento, somaDias, textoHorario, turnover, type TipoAusencia,
 } from "@/lib/rh";
-import { rhDesativarAcesso, rhEnviarResumo, rhImportarUsuarios } from "@/lib/rh.functions";
+import { rhDesativarAcesso, rhEnviarResumo, rhImportarTecnicosSi, rhImportarUsuarios } from "@/lib/rh.functions";
 import {
   AusenciaDialog, ColaboradorDialog, DocumentoDialog, FeriasDialog, HorasDialog, OcorrenciaDialog, TIPOS_CONTRATO, imprimirOcorrencia,
 } from "./rh-formularios";
@@ -56,17 +56,20 @@ export function RhTela() {
   const [modal, setModal] = useState<Modal>(null);
   // Os colaboradores são os usuários do sistema: quem estiver ativo e ainda sem ficha ganha uma automaticamente.
   const sincronizar = useServerFn(rhImportarUsuarios);
+  const trazerTecnicos = useServerFn(rhImportarTecnicosSi);
   const recarregarRh = useRhRecarregar();
   const sincronizado = useRef(false);
   useEffect(() => {
     const d = q.data;
     if (!d || sincronizado.current) return;
     sincronizado.current = true;
+    // Técnicos do Seu Instalador: uma vez ao abrir o RH, em silêncio.
+    trazerTecnicos().then((r: any) => { if (r.criados || r.atualizados) recarregarRh(); }).catch(() => { /* segue sem os técnicos */ });
     const comFicha = new Map(d.colabs.filter((c) => c.user_id).map((c) => [c.user_id, c]));
     const precisa = d.perfis.some((p) => (p.is_active && !comFicha.has(p.user_id)) || (comFicha.get(p.user_id) && comFicha.get(p.user_id)!.nome !== p.name));
     if (!precisa) return;
     sincronizar().then((r: any) => { if (r.criados || r.atualizados) recarregarRh(); }).catch(() => { /* segue sem sincronizar */ });
-  }, [q.data, sincronizar, recarregarRh]);
+  }, [q.data, sincronizar, trazerTecnicos, recarregarRh]);
   if (q.isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
   if (q.error || !q.data) return <Card className="border-amber-500"><CardContent className="pt-4 text-sm">Não foi possível carregar o RH: {(q.error as Error)?.message}. Confira se a migração 0072 foi aplicada no Lovable.</CardContent></Card>;
   const d = q.data;
@@ -209,6 +212,8 @@ function Barra({ rotulo, valor, max, texto, onClick }: { rotulo: string; valor: 
 
 function Colaboradores({ d, setModal }: { d: Dados; setModal: (m: Modal) => void }) {
   const importar = useServerFn(rhImportarUsuarios);
+  const importarTecnicos = useServerFn(rhImportarTecnicosSi);
+  const [trazendoTecnicos, setTrazendoTecnicos] = useState(false);
   const recarregar = useRhRecarregar();
   const [busca, setBusca] = useState("");
   const [sit, setSit] = useState("ativos");
@@ -231,6 +236,14 @@ function Colaboradores({ d, setModal }: { d: Dados; setModal: (m: Modal) => void
             try { const r: any = await importar(); toast.success(r.criados ? `${r.criados} colaborador(es) trazido(s) dos usuários do sistema. Complete as fichas (admissão, cargo, contrato).` : "Todos os usuários ativos já estão no RH."); recarregar(); }
             catch (e: any) { toast.error(e?.message ?? "Falha."); } finally { setImportando(false); }
           }}>{importando ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Users className="h-4 w-4 mr-1" />}Sincronizar com os usuários</Button>
+          <Button size="sm" variant="outline" disabled={trazendoTecnicos} onClick={async () => {
+            setTrazendoTecnicos(true);
+            try {
+              const r: any = await importarTecnicos();
+              toast.success(`${r.tecnicos} técnico(s) no Seu Instalador: ${r.criados} novo(s) no RH, ${r.atualizados} atualizado(s).`);
+              recarregar();
+            } catch (e: any) { toast.error(e?.message ?? "Falha ao ler os técnicos do Seu Instalador."); } finally { setTrazendoTecnicos(false); }
+          }}>{trazendoTecnicos ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Users className="h-4 w-4 mr-1" />}Técnicos do Seu Instalador</Button>
           <Button size="sm" onClick={() => setModal({ t: "colab" })}><Plus className="h-4 w-4 mr-1" />Novo colaborador</Button>
         </div>
       </div></CardHeader>
@@ -241,7 +254,8 @@ function Colaboradores({ d, setModal }: { d: Dados; setModal: (m: Modal) => void
             {lista.map((c) => (
               <TableRow key={c.id} className="cursor-pointer" onClick={() => setModal({ t: "ficha", id: c.id })}>
                 <TableCell className="font-medium">{c.nome}
-                  {!c.user_id && <Badge variant="outline" className="ml-2 text-[10px]">Sem usuário no sistema</Badge>}
+                  {c.si_tecnico_id && <Badge variant="outline" className="ml-2 text-[10px] border-sky-500 text-sky-700">Técnico Seu Instalador</Badge>}
+                  {!c.user_id && !c.si_tecnico_id && <Badge variant="outline" className="ml-2 text-[10px]">Sem usuário no sistema</Badge>}
                   {c.user_id && d.perfis.find((p) => p.user_id === c.user_id)?.is_active === false && c.situacao !== "desligado" && <Badge variant="outline" className="ml-2 text-[10px] border-amber-500 text-amber-700">Acesso desativado</Badge>}
                   {!c.data_admissao && <Badge variant="outline" className="ml-2 text-[10px]">Completar ficha</Badge>}</TableCell>
                 <TableCell>{c.cargo ?? "—"}</TableCell><TableCell>{setorNome(c.setor_id)}</TableCell><TableCell>{TIPOS_CONTRATO[c.tipo_contrato ?? "clt"]}</TableCell>

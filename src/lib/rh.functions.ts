@@ -106,3 +106,31 @@ export const rhEnviarResumo = createServerFn({ method: "POST" })
     const { rotinaRh } = await import("@/lib/rh.server");
     return rotinaRh({ manual: true });
   });
+
+/**
+ * Traz os técnicos do Seu Instalador para o RH (migração 0154): cria a ficha de quem ainda não
+ * tem, liga por nome a ficha que já existia e mantém o nome em dia. Não apaga nem desliga ninguém.
+ */
+export const rhImportarTecnicosSi = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase } = context as any;
+    await assertRh(supabase);
+    const { tecnicosDoSeuInstaladorBruto, nomeUsuarioSeuInstalador } = await import("@/lib/seu-instalador.functions");
+    const { lerTecnicosSi, planejarTecnicos } = await import("@/lib/rh-tecnicos-si");
+    const tecnicos = lerTecnicosSi(await tecnicosDoSeuInstaladorBruto(await nomeUsuarioSeuInstalador(context)));
+    const { adminDb } = await import("@/lib/rh.server");
+    const db = await adminDb();
+    const { data: fichas, error } = await db.from("rh_colaboradores").select("id, nome, user_id, si_tecnico_id, telefone, email, cpf, cargo");
+    if (error) throw new Error(/si_tecnico_id/.test(error.message) ? "Falta aplicar a migração 0154 no banco." : error.message);
+    const plano = planejarTecnicos(tecnicos, fichas || []);
+    for (const u of plano.atualizar) {
+      const { error: e } = await db.from("rh_colaboradores").update({ ...u.mudancas, updated_at: new Date().toISOString() }).eq("id", u.id);
+      if (e) throw new Error(e.message);
+    }
+    if (plano.criar.length) {
+      const { error: e } = await db.from("rh_colaboradores").insert(plano.criar);
+      if (e) throw new Error(e.message);
+    }
+    return { tecnicos: tecnicos.length, criados: plano.criar.length, atualizados: plano.atualizar.length };
+  });

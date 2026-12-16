@@ -11,6 +11,8 @@ export const rh = supabase as any;
 export type ColabRh = Colaborador & {
   cpf?: string | null; gestor_user_id?: string | null; motivo_desligamento?: string | null; jornada?: string | null;
   telefone?: string | null; email?: string | null; endereco?: string | null; contato_emergencia?: string | null; observacao?: string | null;
+  /** Técnico do Seu Instalador (migração 0154). */
+  si_tecnico_id?: string | null;
 };
 export type AusenciaRh = Ausencia & { arquivo_path?: string | null; arquivo_nome?: string | null; observacao?: string | null; created_at: string };
 export type FeriasRh = Ferias & { observacao?: string | null };
