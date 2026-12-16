@@ -119,3 +119,36 @@ export const extrasCarteiraFn = createServerFn({ method: "GET" })
     const { lerExtrasCarteira } = await import("@/lib/posvenda-carteira-extras.server");
     return lerExtrasCarteira();
   });
+
+/**
+ * Histórico do Pós-venda: valores das oportunidades geradas para os clientes da carteira, por semana.
+ * Quem tem a aba Pós-venda. Lido com service role porque cada um só vê as próprias oportunidades no funil,
+ * e o gráfico é da carteira toda; só devolve totais por semana (quantidade, mensal, ativação, ganhas).
+ */
+export const oportunidadesPorSemanaFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ semanas: z.number().int().min(1).max(52).default(12) }).parse)
+  .handler(async ({ data, context }) => {
+    const { supabase } = context as any;
+    const { data: ok, error: errAcesso } = await supabase.rpc("crm_tab_allowed", { _tab: "posvenda" });
+    if (errAcesso || ok !== true) throw new Error("Você não tem acesso ao Pós-venda.");
+    const { intervaloSemanas, seriePorSemana } = await import("@/lib/posvenda-oportunidades-semana");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { de, ate } = intervaloSemanas(data.semanas);
+    // Um dia antes da segunda, para não perder o começo da semana pelo fuso; o corte certo é feito por dia em SP.
+    const desde = new Date(Date.parse(`${de}T00:00:00Z`) - 86_400_000).toISOString();
+    const opps: any[] = [];
+    for (let i = 0; i < 100_000; i += 1000) {
+      const { data: rows, error } = await (supabaseAdmin as any)
+        .from("crm_opportunities")
+        .select("id, created_at, expected_value, contract_items, status, is_teste")
+        .not("carteira_id", "is", null)
+        .gte("created_at", desde)
+        .order("id")
+        .range(i, i + 999);
+      if (error) throw new Error(/carteira_id/.test(error.message) ? "Falta aplicar a migração 0145 no banco." : error.message);
+      opps.push(...(rows || []));
+      if (!rows || rows.length < 1000) break;
+    }
+    return { de, ate, linhas: seriePorSemana(opps, de, ate) };
+  });

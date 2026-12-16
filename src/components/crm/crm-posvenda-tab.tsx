@@ -28,6 +28,7 @@ import { EscolherAnexos, OportunidadesDoCliente, anexarArquivosOportunidade } fr
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
 import { EvolucaoSegmentos, PreencherSegmentos } from "@/components/crm/posvenda-segmentos";
+import { CHAVE_OPORTUNIDADES_SEMANA, OportunidadesPorSemana } from "@/components/crm/posvenda-oportunidades-semana";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
 import {
   CADENCIA_LABEL, CANAIS, INTERESSES, ROTEIROS, classeDe, metricasPosVenda, proximoContato, resumoPorClasse,
@@ -113,7 +114,7 @@ function CrmPosVendaCarteira() {
   const [registrar, setRegistrar] = useState<{ cli: Cli; roteiro?: RoteiroKey } | null>(null);
   const [detalhe, setDetalhe] = useState<Cli | null>(null);
   const hoje = hojeSP();
-  const recarregar = () => { qc.invalidateQueries({ queryKey: ["posvenda-carteira"] }); qc.invalidateQueries({ queryKey: ["posvenda-carteira-extras"] }); qc.invalidateQueries({ queryKey: ["posvenda-contatos"] }); };
+  const recarregar = () => { qc.invalidateQueries({ queryKey: ["posvenda-carteira"] }); qc.invalidateQueries({ queryKey: ["posvenda-carteira-extras"] }); qc.invalidateQueries({ queryKey: ["posvenda-contatos"] }); qc.invalidateQueries({ queryKey: [CHAVE_OPORTUNIDADES_SEMANA] }); };
 
   const doAtualizar = async () => {
     setAtualizando(true);
@@ -491,6 +492,7 @@ function Historico({ carteira, contatos }: { carteira: Cli[]; contatos: Contato[
   const nome = useMemo(() => new Map(carteira.map((c) => [c.id, c.nome])), [carteira]);
   return (
     <div className="space-y-3">
+    <OportunidadesPorSemana />
     <EvolucaoSegmentos />
     <Card>
       <Table>
