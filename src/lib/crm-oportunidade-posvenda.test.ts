@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   caminhoAnexoOportunidade,
+  itensOfertaPosVenda,
+  lerQuantidadeItens,
   lerValorReais,
   mascaraDocumento,
   nomeArquivoSeguro,
@@ -53,5 +55,22 @@ describe("oportunidade × pós-venda", () => {
     expect(tituloOportunidadePosVenda("  5 câmeras   veiculares ", "Transportes X")).toBe("5 câmeras veiculares");
     expect(tituloOportunidadePosVenda("", "Transportes X")).toBe("Nova oferta · Transportes X");
     expect(tituloOportunidadePosVenda("x".repeat(300), "A").length).toBe(200);
+  });
+  test("quantidade de itens", () => {
+    expect(lerQuantidadeItens("5")).toBe(5);
+    expect(lerQuantidadeItens("")).toBe(1);
+    expect(lerQuantidadeItens("0")).toBe(1);
+    expect(lerQuantidadeItens(null)).toBe(1);
+  });
+
+  test("oferta vira item do contrato com ativação e quantidade", () => {
+    const r = itensOfertaPosVenda({ titulo: " Câmeras veiculares ", quantidade: 5, valorMensal: 89.9, ativacao: 150 });
+    expect(r.items).toEqual([{ name: "Câmeras veiculares", quantity: 5, monthlyValue: 89.9, activationValue: 150 }]);
+    expect(r.totalMensal).toBe(449.5);
+    expect(r.totalAtivacao).toBe(750);
+    expect(r.valorEsperado).toBe(1199.5);
+    const vazio = itensOfertaPosVenda({ titulo: "Sensor", quantidade: 1, valorMensal: null, ativacao: null });
+    expect(vazio.items[0]).toEqual({ name: "Sensor", quantity: 1, monthlyValue: 0, activationValue: 0 });
+    expect(vazio.valorEsperado).toBe(0);
   });
 });

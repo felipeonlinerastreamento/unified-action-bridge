@@ -27,7 +27,11 @@ export const recalcularRisco = createServerFn({ method: "POST" })
 const novaOportunidadeInput = z.object({
   carteira_id: z.string().uuid(),
   titulo: z.string().max(200).default(""),
+  /** Mensalidade de cada item (R$/mês). */
   valor_mensal: z.number().min(0).nullable().optional(),
+  /** Ativação de cada item (R$, uma vez). */
+  ativacao: z.number().min(0).nullable().optional(),
+  quantidade: z.number().int().min(1).max(100000).default(1),
   observacao: z.string().max(4000).default(""),
 });
 
@@ -43,7 +47,7 @@ export const criarOportunidadePosVenda = createServerFn({ method: "POST" })
     const { supabase, userId } = context as any;
     const { data: ok, error: errAcesso } = await supabase.rpc("crm_tab_allowed", { _tab: "posvenda" });
     if (errAcesso || ok !== true) throw new Error("Você não tem acesso ao Pós-venda.");
-    const { mascaraDocumento, soDigitos, tituloOportunidadePosVenda } = await import("@/lib/crm-oportunidade-posvenda");
+    const { itensOfertaPosVenda, mascaraDocumento, soDigitos, tituloOportunidadePosVenda } = await import("@/lib/crm-oportunidade-posvenda");
 
     const { data: cli, error: errCli } = await supabase
       .from("crm_posvenda_carteira").select("id, nome, documento").eq("id", data.carteira_id).maybeSingle();
@@ -64,17 +68,27 @@ export const criarOportunidadePosVenda = createServerFn({ method: "POST" })
       companyId = emps?.[0]?.id ?? null;
     }
 
+    // A oferta entra como item do contrato da oportunidade (quantidade, ativação e mensal por item), igual ao funil.
+    const titulo = tituloOportunidadePosVenda(data.titulo, cli.nome);
+    const oferta = itensOfertaPosVenda({
+      titulo,
+      quantidade: data.quantidade,
+      valorMensal: data.valor_mensal ?? null,
+      ativacao: data.ativacao ?? null,
+    });
+
     const { data: row, error } = await supabase
       .from("crm_opportunities")
       .insert({
-        title: tituloOportunidadePosVenda(data.titulo, cli.nome),
+        title: titulo,
         carteira_id: cli.id,
         company_id: companyId,
         company_name: cli.nome,
         cnpj: cli.documento,
         stage_id: etapa?.id ?? null,
         probability: etapa?.default_probability ?? 0,
-        expected_value: data.valor_mensal ?? 0,
+        expected_value: oferta.valorEsperado,
+        contract_items: oferta.items,
         opportunity_type: "upsell",
         source: "posvenda",
         status: "open",
