@@ -9,7 +9,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
-  montarDocumento, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
+  montarDocumento, montarTermo, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, dadosDoClienteParaTermo, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
   MAX_TENTATIVAS_CODIGO, VALIDADE_CODIGO_MIN, type DadosContrato,
 } from "@/lib/contratos";
 import { MODELO_CONTRATO_LICENCIAMENTO, MODELO_TERMO_ADESAO } from "@/lib/contratos-modelos";
@@ -60,6 +60,24 @@ async function modelos(admin: Admin) {
   return { contrato: porChave.get("licenciamento") as any, termo: porChave.get("termo_adesao") as any };
 }
 
+/** Modelo de termo avulso (tipo 'termo'). */
+async function modeloTermo(admin: Admin, id: string | null | undefined) {
+  if (!id) throw new Error("Este termo está sem modelo. Crie o termo de novo escolhendo um modelo.");
+  const { data } = await admin.from("contratos_modelos").select("id, nome, conteudo, versao, tipo").eq("id", id).maybeSingle();
+  if (!data || data.tipo !== "termo") throw new Error("Modelo do termo não encontrado.");
+  return data as { id: string; nome: string; conteudo: string; versao: number };
+}
+
+/** Texto do documento (contrato + Anexo I, ou só o termo) e as versões dos modelos usados. */
+export async function documentoDoContrato(admin: Admin, c: any, extras: { assinaturas?: string } = {}) {
+  if (tipoDoDocumento(c) === "termo") {
+    const m = await modeloTermo(admin, c.modelo_termo_id);
+    return { ...montarTermo(m.conteudo, c.dados as DadosContrato, extras), versoes: { [`termo:${m.id}`]: m.versao } };
+  }
+  const m = await modelos(admin);
+  return { ...montarDocumento(m.contrato.conteudo, m.termo.conteudo, c.dados as DadosContrato, extras), versoes: { licenciamento: m.contrato.versao, termo_adesao: m.termo.versao } };
+}
+
 // ------------------------------------------------------------------ envio de mensagens
 async function enviarWhatsapp(admin: Admin, brand: any, telefone: string, texto: string) {
   let channelId = brand.whatsapp_channel_id as string | null;
@@ -88,6 +106,57 @@ async function enviarEmail(admin: Admin, brand: any, para: string, assunto: stri
 const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // ------------------------------------------------------------------ funções internas (logado)
+
+/**
+ * Outro termo para um cliente já cadastrado: cria um rascunho tipo 'termo' com os dados do cliente
+ * do documento de origem e o modelo escolhido. Grava com o login do usuário (RLS de contratos).
+ */
+export const criarTermo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({
+    origemId: z.string().uuid(),
+    modeloId: z.string().uuid(),
+    signatario: z.object({
+      nome: z.string().trim().min(3).max(160),
+      cpf: z.string().trim().max(20),
+      email: z.string().trim().max(200).optional().default(""),
+      telefone: z.string().trim().max(30).optional().default(""),
+    }),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context as any;
+    await assertContratos(supabase);
+    if (!isValidCpf(data.signatario.cpf)) throw new Error("Informe um CPF válido do signatário.");
+    const db = supabase as any;
+    const { data: o } = await db.from("contratos").select("id, cliente_nome, cliente_documento, dados, categoria, pasta").eq("id", data.origemId).maybeSingle();
+    if (!o) throw new Error("Cliente (contrato de origem) não encontrado.");
+    const m = await modeloTermo(await adminDb(), data.modeloId);
+    const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    const dados = dadosDoClienteParaTermo(o.dados, { nome: o.cliente_nome, documento: o.cliente_documento }, hoje);
+    const { data: novo, error } = await db.from("contratos").insert({
+      tipo_documento: "termo", modelo_termo_id: m.id, modelo_termo_nome: m.nome, origem_contrato_id: o.id,
+      cliente_nome: o.cliente_nome, cliente_documento: soDigitos(o.cliente_documento), dados,
+      categoria: o.categoria ?? "cliente", pasta: o.pasta ?? null,
+      vigencia_inicio: null, renovacao_automatica: false, valor_mensal: null, valor_implantacao: null,
+      signatario_nome: data.signatario.nome, signatario_cpf: soDigitos(data.signatario.cpf),
+      signatario_email: data.signatario.email || null, signatario_telefone: soDigitos(data.signatario.telefone) || null,
+    }).select("id").single();
+    if (error) throw new Error(error.message);
+    return { id: novo.id as string };
+  });
+
+/** Prévia de um termo (rascunho), com os campos que faltam preencher. */
+export const previaTermo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context as any;
+    await assertContratos(supabase);
+    const { data: c } = await (supabase as any).from("contratos").select("id, tipo_documento, modelo_termo_id, dados").eq("id", data.id).maybeSingle();
+    if (!c) throw new Error("Termo não encontrado.");
+    const { html, faltando } = await documentoDoContrato(await adminDb(), c);
+    return { html, faltando };
+  });
 export const prepararModelos = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -177,13 +246,12 @@ export const enviarContrato = createServerFn({ method: "POST" })
     if (data.email && !String(c.signatario_email || "").includes("@")) throw new Error("Informe o e-mail do signatário.");
 
     if (c.status === "rascunho") {
-      const m = await modelos(admin);
-      const { html, faltando } = montarDocumento(m.contrato.conteudo, m.termo.conteudo, c.dados as DadosContrato);
+      const { html, faltando, versoes } = await documentoDoContrato(admin, c);
       if (faltando.length) throw new Error(`Preencha antes de enviar: ${faltando.join(", ")}.`);
       const hash = await sha256(html);
       const { error } = await admin.from("contratos").update({
         status: "enviado", conteudo_html: html, hash_sha256: hash, enviado_em: new Date().toISOString(),
-        modelos_versao: { licenciamento: m.contrato.versao, termo_adesao: m.termo.versao },
+        modelos_versao: versoes,
       }).eq("id", c.id).eq("status", "rascunho");
       if (error) throw new Error(error.message);
       await evento(admin, c.id, "enviado", `Texto congelado. SHA-256 ${hash}`, userId);
@@ -200,9 +268,11 @@ export const enviarContrato = createServerFn({ method: "POST" })
 /** Manda o link de assinatura ao signatário pelo WhatsApp da Central e/ou pela caixa de e-mail do Gestão Online. */
 async function mandarLink(admin: Admin, brand: any, c: any, url: string, canais: { whatsapp: boolean; email: boolean }, rodape: string, lembrete = false) {
   const empresa = brand.company_name || "Online Rastreamento";
+  const doc = rotuloDocumento(c);
+  const docMin = rotuloNaFrase(c);
   const texto = lembrete
-    ? `Olá, ${c.signatario_nome || ""}! Lembrete: o contrato nº ${c.numero} (${c.cliente_nome}) da ${empresa} ainda aguarda sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`
-    : `Olá, ${c.signatario_nome}! A ${empresa} enviou o contrato nº ${c.numero} (${c.cliente_nome}) para sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`;
+    ? `Olá, ${c.signatario_nome || ""}! Lembrete: o ${docMin} (${c.cliente_nome}) da ${empresa} ainda aguarda sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`
+    : `Olá, ${c.signatario_nome}! A ${empresa} enviou o ${docMin} (${c.cliente_nome}) para sua assinatura eletrônica.\n\nAcesse: ${url}\n\n${rodape}`;
   const enviados: string[] = [];
   const erros: Record<string, string> = {};
   if (canais.whatsapp) {
@@ -214,7 +284,7 @@ async function mandarLink(admin: Admin, brand: any, c: any, url: string, canais:
   if (canais.email) {
     try {
       if (!String(c.signatario_email || "").includes("@")) throw new Error("sem e-mail do signatário");
-      await enviarEmail(admin, brand, c.signatario_email, `${lembrete ? "Lembrete: " : ""}Contrato nº ${c.numero} para assinatura — ${empresa}`,
+      await enviarEmail(admin, brand, c.signatario_email, `${lembrete ? "Lembrete: " : ""}${doc} para assinatura — ${empresa}`,
         `${escHtml(texto).replace(/\n/g, "<br/>").replace(escHtml(url), `<a href="${escHtml(url)}">${escHtml(url)}</a>`)}`);
       enviados.push("email");
     } catch (e: any) { erros.email = e?.message ?? "Falha no e-mail"; }
@@ -397,7 +467,7 @@ export const getContratoPublico = createServerFn({ method: "GET" })
     const c = await contratoPorToken(admin, data.token);
     if (!c || c.status === "rascunho") return null;
     const { brandingFrom } = await import("./crm-proposal.functions");
-    return { numero: c.numero as number, cliente: c.cliente_nome as string, status: c.status as string, branding: brandingFrom(await marca(admin)) };
+    return { numero: c.numero as number, titulo: rotuloDocumento(c), termo: tipoDoDocumento(c) === "termo", cliente: c.cliente_nome as string, status: c.status as string, branding: brandingFrom(await marca(admin)) };
   });
 
 export const abrirContrato = createServerFn({ method: "POST" })
@@ -409,7 +479,7 @@ export const abrirContrato = createServerFn({ method: "POST" })
     if (!c.visualizado_em) await admin.from("contratos").update({ visualizado_em: new Date().toISOString() }).eq("id", c.id);
     await evento(admin, c.id, "visualizado", `CPF ${mascararCpf(c.signatario_cpf)}`);
     return {
-      numero: c.numero as number, status: c.status as string, html: c.conteudo_html as string, hash: c.hash_sha256 as string,
+      numero: c.numero as number, titulo: rotuloDocumento(c), termo: tipoDoDocumento(c) === "termo", status: c.status as string, html: c.conteudo_html as string, hash: c.hash_sha256 as string,
       signatario: c.signatario_nome as string, assinadoEm: c.assinado_em as string | null,
       destinos: {
         whatsapp: soDigitos(c.signatario_telefone) ? mascararDestino(c.signatario_telefone) : null,
@@ -442,9 +512,9 @@ export const enviarCodigoAssinatura = createServerFn({ method: "POST" })
       tentativas: 0, canal: data.canal, destino, enviados_ultima_hora: enviados, janela_inicio: janela,
     }, { onConflict: "contrato_id" });
     const brand = await marca(admin);
-    const msg = `Seu código para assinar o contrato nº ${c.numero} da ${brand.company_name || "Online Rastreamento"} é ${codigo}. Válido por ${VALIDADE_CODIGO_MIN} minutos. Não compartilhe este código.`;
+    const msg = `Seu código para assinar o ${rotuloNaFrase(c)} da ${brand.company_name || "Online Rastreamento"} é ${codigo}. Válido por ${VALIDADE_CODIGO_MIN} minutos. Não compartilhe este código.`;
     if (data.canal === "whatsapp") await enviarWhatsapp(admin, brand, destino, msg);
-    else await enviarEmail(admin, brand, destino, `Código de assinatura — contrato nº ${c.numero}`, escHtml(msg));
+    else await enviarEmail(admin, brand, destino, `Código de assinatura — ${rotuloNaFrase(c)}`, escHtml(msg));
     await evento(admin, c.id, "codigo_enviado", `${data.canal === "whatsapp" ? "WhatsApp" : "E-mail"} ${mascararDestino(destino)}`);
     return { ok: true, destino: mascararDestino(destino) };
   });
@@ -480,7 +550,7 @@ export const assinarContrato = createServerFn({ method: "POST" })
     if (c.created_by) {
       await admin.from("notifications").insert({
         user_id: c.created_by, type: "contrato", title: "✍️ Contrato assinado",
-        message: `${data.nome} assinou o contrato nº ${c.numero} (${c.cliente_nome}) em ${dataExtenso(agora.slice(0, 10))}.`,
+        message: `${data.nome} assinou o ${rotuloNaFrase(c)} (${c.cliente_nome}) em ${dataExtenso(agora.slice(0, 10))}.`,
         metadata: { contrato_id: c.id },
       });
     }
@@ -505,9 +575,11 @@ export const enviarAutentique = createServerFn({ method: "POST" })
     const { supabase, userId } = context as any;
     await assertContratos(supabase);
     const admin = await adminDb();
-    const m = await modelos(admin);
     const { enviarPeloAutentique } = await import("@/lib/contratos-autentique.server");
-    return enviarPeloAutentique({ contratoId: data.id, userId, verificacao: data.verificacao, canal: data.canal, modelos: { contrato: m.contrato, termo: m.termo } });
+    return enviarPeloAutentique({
+      contratoId: data.id, userId, verificacao: data.verificacao, canal: data.canal,
+      documento: (c: any, extras: { assinaturas?: string }) => documentoDoContrato(admin, c, extras),
+    });
   });
 
 export const atualizarAutentique = createServerFn({ method: "POST" })

@@ -305,3 +305,59 @@ export function documentoDoWebhook(ev: any): { tipo: string; docId: string | nul
     : (typeof doc === "object" && doc !== null ? doc.id : doc) ?? r?.document_id ?? null;
   return { tipo, docId: id ? String(id) : null };
 }
+
+// ------------------------------------------------------------------ termos avulsos (migração 0153)
+export type TipoDocumento = "contrato" | "termo";
+export const TIPO_DOCUMENTO_LABEL: Record<TipoDocumento, string> = { contrato: "Contrato", termo: "Termo" };
+
+export function tipoDoDocumento(c: { tipo_documento?: string | null }): TipoDocumento {
+  return c.tipo_documento === "termo" ? "termo" : "contrato";
+}
+
+/** "Contrato nº 12" ou "Termo aditivo nº 15" (nome do modelo congelado no termo). */
+export function rotuloDocumento(c: { numero: number; tipo_documento?: string | null; modelo_termo_nome?: string | null }): string {
+  if (tipoDoDocumento(c) === "contrato") return `Contrato nº ${c.numero}`;
+  const nome = String(c.modelo_termo_nome ?? "").trim() || "Termo";
+  return `${nome} nº ${c.numero}`;
+}
+
+/** Documento de um termo avulso: só o modelo do termo, com os mesmos campos {{...}} do contrato. */
+export function montarTermo(modeloTermo: string, d: DadosContrato, extras: { assinaturas?: string } = {}) {
+  const vars = variaveisDe(d, extras);
+  const html = `<section class="contrato">${textoParaHtml(preencher(modeloTermo, vars))}</section>`;
+  return { html, faltando: camposFaltando(modeloTermo, vars) };
+}
+
+/**
+ * Dados do cliente que o termo herda do contrato de origem (qualificação, endereço, representante, local).
+ * Planos, veículos, valores e vigência ficam de fora: o termo usa só o que o modelo dele pedir.
+ */
+export function dadosDoClienteParaTermo(
+  origem: Partial<DadosContrato> & { importado?: boolean } | null | undefined,
+  cliente: { nome: string; documento: string },
+  hoje: string,
+): DadosContrato {
+  const { importado: _imp, ...o } = (origem ?? {}) as any;
+  const doc = soDigitos(o.cliente_documento || cliente.documento);
+  return {
+    planos: [], instalacao: "credenciado", vigencia_meses: 12, veiculos: [],
+    ...o,
+    tipo_pessoa: o.tipo_pessoa === "PF" || (!o.tipo_pessoa && doc.length === 11) ? "PF" : "PJ",
+    cliente_nome: String(o.cliente_nome || cliente.nome || "").trim(),
+    cliente_documento: doc,
+    endereco: String(o.endereco ?? ""),
+    data_documento: hoje,
+    vigencia_inicio: hoje,
+  } as DadosContrato;
+}
+
+/** Campos {{...}} que podem ser usados nos modelos de termo (ajuda da tela Modelos). */
+export const CAMPOS_TERMO = [
+  "cliente_qualificacao", "veiculos", "equipamentos", "valor_mensalidade", "valor_implantacao", "email_cobranca", "local", "data_extenso", "assinaturas",
+] as const;
+
+/** Rótulo no meio da frase: "o contrato nº 12", "o termo aditivo nº 15". */
+export function rotuloNaFrase(c: { numero: number; tipo_documento?: string | null; modelo_termo_nome?: string | null }): string {
+  const r = rotuloDocumento(c);
+  return r.charAt(0).toLowerCase() + r.slice(1);
+}
