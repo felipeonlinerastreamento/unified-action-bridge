@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  absenteismo, avisosRh, calendarioMes, diasDireitoFerias, diasUteis, faltasRecentes, formatarMinutos, periodosFerias,
+  absenteismo, avisosRh, horasPerdidas, minutosDoHorario, minutosDoPeriodo, textoHorario, calendarioMes, diasDireitoFerias, diasUteis, faltasRecentes, formatarMinutos, periodosFerias,
   proximoAniversario, saldoBancoHoras, situacaoDocumento, somaMeses, textoOcorrencia, turnover,
   type Ausencia, type Colaborador, type Ferias,
 } from "./rh";
@@ -106,4 +106,21 @@ test("texto de advertência e suspensão", () => {
   assert.match(a.paragrafos[1], /23\/11\/2026, em razão de: atrasos repetidos/);
   const s = textoOcorrencia({ empresa: "X", colaborador: "Ana", tipo: "suspensao", data: "2026-11-23", motivo: "falta grave", diasSuspensao: 2 });
   assert.match(s.paragrafos[1], /por 2 dia\(s\)/);
+});
+
+test("horário da ausência", () => {
+  assert.equal(minutosDoHorario("08:30"), 510);
+  assert.equal(minutosDoHorario("08:30:00"), 510);
+  assert.equal(minutosDoHorario("25:00"), null);
+  assert.equal(minutosDoPeriodo({ hora_inicio: "08:00", hora_fim: "12:00" }), 240);
+  assert.equal(minutosDoPeriodo({ hora_inicio: "12:00", hora_fim: "08:00" }), null);
+  assert.equal(textoHorario({ hora_inicio: "08:00:00", hora_fim: "12:00:00" }), "08:00–12:00");
+  assert.equal(textoHorario({ hora_inicio: "14:00", hora_fim: null }), "a partir das 14:00");
+  assert.equal(textoHorario({}), "");
+  // falta de meio período (segunda 02/11/2026) conta só as horas do horário
+  assert.equal(horasPerdidas(A({ hora_inicio: "08:00", hora_fim: "12:00" }), "2026-11-01", "2026-11-30"), 4);
+  assert.equal(horasPerdidas(A({ hora_inicio: "07:00", hora_fim: "18:00" }), "2026-11-01", "2026-11-30"), 8);
+  assert.equal(horasPerdidas(A({}), "2026-11-01", "2026-11-30"), 8);
+  // sábado com horário não conta
+  assert.equal(horasPerdidas(A({ data_inicio: "2026-11-07", data_fim: "2026-11-07", hora_inicio: "08:00", hora_fim: "12:00" }), "2026-11-01", "2026-11-30"), 0);
 });

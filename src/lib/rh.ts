@@ -30,6 +30,9 @@ export type Ausencia = {
   data_inicio: string;
   data_fim: string;
   minutos?: number | null;
+  /** Horário opcional ("08:00" ou "08:00:00"), num dia só. */
+  hora_inicio?: string | null;
+  hora_fim?: string | null;
   situacao: "pendente" | "aprovada" | "recusada";
   desconta?: boolean | null;
 };
@@ -102,11 +105,40 @@ export function ativoNoPeriodo(c: Colaborador, de: string, ate: string): boolean
   return !(c.situacao === "desligado" && !c.data_desligamento);
 }
 
-/** Horas perdidas de uma ausência dentro do período (dias úteis × jornada, ou minutos). */
+/** "08:30" / "08:30:00" → minutos do dia; null se vazio ou inválido. */
+export function minutosDoHorario(h: string | null | undefined): number | null {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(h ?? "").trim());
+  if (!m) return null;
+  const hh = Number(m[1]), mm = Number(m[2]);
+  return hh < 24 && mm < 60 ? hh * 60 + mm : null;
+}
+
+/** Minutos entre os dois horários da ausência (null se faltar algum ou o fim não for depois). */
+export function minutosDoPeriodo(a: Pick<Ausencia, "hora_inicio" | "hora_fim">): number | null {
+  const i = minutosDoHorario(a.hora_inicio), f = minutosDoHorario(a.hora_fim);
+  return i !== null && f !== null && f > i ? f - i : null;
+}
+
+/** "08:00–12:00", "a partir das 14:00", "até 10:00" ou "" (para mostrar na lista). */
+export function textoHorario(a: Pick<Ausencia, "hora_inicio" | "hora_fim">): string {
+  const i = a.hora_inicio ? String(a.hora_inicio).slice(0, 5) : "", f = a.hora_fim ? String(a.hora_fim).slice(0, 5) : "";
+  if (i && f) return `${i}–${f}`;
+  if (i) return `a partir das ${i}`;
+  if (f) return `até ${f}`;
+  return "";
+}
+
+/**
+ * Horas perdidas de uma ausência dentro do período: atraso/saída antecipada pelos minutos;
+ * falta de um dia com horário (meio período) pelas horas do horário, até a jornada;
+ * o resto, dias úteis × jornada.
+ */
 export function horasPerdidas(a: Ausencia, de: string, ate: string, horasDia = 8): number {
   const i = intersecao(a.data_inicio, a.data_fim, de, ate);
   if (!i) return 0;
   if (TIPOS_AUSENCIA[a.tipo]?.porMinutos) return (a.minutos ?? 0) / 60;
+  const parcial = a.data_inicio === a.data_fim ? minutosDoPeriodo(a) : null;
+  if (parcial !== null) return diasUteis(i[0], i[1]) > 0 ? Math.min(parcial / 60, horasDia) : 0;
   return diasUteis(i[0], i[1]) * horasDia;
 }
 

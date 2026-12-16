@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   CONFIG_RH_PADRAO, TIPOS_AUSENCIA, TIPOS_OCORRENCIA, absenteismo, avisosRh, calendarioMes, diasCorridos, formatarMinutos,
-  periodosFerias, proximoAniversario, saldoBancoHoras, situacaoDocumento, somaDias, turnover, type TipoAusencia,
+  periodosFerias, proximoAniversario, saldoBancoHoras, situacaoDocumento, somaDias, textoHorario, turnover, type TipoAusencia,
 } from "@/lib/rh";
 import { rhDesativarAcesso, rhEnviarResumo, rhImportarUsuarios } from "@/lib/rh.functions";
 import {
@@ -403,7 +403,7 @@ function TabelaAusencias({ lista, nome, setModal, semNome }: { lista: AusenciaRh
             <TableRow key={a.id}>
               {!semNome && <TableCell className="font-medium">{nome(a.colaborador_id)}</TableCell>}
               <TableCell><span className={`inline-block h-2 w-2 rounded-full mr-1 ${COR_TIPO(a.tipo)}`} />{TIPOS_AUSENCIA[a.tipo]?.label}{a.desconta && <Badge variant="outline" className="ml-1 text-[10px]">desconta</Badge>}</TableCell>
-              <TableCell>{porMin ? `${dataBR(a.data_inicio)} · ${a.minutos ?? 0} min` : a.data_inicio === a.data_fim ? dataBR(a.data_inicio) : `${dataBR(a.data_inicio)} a ${dataBR(a.data_fim)} (${diasCorridos(a.data_inicio, a.data_fim)} d)`}</TableCell>
+              <TableCell>{porMin ? `${dataBR(a.data_inicio)} · ${a.minutos ?? 0} min` : a.data_inicio === a.data_fim ? dataBR(a.data_inicio) : `${dataBR(a.data_inicio)} a ${dataBR(a.data_fim)} (${diasCorridos(a.data_inicio, a.data_fim)} d)`}{textoHorario(a) && <span className="text-xs text-muted-foreground"> · {textoHorario(a)}</span>}</TableCell>
               <TableCell>{a.situacao === "pendente" ? <span className="flex gap-1"><Button size="sm" variant="outline" onClick={() => decidir(a, "aprovada")}>Aprovar</Button><Button size="sm" variant="ghost" onClick={() => decidir(a, "recusada")}>Recusar</Button></span>
                 : <Badge variant="outline" className={a.situacao === "recusada" ? "text-muted-foreground line-through" : ""}>{a.situacao === "aprovada" ? "Aprovada" : "Recusada"}</Badge>}</TableCell>
               <TableCell className="text-xs text-muted-foreground max-w-56 truncate">{a.observacao}</TableCell>
