@@ -157,6 +157,7 @@ export async function vincularChipCore(
   supabase: SupabaseClient<any>,
   userId: string,
   data: { codigo: string; chip: string; substituir?: boolean },
+  opts: { replicacao?: boolean } = {},
 ) {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
@@ -187,14 +188,14 @@ export async function vincularChipCore(
 
     const { data: prof } = await supabase.from("profiles").select("name").eq("user_id", userId).maybeSingle();
     const log = {
-      operacao: chipAntigo ? "trocar_chip" : "vincular_chip",
+      operacao: opts.replicacao ? "replicar_chip" : chipAntigo ? "trocar_chip" : "vincular_chip",
       equipamento_codigo: data.codigo,
       equipamento_serie: String(eq.equipamento ?? eq.serie ?? ""),
       equipamento_modelo: raw.Modelo ?? null,
       chip,
       placa: null,
       user_id: userId,
-      user_name: prof?.name ?? null,
+      user_name: opts.replicacao ? `${prof?.name ?? "—"} (reenvio automático ao GSystem)` : prof?.name ?? null,
     };
 
     try {
@@ -245,3 +246,37 @@ export async function vincularChipCore(
       throw new Error(msg);
     }
   }
+
+
+/**
+ * Depois da sincronização: reenvia ao GSystem os vínculos de chip feitos no Gestão que o GSystem não guardou
+ * (vinculosParaReplicar). Uma tentativa automática por vínculo, registrada como "replicar_chip" no histórico.
+ */
+export async function replicarVinculosChipPendentes(limiteMs = 60_000) {
+  const inicio = Date.now();
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as any;
+  const { vinculosParaReplicar } = await import("@/lib/gsystem-chips");
+  const desde = new Date(Date.now() - 45 * 86_400_000).toISOString();
+  const { data: hist } = await db.from("gsystem_vinculos_historico")
+    .select("operacao, equipamento_codigo, chip, sucesso, created_at, user_id")
+    .in("operacao", ["vincular_chip", "trocar_chip", "desvincular_chip", "replicar_chip"]).gte("created_at", desde).limit(5000);
+  const codigos = [...new Set(((hist ?? []) as any[]).map((h) => Number(h.equipamento_codigo)).filter((n) => Number.isFinite(n)))];
+  if (!codigos.length) return { tentados: 0, ok: 0, falhas: [] as string[] };
+  const { data: eqs } = await db.from("gsystem_equipamentos").select("codigo, raw").in("codigo", codigos);
+  const espelho = new Map<string, { chip: string | null }>(((eqs ?? []) as any[]).map((e) => [String(e.codigo), { chip: e.raw?.Chip ?? null }]));
+  const iccids = [...new Set(((hist ?? []) as any[]).map((h) => String(h.chip ?? "").replace(/\D/g, "")).filter((x) => x.length >= 15))];
+  const { data: cs } = iccids.length ? await db.from("estoque_chips").select("iccid, gsystem_status, gsystem_codigo").in("iccid", iccids) : { data: [] };
+  const chips = new Map<string, { gsystem_status: string | null; gsystem_codigo: number | null }>(((cs ?? []) as any[]).map((c) => [c.iccid, { gsystem_status: c.gsystem_status, gsystem_codigo: c.gsystem_codigo }]));
+  const lista = vinculosParaReplicar(hist ?? [], espelho, chips);
+  let ok = 0;
+  const falhas: string[] = [];
+  for (const v of lista) {
+    if (Date.now() - inicio > limiteMs) break;
+    try {
+      await vincularChipCore(supabaseAdmin as any, v.user_id ?? "00000000-0000-0000-0000-000000000000", { codigo: v.codigo, chip: v.iccid }, { replicacao: true });
+      ok++;
+    } catch (e: any) { falhas.push(`${v.codigo}: ${String(e?.message ?? e).slice(0, 200)}`); }
+  }
+  return { tentados: lista.length, ok, falhas };
+}
