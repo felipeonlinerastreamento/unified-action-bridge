@@ -8,6 +8,7 @@ import {
   normalizarItens,
   passaFiltroSetor,
   pedeRetornoPrevisto,
+  servicoUsaLaboratorio,
   textoDisponibilidade,
   textoItens,
 } from "./laboratorio-itens";
@@ -50,8 +51,11 @@ describe("itens do laboratório", () => {
     assert.deepEqual(r, [{ itemId: "a", itemName: "J16", quantity: 3 }]);
     assert.equal(textoItens(r), "3x J16");
   });
-  it("retirada pede retorno previsto", () => {
-    assert.equal(pedeRetornoPrevisto("retirada"), true);
+  it("só instalação e manutenção passam pelo Laboratório; retirada não pede retorno", () => {
+    assert.equal(servicoUsaLaboratorio("instalacao"), true);
+    assert.equal(servicoUsaLaboratorio("manutencao"), true);
+    assert.equal(servicoUsaLaboratorio("retirada"), false);
+    assert.equal(pedeRetornoPrevisto("retirada"), false);
     assert.equal(pedeRetornoPrevisto("instalacao"), false);
   });
   it("chamado do Agendamento com item pendente também está na fila do Laboratório", () => {

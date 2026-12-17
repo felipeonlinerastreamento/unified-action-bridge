@@ -81,9 +81,17 @@ export function textoItens(itens: { itemName?: string; item_name?: string; quant
   return itens.map((i) => `${i.quantity}x ${i.itemName ?? i.item_name ?? ""}`).join(", ");
 }
 
-/** Retirada pede a data prevista de retorno do equipamento ao Laboratório. */
-export function pedeRetornoPrevisto(serviceType: string | null | undefined): boolean {
-  return serviceType === "retirada";
+/**
+ * O Laboratório só entra no fluxo de instalação e manutenção (pedido do Felipe, 17/12/2026). Retirada/desinstalação
+ * não abre pedido ao Laboratório: sem itens e sem data de retorno.
+ */
+export function servicoUsaLaboratorio(serviceType: string | null | undefined): boolean {
+  return serviceType === "instalacao" || serviceType === "manutencao";
+}
+
+/** Data prevista de retorno ao Laboratório: não é mais pedida (a retirada não passa pelo Laboratório). */
+export function pedeRetornoPrevisto(_serviceType: string | null | undefined): boolean {
+  return false;
 }
 
 /**

@@ -12,7 +12,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Loader2, Package, Plus, Trash2 } from "lucide-react";
 import { useLiberacaoCatalog } from "@/hooks/use-liberacao-equipamento";
 import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
-import { disponibilidadeDoItem, textoDisponibilidade } from "@/lib/laboratorio-itens";
+import { disponibilidadeDoItem, servicoUsaLaboratorio, textoDisponibilidade } from "@/lib/laboratorio-itens";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -271,10 +271,10 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
             </p>
           )}
 
-          {tipoEscolhido && (
+          {tipoEscolhido && servicoUsaLaboratorio(tipo) && (
             <section className="space-y-2 rounded-md border p-2">
-              <Label className="flex items-center gap-1.5"><Package className="h-4 w-4" /> {tipo === "retirada" ? "Equipamentos que voltam ao Laboratório" : "Itens para o Laboratório liberar"}</Label>
-              {itensLab.length === 0 && <p className="text-xs text-muted-foreground">Nenhum item. Adicione abaixo o que o Laboratório precisa {tipo === "retirada" ? "receber" : "separar"}.</p>}
+              <Label className="flex items-center gap-1.5"><Package className="h-4 w-4" /> Itens para o Laboratório liberar</Label>
+              {itensLab.length === 0 && <p className="text-xs text-muted-foreground">Nenhum item. Adicione abaixo o que o Laboratório precisa separar.</p>}
               {itensLab.map((i, idx) => {
                 const r = dispo(i.itemName, i.quantity, i.itemId);
                 return (
@@ -306,13 +306,7 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
                   setNovaQtd(1);
                 }}><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
               </div>
-              {tipo === "retirada" && (
-                <div className="space-y-1 pt-1">
-                  <Label className="text-xs">Data prevista de retorno ao Laboratório</Label>
-                  <Input type="date" value={d.retornoPrevisto ?? ""} onChange={(e) => set({ retornoPrevisto: e.target.value })} className="h-8 w-44" />
-                </div>
-              )}
-              <p className="text-xs text-muted-foreground">O chamado entra também na fila do Laboratório com estes itens{tipo === "retirada" ? " e a data de retorno" : ""}. Disponibilidade: Estoque › Disponibilidade Física.</p>
+              <p className="text-xs text-muted-foreground">O chamado entra também na fila do Laboratório com estes itens. Disponibilidade: Estoque › Disponibilidade Física.</p>
             </section>
           )}
 

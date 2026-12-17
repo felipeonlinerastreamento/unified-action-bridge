@@ -83,7 +83,6 @@ export function validarSolicitacao(tipo: TipoSolicitacao, d: DadosSolicitacao): 
     if (!String(d.equipamentoId ?? "").trim()) faltam.push("ID do equipamento");
     if (String(d.localOcultacao ?? "").trim().length < 3) faltam.push("local de ocultação");
   }
-  if (tipo === "retirada" && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.retornoPrevisto ?? ""))) faltam.push("data prevista de retorno ao Laboratório");
   return faltam;
 }
 
