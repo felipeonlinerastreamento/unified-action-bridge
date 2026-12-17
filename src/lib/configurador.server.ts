@@ -57,12 +57,18 @@ async function chamar(metodo: "GET" | "POST", caminho: string, params: Record<st
   const auth = "Basic " + Buffer.from(`${c.usuario}:${c.senha}`).toString("base64");
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
   const url = metodo === "GET" ? `${BASE}/${caminho}?${qs}` : `${BASE}/${caminho}`;
-  const r = await fetch(url, {
-    method: metodo,
-    headers: { Authorization: auth, Accept: "application/json", ...(metodo === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
-    body: metodo === "POST" ? qs.toString() : undefined,
-    signal: AbortSignal.timeout(25_000),
-  });
+  let r: Response;
+  try {
+    r = await fetch(url, {
+      method: metodo,
+      headers: { Authorization: auth, Accept: "application/json", ...(metodo === "POST" ? { "Content-Type": "application/x-www-form-urlencoded" } : {}) },
+      body: metodo === "POST" ? qs.toString() : undefined,
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch (e) {
+    const tempo = e instanceof Error && /timeout|abort/i.test(e.name + e.message);
+    throw new Error(tempo ? "A SMSMarket não respondeu em 25 segundos" : "Sem comunicação com a SMSMarket (rede)");
+  }
   const texto = await r.text();
   let json: any = null;
   try { json = JSON.parse(texto); } catch { /* texto */ }
@@ -81,10 +87,45 @@ const ERROS_RESPOSTA: Record<string, string> = {
 
 export async function saldoSms(): Promise<{ sms: number | null; validade: string | null }> {
   const r = await chamar("GET", "balance", {});
-  if (r.http === 401 || r.json?.responseCode === "010") throw new Error(ERROS_RESPOSTA["010"]);
-  if (r.json?.responseCode === "091") throw new Error(ERROS_RESPOSTA["091"]);
+  const codigo = r.json?.responseCode != null ? String(r.json.responseCode) : null;
+  if (r.http === 401 || codigo === "010") throw new Error(ERROS_RESPOSTA["010"]);
+  if (codigo && codigo !== "000" && ERROS_RESPOSTA[codigo]) throw new Error(ERROS_RESPOSTA[codigo]);
+  if (r.http >= 400) throw new Error(`A SMSMarket respondeu com erro (HTTP ${r.http})`);
+  if (!r.json) throw new Error("Resposta inesperada da SMSMarket ao consultar o saldo");
   const n = Number(r.json?.sms ?? r.json?.balance);
   return { sms: Number.isFinite(n) ? n : null, validade: r.json?.expiration ? String(r.json.expiration) : null };
+}
+
+/** Testa a conexão consultando o saldo e guarda o resultado (cfg_sms_config). Nunca lança. */
+export async function testarConexao(): Promise<{ ok: boolean; erro: string | null; saldo: number | null; validade: string | null }> {
+  const db = await adminDb();
+  const agora = new Date().toISOString();
+  try {
+    const { sms, validade } = await saldoSms();
+    await db.from("cfg_sms_config").update({ conexao_ok_em: agora, conexao_erro: null }).eq("id", 1);
+    return { ok: true, erro: null, saldo: sms, validade };
+  } catch (e) {
+    const erro = e instanceof Error ? e.message : String(e);
+    await db.from("cfg_sms_config").update({ conexao_erro: erro, conexao_erro_em: agora }).eq("id", 1);
+    return { ok: false, erro, saldo: null, validade: null };
+  }
+}
+
+/** Marca que um aviso válido chegou pelo webhook (mostra no painel que o cadastro na SMSMarket está certo). */
+export async function marcarWebhookRecebido() {
+  try { await (await adminDb()).from("cfg_sms_config").update({ webhook_recebido_em: new Date().toISOString() }).eq("id", 1); } catch { /* não bloqueia */ }
+}
+
+/** Datas da conexão guardadas e o último envio aceito. */
+export async function historicoConexao() {
+  const db = await adminDb();
+  const { data } = await db.from("cfg_sms_config").select("conexao_ok_em, conexao_erro, conexao_erro_em, webhook_recebido_em").eq("id", 1).maybeSingle();
+  const { data: ult } = await db.from("cfg_envios").select("enviado_em").not("enviado_em", "is", null).order("enviado_em", { ascending: false }).limit(1);
+  return {
+    okEm: (data as any)?.conexao_ok_em ?? null,
+    webhookEm: (data as any)?.webhook_recebido_em ?? null,
+    ultimoEnvioEm: (ult as any)?.[0]?.enviado_em ?? null,
+  };
 }
 
 async function tipoSms(): Promise<number> {
