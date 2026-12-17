@@ -1,4 +1,4 @@
--- 0153 — Chamado que deixa de ser "Agendamento" sai da trava "A resolver" (relato do Felipe, 17/12/2026,
+-- 0155 — Chamado que deixa de ser "Agendamento" sai da trava "A resolver" (relato do Felipe, 17/12/2026,
 -- protocolo 12557: categoria trocada para Acompanhamento e o atendimento não conseguia finalizar).
 --
 -- A 0150 põe o Agendamento em tech_stage = 'a_resolver' desde a criação. Ao trocar a categoria para outra que não
