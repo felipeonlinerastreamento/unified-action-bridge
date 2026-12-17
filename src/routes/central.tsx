@@ -176,6 +176,7 @@ import { TesteEquipamentoFields } from "@/components/atendimentos/teste-equipame
 import { AvisoChamadosPlaca } from "@/components/atendimentos/aviso-chamados-placa";
 import { ProtocoloTesteCampo, type ProtocoloTeste, type ResultadoTeste } from "@/components/central/protocolo-teste-campo";
 import { recordTechTestResult } from "@/lib/technical-terms.functions";
+import { notaSemProtocolo, validarProtocoloTeste } from "@/lib/teste-equipamento-protocolo";
 import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
 import { EnviarAoSeuInstalador } from "@/components/central/acoes-equipamento";
 import type { TermPrefill } from "@/components/agenda/solicitacoes-registrar";
@@ -510,6 +511,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [siOferta, setSiOferta] = useState<{ prefill: TermPrefill; protocolo: string | null } | null>(null);
   const [siAberto, setSiAberto] = useState(false);
   const [teResultado, setTeResultado] = useState<ResultadoTeste>("");
+  // Admin pode finalizar o teste sem protocolo, com observação obrigatória.
+  const [teSemProtocolo, setTeSemProtocolo] = useState(false);
+  const [teMotivoSemProtocolo, setTeMotivoSemProtocolo] = useState("");
   const [showLiberacaoDialog, setShowLiberacaoDialog] = useState(false);
   const [liberacaoItems, setLiberacaoItems] = useState<LiberacaoLineItem[]>([]);
   const [liberacaoDate, setLiberacaoDate] = useState<string>("");
@@ -3349,6 +3353,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setTeData(EMPTY_TESTE_EQUIPAMENTO);
       setTeProtocolo(null);
       setTeResultado("");
+      setTeSemProtocolo(false);
+      setTeMotivoSemProtocolo("");
       setLiberacaoItems([]);
       setLiberacaoDate("");
       setSkipClosingMessage(false);
@@ -6366,6 +6372,19 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   toast.error('Observação é obrigatória quando a categoria for "Não categorizar".');
                   return;
                 }
+                // Teste de Equipamento: protocolo obrigatório (admin pode seguir sem, com observação).
+                // Vale também quando a categoria foi escolhida aqui ou veio da janela flutuante/Kanban.
+                if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
+                  const errTe = validateTesteEquipamento(teData, teSettings) || validarProtocoloTeste({
+                    temProtocolo: !!teProtocolo, resultado: teResultado,
+                    semProtocolo: teSemProtocolo, motivoSemProtocolo: teMotivoSemProtocolo, isAdmin,
+                  });
+                  if (errTe) {
+                    setShowFinalizeConfirm(false);
+                    setShowTeDialog(true);
+                    return;
+                  }
+                }
                 // Abre revisão final (Cliente / Placa / Descrição)
                 setShowFinalizeReview(true);
               }}
@@ -6472,6 +6491,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
                   notesToSend = buildTesteEquipamentoNotes(teData, notesToSend);
                   if (teProtocolo) notesToSend = `${notesToSend}\nProtocolo de abertura: #${teProtocolo.protocol_number}${teResultado ? ` (${teResultado === "concluido" ? "serviço concluído" : "teste parcial"})` : ""}`.trim();
+                  else if (teSemProtocolo && isAdmin) notesToSend = `${notesToSend}\n${notaSemProtocolo(teMotivoSemProtocolo, profile?.name)}`.trim();
                 }
                 // Várias placas num chamado só: todas vão na observação.
                 const abrirVarios = !linkedTicketId && variosChamados && placasFinalizar.length > 1;
@@ -6526,7 +6546,15 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               onChange={setTeData}
               settings={teSettings}
             />
-            <ProtocoloTesteCampo protocolo={teProtocolo} resultado={teResultado} onChange={(p, r) => { setTeProtocolo(p); setTeResultado(r); }} />
+            <ProtocoloTesteCampo
+              protocolo={teProtocolo}
+              resultado={teResultado}
+              onChange={(p, r) => { setTeProtocolo(p); setTeResultado(r); }}
+              isAdmin={isAdmin}
+              semProtocolo={teSemProtocolo}
+              motivoSemProtocolo={teMotivoSemProtocolo}
+              onSemProtocolo={(sem, motivo) => { setTeSemProtocolo(sem); setTeMotivoSemProtocolo(motivo); }}
+            />
           </div>
           <div className="flex justify-end gap-2 mt-2">
             <Button variant="outline" onClick={() => setShowTeDialog(false)}>
@@ -6539,8 +6567,11 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   toast.error(err);
                   return;
                 }
-                if (!teProtocolo) { toast.error("Selecione o protocolo de abertura do serviço: digite o número e clique nele na lista."); return; }
-                if (!teResultado) { toast.error("Escolha o resultado do teste: Teste parcial ou Serviço concluído."); return; }
+                const errProt = validarProtocoloTeste({
+                  temProtocolo: !!teProtocolo, resultado: teResultado,
+                  semProtocolo: teSemProtocolo, motivoSemProtocolo: teMotivoSemProtocolo, isAdmin,
+                });
+                if (errProt) { toast.error(errProt); return; }
                 setShowTeDialog(false);
                 setShowFinalizeConfirm(true);
               }}
