@@ -69,6 +69,12 @@ export type EstadoAgente = {
   modo?: "atendimento" | "agendamento";
   /** Quando o robô respondeu a um agradecimento do cliente (no máximo uma cortesia por atendimento). */
   cortesia_em?: string | null;
+  /** Quando o robô cumprimentou o cliente neste atendimento (real ou simulado): não cumprimenta de novo. */
+  cumprimentou_em?: string | null;
+  /** created_at da última mensagem do cliente pela qual o robô já esperou o texto (só foto ou só "bom dia"). */
+  esperou_texto_de?: string | null;
+  /** Quando o robô já perguntou o que o cliente precisa depois de receber só fotos/arquivos. */
+  pediu_texto_em?: string | null;
   /** Mensagem urgente do cliente (ex.: alarme disparou) que já gerou alerta à equipe. */
   alerta_urgente_de?: string | null;
   /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
@@ -408,6 +414,8 @@ export function promptAgente(p: {
   orientacao?: string | null;
   /** Conversa de outra empresa do grupo (ex.: Seu Instalador, canal com `empresa`). */
   outraEmpresa?: string | null;
+  /** O cliente já foi cumprimentado neste atendimento (pelo robô ou pela equipe). */
+  jaCumprimentou?: boolean;
   agora: Date;
 }): string {
   const data = new Intl.DateTimeFormat("pt-BR", {
@@ -429,7 +437,9 @@ Agora: ${data} (horário de Brasília).
 ${cliente}
 
 Como conduzir:
-- Leia a conversa inteira. Cumprimente só no início. Descubra o que o cliente precisa e peça só o dado que falta, um de cada vez quando possível.
+- Leia a conversa inteira. Cumprimente só no início, uma vez por atendimento, e responda ao "tudo bem?" uma vez só.${p.jaCumprimentou ? " Neste atendimento o cliente JÁ foi cumprimentado: não comece com bom dia/boa tarde nem com \"tudo bem\"; vá direto ao assunto." : ""}
+- Se o cliente só mandou fotos ou arquivos sem explicar, não fique perguntando: peça uma vez, numa frase, o que ele precisa.
+- "Bom dia", "boa tarde" ou "olá" no começo da conversa é abertura, não despedida: nunca responda com "qualquer coisa é só chamar" ou "estamos por aqui". Descubra o que o cliente precisa e peça só o dado que falta, um de cada vez quando possível.
 - Não peça de novo o que a pessoa já mandou. Se ela mandou a localização ou o endereço, aceite; se ainda faltar algo (número, ponto de referência, nome do local), peça tudo numa pergunta só, uma vez.
 - Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma ou duas opções; as 3 opções valem só para agendar com cliente.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
@@ -695,7 +705,7 @@ const ENCERRAMENTO = /atendimento (foi )?(finalizado|encerrado)|protocolo de ate
 
 /**
  * Só o atendimento atual: descarta o que veio até o último encerramento (mensagem de "atendimento finalizado"
- * da equipe, ou o fechamento da conversa em `fechadoEm`). Assim o robô não retoma assunto de atendimento anterior.
+ * da equipe, o fechamento da conversa em `fechadoEm` ou uma parada de dias). Assim o robô não retoma assunto de atendimento anterior.
  */
 export function mensagensDoAtendimentoAtual(mensagens: MensagemConversa[], fechadoEm?: string | null): MensagemConversa[] {
   const ordenadas = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -704,8 +714,171 @@ export function mensagensDoAtendimentoAtual(mensagens: MensagemConversa[], fecha
     if (m.from_me && !m.is_whisper && ENCERRAMENTO.test(String(m.text ?? ""))) corte = m.created_at;
   }
   if (fechadoEm && fechadoEm > corte) corte = fechadoEm;
+  // Atendimento antigo que ninguém finalizou: conversa parada há dias recomeça do zero.
+  for (let i = 1; i < ordenadas.length; i++) {
+    const parada = Date.parse(ordenadas[i].created_at) - Date.parse(ordenadas[i - 1].created_at);
+    if (parada >= DIAS_NOVO_ATENDIMENTO * 86_400_000 && ordenadas[i - 1].created_at > corte) corte = ordenadas[i - 1].created_at;
+  }
   if (!corte) return ordenadas;
   const depois = ordenadas.filter((m) => m.created_at > corte);
   // Conversa fechada sem nada depois (não deveria chegar aqui): mantém a última mensagem do cliente.
   return depois.length ? depois : ordenadas.slice(-1);
+}
+
+// ---------- Cumprimento, foto sem texto e "bom dia" de abertura (17/12) ----------
+
+/** Uma conversa parada há mais que isso começa um atendimento novo (o anterior não foi finalizado). */
+export const DIAS_NOVO_ATENDIMENTO = 3;
+
+/** Texto sem acento, minúsculo, só letras e números. */
+function normalizar(texto: string): string {
+  return String(texto ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{1F3FB}-\u{1F3FF}]/gu, " ")
+    .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+const SAUDACOES = /\b(bom dia+|boa tarde+|boa noite+|ola|oi+e?|ei+|opa|e ai|eai|salve|hello)\b/g;
+const TEM_SAUDACAO = /\b(bom dia+|boa tarde+|boa noite+|ola|oi+e?|ei+|opa|e ai|eai|salve|tudo bem|tudo bom)\b/;
+const COMO_ESTA = /\b(tudo (bem|bom|certo|joia|tranquilo|ok|otimo|em paz)|td (bem|bom|certo)|como (vai|esta|vao|estao)( (voce|vc|vcs|voces))?|blz|beleza|tranquilo|joia|bem)( sim)?(( e)? (com |contigo )?(voce|vc|vcs|voces))?\b/g;
+const APRESENTACAO = /\b(aqui e|aqui quem fala e|quem fala e|aqui|meu nome e|me chamo|sou) (o |a |do |da )?[a-z]+( [a-z]+)?\b/g;
+const VOCATIVOS = new Set(["pessoal", "galera", "amigo", "amiga", "amigos", "equipe", "time", "senhor", "senhora", "sr", "sra", "a", "o", "e", "td", "tudo", "pra", "voce", "vc", "voces", "vcs", "tbm", "tambem", "todos", "turma"]);
+
+/** Mensagem que só cumprimenta ("Bom dia", "Olá, tudo bem? Aqui é a Paula"), sem pedido. */
+export function ehSoCumprimento(texto: string | null | undefined): boolean {
+  const bruto = String(texto ?? "").trim();
+  if (!bruto) return false;
+  const n = normalizar(bruto);
+  if (!n || n.split(" ").length > 10) return false;
+  if (!TEM_SAUDACAO.test(n)) return false;
+  const resto = n.replace(APRESENTACAO, " ").replace(COMO_ESTA, " ").replace(SAUDACOES, " ")
+    .split(" ").filter((w) => w && !VOCATIVOS.has(w));
+  if (!resto.length) return true;
+  if (/\b(obrigad|brigad|valeu|vlw|agradec)/.test(n)) return false;
+  // Sobra no máximo um nome, escrito com maiúscula ("Bom dia Andreia, tudo bem?"), ou uma menção (@número).
+  if (resto.length > 1) return false;
+  const w = resto[0];
+  if (/^\d{6,}$/.test(w)) return true;
+  return bruto.split(/[^\p{L}]+/u).some((p) => /^\p{Lu}/u.test(p) && normalizar(p) === w);
+}
+
+/** O cliente perguntou como estamos ("tudo bem?", "como vai?"). */
+export function perguntouComoEsta(texto: string | null | undefined): boolean {
+  return /\b(tudo (bem|bom|certo|joia|tranquilo|ok)|td (bem|bom)|como (vai|esta))\b/.test(normalizar(String(texto ?? "")));
+}
+
+/** Nome com que o cliente se apresentou ("Aqui é a Paula", "meu nome é Danielle"), se houver. */
+export function nomeApresentado(texto: string | null | undefined): string | null {
+  const m = /(?:[Aa]qui(?: (?:é|e))?|[Mm]eu nome (?:é|e)|[Mm]e chamo)\s+(?:o |a )?([A-ZÀ-Ý][a-zà-ÿ]+)/u.exec(String(texto ?? ""));
+  return m ? m[1] : null;
+}
+
+const MARCADOR_MIDIA = /^\[(imagem|image|foto|documento|document|arquivo|video|vídeo|figurinha|sticker)\]$/i;
+const TIPOS_MIDIA = new Set(["image", "document", "video", "sticker", "imagem", "documento", "arquivo", "figurinha"]);
+
+/** Foto, arquivo, vídeo ou figurinha sem legenda (não conta áudio transcrito nem localização). */
+export function midiaSemTexto(m: MensagemConversa): boolean {
+  const tipo = String(m.media_type ?? "").trim().toLowerCase();
+  const t = String(m.text ?? "").trim();
+  if (TIPOS_MIDIA.has(tipo)) return !t || MARCADOR_MIDIA.test(t);
+  return !tipo && MARCADOR_MIDIA.test(t);
+}
+
+/** Mensagens do cliente depois da nossa última mensagem (robô ou equipe), sem sussurros. */
+export function pendentesDoCliente(mensagens: MensagemConversa[]): MensagemConversa[] {
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const saida: MensagemConversa[] = [];
+  for (let i = lista.length - 1; i >= 0 && !lista[i].from_me; i--) saida.unshift(lista[i]);
+  return saida;
+}
+
+/**
+ * O cliente ainda não disse o que precisa? "midia" = mandou foto/arquivo sem explicar (com ou sem "bom dia");
+ * "cumprimento" = só cumprimentou. Nos dois casos o robô espera o texto antes de responder.
+ */
+export function aguardandoTexto(mensagens: MensagemConversa[]): "midia" | "cumprimento" | null {
+  const p = pendentesDoCliente(mensagens);
+  if (!p.length) return null;
+  const temMidia = p.some(midiaSemTexto);
+  const resto = p.filter((m) => !midiaSemTexto(m));
+  if (resto.some((m) => String(m.transcricao ?? "").trim() || String(m.media_type ?? "").trim() || !ehSoCumprimento(m.text))) return null;
+  return temMidia ? "midia" : "cumprimento";
+}
+
+/** Quanto o robô espera pelo texto: depois de foto o cliente costuma mandar mais fotos e explicar. */
+export function esperaPeloTexto(tipo: "midia" | "cumprimento"): number {
+  return tipo === "midia" ? 120_000 : 45_000;
+}
+
+/** Tira a assinatura do atendente ("_*Flavio*_\n") do começo do texto. */
+function semAssinatura(texto: string): string {
+  return String(texto ?? "").replace(/^\s*_?\*[^*\n]+\*_?\s*\n/, "").trim();
+}
+
+const COMECA_COM_CUMPRIMENTO = /^\s*(bom dia|boa tarde|boa noite|ol[aá]|oi)(?!\p{L})/iu;
+
+/** Texto nosso que abre com cumprimento ("Boa tarde, Thiago", "Olá Paula, tudo ótimo"). */
+export function comecaComCumprimento(texto: string | null | undefined): boolean {
+  return COMECA_COM_CUMPRIMENTO.test(semAssinatura(String(texto ?? "")));
+}
+
+/**
+ * O cliente já foi cumprimentado neste atendimento: o robô já cumprimentou (estado, inclusive na
+ * simulação) ou alguém nosso (robô ou equipe) já mandou mensagem que abre com cumprimento.
+ */
+export function jaCumprimentou(estado: EstadoAgente | null | undefined, mensagens: MensagemConversa[]): boolean {
+  const inicio = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at))[0]?.created_at ?? null;
+  const em = estado?.cumprimentou_em;
+  if (em && (!inicio || em >= inicio)) return true;
+  return mensagens.some((m) => m.from_me && !m.is_whisper && comecaComCumprimento(m.text));
+}
+
+const CUMPRIMENTO_NO_INICIO = /^\s*(?:bom dia|boa tarde|boa noite|ol[aá]|oi)(?!\p{L})[\s,.!]*/iu;
+/** Nome logo depois do cumprimento, só quando fecha a saudação ("Thiago," / "Paula!" / "Thiago" no fim da linha / "Paula, tudo"). */
+const NOME_DO_CUMPRIMENTO = /^[A-ZÀ-Ý][\p{L}]+(?:[,.!]+\s*|\s*$|(?=\s+tudo\b))/u;
+const RESPOSTA_COMO_ESTA = /^\s*(?:e\s+)?(?:tudo\s+(?:bem|ótimo|otimo|joia|certo|tranquilo|ok)(?:\s+sim)?(?:\s+por\s+aqui)?|(?:estou|estamos)\s+bem(?:\s+sim)?)(?:\s*,?\s*e\s+(?:com\s+)?(?:você|voce|vc)\s*\??|\s*[,.!?]+|\s*$)\s*/iu;
+
+/**
+ * Tira do começo da resposta o cumprimento e o "tudo bem sim, e você?" quando o cliente já foi
+ * cumprimentado. "Boa tarde, tudo bem sim.\nCerto, o endereço..." → "Certo, o endereço...".
+ * Devolve "" quando a resposta era só cumprimento.
+ */
+export function tirarCumprimento(texto: string): string {
+  let linhas = String(texto ?? "").split("\n");
+  for (let volta = 0; volta < 3 && linhas.length; volta++) {
+    const antes = linhas[0];
+    let l = antes;
+    const c = CUMPRIMENTO_NO_INICIO.exec(l);
+    if (c) {
+      l = l.slice(c[0].length);
+      const n = NOME_DO_CUMPRIMENTO.exec(l);
+      if (n) l = l.slice(n[0].length);
+    }
+    l = l.replace(RESPOSTA_COMO_ESTA, "").trim();
+    if (l === antes.trim()) break;
+    if (l) { linhas[0] = l; break; }
+    linhas = linhas.slice(1);
+  }
+  const out = linhas.join("\n").trim();
+  return out ? out.charAt(0).toUpperCase() + out.slice(1) : "";
+}
+
+/** Resposta curta a um cliente que só cumprimentou: abre a conversa, nunca se despede. */
+export function respostaAoCumprimento(p: {
+  semente: string;
+  agora?: Date;
+  nome?: string | null;
+  perguntouComoEsta?: boolean;
+  jaCumprimentou?: boolean;
+}): string {
+  const agora = p.agora ?? new Date();
+  const hora = Number(new Intl.DateTimeFormat("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(agora));
+  const periodo = hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite";
+  let h = 0;
+  for (const ch of `${p.semente}|${agora.toISOString().slice(0, 10)}`) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const pergunta = ["Em que posso ajudar?", "Como posso te ajudar?", "Me conta, em que posso ajudar?"][h % 3];
+  if (p.jaCumprimentou) return pergunta;
+  const nome = String(p.nome ?? "").trim();
+  const abre = `${periodo}${nome ? `, ${nome}` : ""}!`;
+  const como = p.perguntouComoEsta ? (h % 2 ? " Tudo bem sim, e com você?" : " Tudo ótimo, e você?") : "";
+  return `${abre}${como} ${pergunta}`;
 }
