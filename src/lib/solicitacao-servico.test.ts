@@ -15,7 +15,7 @@ describe("validarSolicitacao", () => {
     expect(f).toEqual(["endereço completo", "nome do contato responsável", "telefone do contato responsável com DDD", "placa válida"]);
   });
   test("retirada exige equipamento e local de ocultação", () => {
-    expect(validarSolicitacao("retirada", base)).toEqual(["ID do equipamento", "local de ocultação", "data prevista de retorno ao Laboratório"]);
+    expect(validarSolicitacao("retirada", base)).toEqual(["ID do equipamento", "local de ocultação"]);
     expect(validarSolicitacao("retirada", { ...base, equipamentoId: "202604-0001", localOcultacao: "atrás do painel", retornoPrevisto: "2026-12-15" })).toEqual([]);
   });
   test("itens do laboratório e retorno entram no checklist", () => {

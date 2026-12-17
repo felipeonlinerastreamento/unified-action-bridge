@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { normalizarItens } from "./laboratorio-itens";
+import { normalizarItens, servicoUsaLaboratorio } from "./laboratorio-itens";
 import { NOMES_SOLICITACAO, todasPlacas, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
@@ -135,15 +135,13 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     }).eq("id", ticket.id);
     await admin.from("ticket_comments").insert({ ticket_id: ticket.id, user_id: context.userId, comment_type: "comentario", content: texto });
     // Pedido ao Laboratório: itens pendentes no chamado (aparece também na fila do Laboratório) e retorno previsto da retirada.
-    const itensLab = normalizarItens(dados.itensLaboratorio ?? []);
+    // Só instalação e manutenção passam pelo Laboratório (retirada/desinstalação não).
+    const itensLab = servicoUsaLaboratorio(tipo) ? normalizarItens(dados.itensLaboratorio ?? []) : [];
     if (itensLab.length) {
       const { error: ie } = await admin.from("ticket_liberacao_items").insert(
         itensLab.map((i) => ({ ticket_id: ticket.id, item_id: i.itemId, item_name: i.itemName, quantity: i.quantity, status: "pendente" })),
       );
       if (ie) console.error("[solicitacao] itens do laboratório:", ie.message);
-    }
-    if (tipo === "retirada" && dados.retornoPrevisto) {
-      await admin.from("service_tickets").update({ retorno_previsto: dados.retornoPrevisto }).eq("id", ticket.id);
     }
     await admin.from("solicitacoes_servico").insert({
       chat_id: data.chatId, ticket_id: ticket.id, term_id: termo.id, tipo, dados, setor_origem: setorOrigem, criado_por: context.userId,

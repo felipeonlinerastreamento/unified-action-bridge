@@ -23,7 +23,7 @@ import {
 import { useTechnicalTermTypes } from "@/hooks/use-technical-term-types";
 import { useLiberacaoCatalog } from "@/hooks/use-liberacao-equipamento";
 import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
-import { disponibilidadeDoItem, pedeRetornoPrevisto, textoDisponibilidade, type ItemPedido } from "@/lib/laboratorio-itens";
+import { disponibilidadeDoItem, pedeRetornoPrevisto, servicoUsaLaboratorio, textoDisponibilidade, type ItemPedido } from "@/lib/laboratorio-itens";
 
 export type TermTicketPrefill = {
   id: string;
@@ -163,7 +163,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
           responsibleEmail: respEmail.trim(),
           description: description.trim(),
           checklist,
-          itensLaboratorio: comChamado ? itens : [],
+          itensLaboratorio: comChamado && servicoUsaLaboratorio(type) ? itens : [],
           retornoPrevisto: comChamado && pedeRetornoPrevisto(type) && retorno ? retorno : null,
           sendWhatsapp,
           sendEmail,
@@ -271,7 +271,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
               </div>
             )}
 
-            {comChamado && (
+            {comChamado && servicoUsaLaboratorio(type) && (
               <div className="rounded-md border p-3 space-y-2">
                 <p className="text-sm font-medium flex items-center gap-1.5"><Package className="h-4 w-4" /> Itens para o Laboratório</p>
                 <p className="text-xs text-muted-foreground">O chamado entra na fila do Laboratório com estes itens, sem sair da fila do Agendamento. A disponibilidade vem do Estoque › Disponibilidade Física.</p>

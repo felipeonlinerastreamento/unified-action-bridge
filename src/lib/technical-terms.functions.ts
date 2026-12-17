@@ -21,7 +21,7 @@ import {
   type TechnicalServiceType,
   type TechnicalTermStatus,
 } from "./technical-terms";
-import { normalizarItens, pedeRetornoPrevisto, textoItens } from "./laboratorio-itens";
+import { normalizarItens, pedeRetornoPrevisto, servicoUsaLaboratorio, textoItens } from "./laboratorio-itens";
 
 type Admin = Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"];
 
@@ -199,7 +199,10 @@ export async function criarTermoTecnicoCore(
     const { supabase, userId } = context;
     // Itens/retorno do Laboratório vêm do formulário do termo; a solicitação do menu Ações (checklistInterno)
     // grava os dela à parte e chama sem esses campos.
-    const itensLab = normalizarItens((data.itensLaboratorio ?? []).map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity })));
+    // Só instalação e manutenção passam pelo Laboratório (retirada/desinstalação não): sem itens e sem retorno.
+    const usaLab = servicoUsaLaboratorio(data.serviceType);
+    if (!usaLab) data = { ...data, retornoPrevisto: null };
+    const itensLab = usaLab ? normalizarItens((data.itensLaboratorio ?? []).map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity }))) : [];
     if ((itensLab.length || data.retornoPrevisto) && !data.ticketId) throw new Error("Itens para o Laboratório só podem ser pedidos a partir de um chamado.");
     if (!opts.checklistInterno && pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
     if (!data.sendWhatsapp && !data.sendEmail) throw new Error("Escolha WhatsApp e/ou e-mail para enviar o termo.");
