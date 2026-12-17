@@ -1,50 +1,58 @@
-import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
-import { Loader2, Lock } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { ExternalLink, ShieldAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useAuth as useGestaoAuth } from "@/hooks/use-auth";
-import { GeAuthProvider, useAuth } from "@/lib/ge/auth";
-import { AppShell } from "@/components/ge/app-shell";
+import { enderecoOnline360, linkEntradaOnline360 } from "@/lib/online360.functions";
 
-// Aplicações › Gestão de eventos (ex-"Gestão Telemetria e Fadiga").
-// Equipe com o menu "gestao-eventos" entra como ADM da plataforma; usuários de clientes entram só aqui.
+// A Gestão de eventos (telemetria e fadiga, Movias e YUV) passou para o Online 360, menu Gestão de eventos
+// (decisão 0104 do Online 360). Este endereço só avisa e leva para lá: a equipe entra já logada; os usuários
+// dos clientes entram com o e-mail e a senha do Online 360.
 export const Route = createFileRoute("/gestao-eventos")({
   head: () => ({ meta: [{ title: "Gestão de eventos | Gestão Online" }] }),
-  component: GestaoEventosLayout,
+  component: GestaoEventosMudou,
 });
 
-function GestaoEventosLayout() {
+function GestaoEventosMudou() {
   const { isAuthenticated, isLoading } = useGestaoAuth();
   const navigate = useNavigate();
+  const [abrindo, setAbrindo] = useState(false);
   useEffect(() => {
     if (!isLoading && !isAuthenticated) navigate({ to: "/", replace: true });
   }, [isLoading, isAuthenticated, navigate]);
   if (isLoading || !isAuthenticated) return null;
-  return (
-    <GeAuthProvider>
-      <Portao />
-    </GeAuthProvider>
-  );
-}
 
-function Portao() {
-  const { loading, isStaff, profile, roles } = useAuth();
-  if (loading) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
-  const temAcesso = isStaff || (!!profile?.is_active && roles.length > 0);
-  if (!temAcesso) {
-    return (
-      <div className="max-w-md mx-auto mt-24 text-center space-y-2 p-4">
-        <Lock className="h-8 w-8 mx-auto text-muted-foreground" />
-        <h1 className="text-lg font-semibold">Acesso restrito</h1>
-        <p className="text-sm text-muted-foreground">
-          A Gestão de eventos é liberada para gestores, para os setores com o menu "Gestão de eventos" e para os usuários cadastrados dos clientes.
-          Se a migração 0084 ainda não foi aplicada, peça ao administrador.
-        </p>
-      </div>
-    );
-  }
+  const abrir = async () => {
+    if (abrindo) return;
+    const janela = window.open("about:blank", "_blank");
+    if (janela) janela.opener = null;
+    setAbrindo(true);
+    let url: string;
+    try {
+      url = (await linkEntradaOnline360({ data: { ir: "eventos" } })).url;
+    } catch {
+      // Sem acesso de equipe ao Online 360 (usuário de cliente): endereço comum da tela de eventos.
+      const { base } = await enderecoOnline360();
+      url = `${base.replace(/\/+$/, "")}/#/eventos`;
+    }
+    if (janela) janela.location.replace(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+    setAbrindo(false);
+  };
+
   return (
-    <AppShell>
-      <Outlet />
-    </AppShell>
+    <div className="max-w-lg mx-auto mt-24 space-y-4 p-4 text-center">
+      <ShieldAlert className="h-8 w-8 mx-auto text-muted-foreground" />
+      <h1 className="text-xl font-semibold">A Gestão de eventos agora fica no Online 360</h1>
+      <p className="text-sm text-muted-foreground">
+        Eventos de telemetria e fadiga (Movias e YUV), tratativas, análises, relatório e regras de risco estão no menu
+        <b> Gestão de eventos</b> do Online 360, com os veículos, motoristas e frotas de lá. Os clientes entram com o
+        e-mail e a senha do Online 360.
+      </p>
+      <Button onClick={abrir} disabled={abrindo}>
+        <ExternalLink className="h-4 w-4 mr-2" />
+        {abrindo ? "Abrindo…" : "Abrir no Online 360"}
+      </Button>
+    </div>
   );
 }

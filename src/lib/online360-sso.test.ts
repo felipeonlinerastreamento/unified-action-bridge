@@ -31,5 +31,7 @@ describe("Passe de entrada no Online 360", () => {
 
   test("monta a URL de entrada", () => {
     assert.equal(urlEntradaOnline360("https://x.fly.dev/", "a.b-_"), "https://x.fly.dev/sso/gestao?t=a.b-_");
+    assert.equal(urlEntradaOnline360("https://x.fly.dev", "t", "eventos"), "https://x.fly.dev/sso/gestao?t=t&ir=eventos");
+    assert.equal(urlEntradaOnline360("https://x.fly.dev", "t", "//mal.com"), "https://x.fly.dev/sso/gestao?t=t");
   });
 });
