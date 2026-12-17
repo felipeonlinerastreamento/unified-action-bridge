@@ -53,6 +53,10 @@ export type EstadoAgente = {
   notificados?: string[];
   /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
   escalado_em?: string | null;
+  /** Segundo aviso (responsável + gestão) quando, mesmo depois do primeiro, ninguém respondeu. */
+  escalado_gestao_em?: string | null;
+  /** Na escuta: quando a simulação "chamaria a equipe" (daí em diante fica quieta, como no modo real). */
+  simulou_chamada_em?: string | null;
   /** Quando o cliente recebeu o aviso de espera ao chamar o operador (no máximo um por atendimento). */
   aviso_espera_em?: string | null;
   /** Quando o robô respondeu que é o atendimento virtual e ofereceu passar para um atendente. */
@@ -597,6 +601,63 @@ export function precisaEscalar(
   const limite = Math.max(1, Number(minutos) || 5) * 60_000;
   if (agora.getTime() - new Date(e.pausado_em).getTime() < limite) return false;
   return !mensagens.some((m) => mensagemHumana(m) && m.created_at > e.pausado_em!);
+}
+
+/** Minutos do segundo aviso (responsável + gestão): 3× o primeiro, pelo menos 15. */
+export function minutosSegundoAviso(minutosPrimeiro: number | null | undefined): number {
+  const m = Math.max(1, Number(minutosPrimeiro) || 5);
+  return Math.max(15, m * 3);
+}
+
+/**
+ * Mesmo depois do primeiro aviso ninguém da equipe escreveu? Segundo e último aviso, para o
+ * responsável e a gestão, quando passaram `minutos` desde a chamada do robô (até 3 h depois dela).
+ */
+export function precisaSegundoAviso(
+  estado: EstadoAgente | null | undefined,
+  mensagens: MensagemConversa[],
+  minutos: number,
+  agora: Date = new Date(),
+): boolean {
+  const e = estado ?? {};
+  if (!e.pausado || !e.chamou_operador || !e.escalado_em || e.escalado_gestao_em || !e.pausado_em) return false;
+  const passou = agora.getTime() - new Date(e.pausado_em).getTime();
+  if (passou < Math.max(1, Number(minutos) || 15) * 60_000) return false;
+  if (passou > 3 * 3600_000) return false; // chamada antiga (ex.: ficou de um dia para o outro): não avisa tarde demais
+  return !mensagens.some((m) => mensagemHumana(m) && m.created_at > e.pausado_em!);
+}
+
+/** Quantas mensagens o cliente mandou depois de `desde` (ex.: depois que o robô chamou a equipe). */
+export function mensagensDoClienteDesde(mensagens: MensagemConversa[], desde: string | null | undefined): number {
+  if (!desde) return 0;
+  return mensagens.filter((m) => !m.from_me && !m.is_whisper && m.created_at > desde).length;
+}
+
+/**
+ * A última fala da conversa é de uma pessoa da equipe, há menos de `minutos`? Numa rodada pedida pelo
+ * operador (ligou o robô com orientação), o robô espera o cliente responder em vez de falar por cima.
+ */
+export function equipeAcabouDeFalar(mensagens: MensagemConversa[], agora: Date = new Date(), minutos = 10): boolean {
+  const ultima = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
+  if (!ultima || !mensagemHumana(ultima)) return false;
+  return agora.getTime() - Date.parse(ultima.created_at) < minutos * 60_000;
+}
+
+/**
+ * Na escuta a simulação já "chamaria a equipe" neste atendimento e ninguém da equipe escreveu desde então?
+ * No modo real o robô estaria pausado, então a simulação fica quieta também (uma passagem por assunto).
+ */
+export function simulacaoJaChamou(
+  estado: EstadoAgente | null | undefined,
+  mensagens: MensagemConversa[],
+  agora: Date = new Date(),
+): boolean {
+  const em = estado?.simulou_chamada_em;
+  if (!em) return false;
+  if (agora.getTime() - Date.parse(em) > 12 * 3600_000) return false;
+  const inicio = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at))[0]?.created_at ?? null;
+  if (inicio && em < inicio) return false; // chamada de um atendimento anterior
+  return !mensagens.some((m) => mensagemHumana(m) && m.created_at > em);
 }
 
 /** Instruções da gestão + ensinamentos aprovados, no texto que vai para o robô. */
