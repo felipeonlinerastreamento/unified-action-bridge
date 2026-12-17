@@ -2,9 +2,9 @@
 -- protocolo 12557: categoria trocada para Acompanhamento e o atendimento não conseguia finalizar).
 --
 -- A 0150 põe o Agendamento em tech_stage = 'a_resolver' desde a criação. Ao trocar a categoria para outra que não
--- trava, a etapa ficava e a finalização continuava bloqueada. Agora, na troca de categoria, a etapa volta a vazio
--- quando o chamado ainda está "A resolver" e não tem termo de serviço técnico nem teste ligado ao protocolo
--- (ou seja, a etapa só existia por causa da categoria). Chamado com termo ou teste continua no fluxo.
+-- trava, a etapa ficava e a finalização continuava bloqueada. Decisão do Felipe: trocou a categoria, não vale mais
+-- a regra. Na troca de Agendamento para outra categoria, a etapa "A resolver" volta a vazio. As outras etapas do
+-- fluxo técnico (aguardando agendamento, agendado), que vêm do termo, não mudam.
 
 CREATE OR REPLACE FUNCTION public.agendamento_fica_a_resolver()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -13,10 +13,7 @@ BEGIN
     IF TG_OP = 'UPDATE'
        AND public.categoria_trava_a_resolver(OLD.category)
        AND NEW.tech_stage = 'a_resolver'
-       AND OLD.tech_stage = 'a_resolver'
-       AND NEW.tech_protocol_id IS NULL
-       AND NOT EXISTS (SELECT 1 FROM public.technical_service_terms x WHERE x.ticket_id = NEW.id)
-       AND NOT EXISTS (SELECT 1 FROM public.service_tickets s WHERE s.tech_protocol_id = NEW.id) THEN
+       AND OLD.tech_stage = 'a_resolver' THEN
       NEW.tech_stage := NULL;
     END IF;
     RETURN NEW;
@@ -43,13 +40,11 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- Chamados abertos que já saíram do Agendamento e ficaram presos (mesmas condições, pelo registro da troca).
+-- Chamados abertos que já saíram do Agendamento e ficaram presos (pelo registro da troca). Os 4 de 17/12
+-- (12493, 12557, 12558, 12560) já foram soltos direto no banco; aqui fica para qualquer outro.
 UPDATE public.service_tickets t
    SET tech_stage = NULL
  WHERE t.status <> 'finalizado'
    AND t.tech_stage = 'a_resolver'
-   AND t.tech_protocol_id IS NULL
    AND NOT public.categoria_trava_a_resolver(t.category)
-   AND NOT EXISTS (SELECT 1 FROM public.technical_service_terms x WHERE x.ticket_id = t.id)
-   AND NOT EXISTS (SELECT 1 FROM public.service_tickets s WHERE s.tech_protocol_id = t.id)
    AND EXISTS (SELECT 1 FROM public.ticket_comments c WHERE c.ticket_id = t.id AND c.content ILIKE 'Categoria alterada de "Agendamento"%');

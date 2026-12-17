@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth as useGestaoAuth } from "@/hooks/use-auth";
 import { enderecoOnline360, linkEntradaOnline360 } from "@/lib/online360.functions";
 
-// A Gestão de eventos (telemetria e fadiga, Movias e YUV) passou para o Online 360, menu Eventos de telemetria
+// A Gestão de eventos (telemetria e fadiga, Movias e YUV) passou para o Online 360, menu Gestão de eventos
 // (decisão 0104 do Online 360). Este endereço só avisa e leva para lá: a equipe entra já logada; os usuários
 // dos clientes entram com o e-mail e a senha do Online 360.
 export const Route = createFileRoute("/gestao-eventos")({
@@ -46,7 +46,7 @@ function GestaoEventosMudou() {
       <h1 className="text-xl font-semibold">A Gestão de eventos agora fica no Online 360</h1>
       <p className="text-sm text-muted-foreground">
         Eventos de telemetria e fadiga (Movias e YUV), tratativas, análises, relatório e regras de risco estão no menu
-        <b> Eventos de telemetria</b> do Online 360, com os veículos, motoristas e frotas de lá. Os clientes entram com o
+        <b> Gestão de eventos</b> do Online 360, com os veículos, motoristas e frotas de lá. Os clientes entram com o
         e-mail e a senha do Online 360.
       </p>
       <Button onClick={abrir} disabled={abrindo}>
