@@ -31,6 +31,7 @@ import { Route as GestaoEventosRouteImport } from './routes/gestao-eventos'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as PainelTvRouteImport } from './routes/painel-tv'
 import { Route as ReconnectRouteImport } from './routes/reconnect'
+import { Route as ConfiguradorRouteImport } from './routes/configurador'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as RhRouteImport } from './routes/rh'
@@ -108,6 +109,9 @@ import { Route as ApiPublicHooksFinanceiroCobrancaRouteImport } from './routes/a
 import { Route as ApiPublicHooksFinanceiroEmailRouteImport } from './routes/api.public.hooks.financeiro-email'
 import { Route as ApiPublicHooksRoboAprendizadoRouteImport } from './routes/api.public.hooks.robo-aprendizado'
 import { Route as ApiPublicHooksPosvendaReunioesRouteImport } from './routes/api.public.hooks.posvenda-reunioes'
+import { Route as ApiPublicHooksConfiguradorSmsFilaRouteImport } from './routes/api.public.hooks.configurador-sms-fila'
+import { Route as ApiPublicHooksConfiguradorSmsStatusRouteImport } from './routes/api.public.hooks.configurador-sms-status'
+import { Route as ApiPublicHooksConfiguradorSmsRouteImport } from './routes/api.public.hooks.configurador-sms'
 import { Route as ApiPublicHooksGeSyncApisRouteImport } from './routes/api.public.hooks.ge-sync-apis'
 import { Route as ApiPublicHooksRhDiarioRouteImport } from './routes/api.public.hooks.rh-diario'
 import { Route as ApiPublicHooksSyncGsystemEquipamentosRouteImport } from './routes/api.public.hooks.sync-gsystem-equipamentos'
@@ -224,6 +228,11 @@ const PainelTvRoute = PainelTvRouteImport.update({
 const ReconnectRoute = ReconnectRouteImport.update({
   id: '/reconnect',
   path: '/reconnect',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfiguradorRoute = ConfiguradorRouteImport.update({
+  id: '/configurador',
+  path: '/configurador',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
@@ -643,6 +652,24 @@ const ApiPublicHooksPosvendaReunioesRoute =
     path: '/api/public/hooks/posvenda-reunioes',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksConfiguradorSmsFilaRoute =
+  ApiPublicHooksConfiguradorSmsFilaRouteImport.update({
+    id: '/api/public/hooks/configurador-sms-fila',
+    path: '/api/public/hooks/configurador-sms-fila',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicHooksConfiguradorSmsStatusRoute =
+  ApiPublicHooksConfiguradorSmsStatusRouteImport.update({
+    id: '/api/public/hooks/configurador-sms-status',
+    path: '/api/public/hooks/configurador-sms-status',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicHooksConfiguradorSmsRoute =
+  ApiPublicHooksConfiguradorSmsRouteImport.update({
+    id: '/api/public/hooks/configurador-sms',
+    path: '/api/public/hooks/configurador-sms',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksGeSyncApisRoute =
   ApiPublicHooksGeSyncApisRouteImport.update({
     id: '/api/public/hooks/ge-sync-apis',
@@ -706,6 +733,7 @@ export interface FileRoutesByFullPath {
   '/mcp': typeof McpRoute
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
+  '/configurador': typeof ConfiguradorRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -783,6 +811,9 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
   '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/posvenda-reunioes': typeof ApiPublicHooksPosvendaReunioesRoute
+  '/api/public/hooks/configurador-sms-fila': typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  '/api/public/hooks/configurador-sms-status': typeof ApiPublicHooksConfiguradorSmsStatusRoute
+  '/api/public/hooks/configurador-sms': typeof ApiPublicHooksConfiguradorSmsRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -810,6 +841,7 @@ export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
+  '/configurador': typeof ConfiguradorRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -887,6 +919,9 @@ export interface FileRoutesByTo {
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
   '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/posvenda-reunioes': typeof ApiPublicHooksPosvendaReunioesRoute
+  '/api/public/hooks/configurador-sms-fila': typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  '/api/public/hooks/configurador-sms-status': typeof ApiPublicHooksConfiguradorSmsStatusRoute
+  '/api/public/hooks/configurador-sms': typeof ApiPublicHooksConfiguradorSmsRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -919,6 +954,7 @@ export interface FileRoutesById {
   '/mcp': typeof McpRoute
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
+  '/configurador': typeof ConfiguradorRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -996,6 +1032,9 @@ export interface FileRoutesById {
   '/api/public/hooks/financeiro-email': typeof ApiPublicHooksFinanceiroEmailRoute
   '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/posvenda-reunioes': typeof ApiPublicHooksPosvendaReunioesRoute
+  '/api/public/hooks/configurador-sms-fila': typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  '/api/public/hooks/configurador-sms-status': typeof ApiPublicHooksConfiguradorSmsStatusRoute
+  '/api/public/hooks/configurador-sms': typeof ApiPublicHooksConfiguradorSmsRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
   '/api/public/hooks/rh-diario': typeof ApiPublicHooksRhDiarioRoute
   '/api/public/hooks/sync-gsystem-equipamentos': typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -1029,6 +1068,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/painel-tv'
     | '/reconnect'
+    | '/configurador'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1106,6 +1146,9 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-email'
     | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/posvenda-reunioes'
+    | '/api/public/hooks/configurador-sms-fila'
+    | '/api/public/hooks/configurador-sms-status'
+    | '/api/public/hooks/configurador-sms'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
     | '/api/public/hooks/sync-gsystem-equipamentos'
@@ -1133,6 +1176,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/painel-tv'
     | '/reconnect'
+    | '/configurador'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1210,6 +1254,9 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-email'
     | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/posvenda-reunioes'
+    | '/api/public/hooks/configurador-sms-fila'
+    | '/api/public/hooks/configurador-sms-status'
+    | '/api/public/hooks/configurador-sms'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
     | '/api/public/hooks/sync-gsystem-equipamentos'
@@ -1241,6 +1288,7 @@ export interface FileRouteTypes {
     | '/mcp'
     | '/painel-tv'
     | '/reconnect'
+    | '/configurador'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1318,6 +1366,9 @@ export interface FileRouteTypes {
     | '/api/public/hooks/financeiro-email'
     | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/posvenda-reunioes'
+    | '/api/public/hooks/configurador-sms-fila'
+    | '/api/public/hooks/configurador-sms-status'
+    | '/api/public/hooks/configurador-sms'
     | '/api/public/hooks/ge-sync-apis'
     | '/api/public/hooks/rh-diario'
     | '/api/public/hooks/sync-gsystem-equipamentos'
@@ -1350,6 +1401,7 @@ export interface RootRouteChildren {
   McpRoute: typeof McpRoute
   PainelTvRoute: typeof PainelTvRoute
   ReconnectRoute: typeof ReconnectRoute
+  ConfiguradorRoute: typeof ConfiguradorRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   RelatoriosRoute: typeof RelatoriosRoute
   RhRoute: typeof RhRoute
@@ -1377,6 +1429,9 @@ export interface RootRouteChildren {
   ApiPublicHooksFinanceiroEmailRoute: typeof ApiPublicHooksFinanceiroEmailRoute
   ApiPublicHooksRoboAprendizadoRoute: typeof ApiPublicHooksRoboAprendizadoRoute
   ApiPublicHooksPosvendaReunioesRoute: typeof ApiPublicHooksPosvendaReunioesRoute
+  ApiPublicHooksConfiguradorSmsFilaRoute: typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  ApiPublicHooksConfiguradorSmsStatusRoute: typeof ApiPublicHooksConfiguradorSmsStatusRoute
+  ApiPublicHooksConfiguradorSmsRoute: typeof ApiPublicHooksConfiguradorSmsRoute
   ApiPublicHooksGeSyncApisRoute: typeof ApiPublicHooksGeSyncApisRoute
   ApiPublicHooksRhDiarioRoute: typeof ApiPublicHooksRhDiarioRoute
   ApiPublicHooksSyncGsystemEquipamentosRoute: typeof ApiPublicHooksSyncGsystemEquipamentosRoute
@@ -1540,6 +1595,13 @@ declare module '@tanstack/react-router' {
       path: '/reconnect'
       fullPath: '/reconnect'
       preLoaderRoute: typeof ReconnectRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/configurador': {
+      id: '/configurador'
+      path: '/configurador'
+      fullPath: '/configurador'
+      preLoaderRoute: typeof ConfiguradorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/redefinir-senha': {
@@ -2081,6 +2143,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksPosvendaReunioesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/configurador-sms-fila': {
+      id: '/api/public/hooks/configurador-sms-fila'
+      path: '/api/public/hooks/configurador-sms-fila'
+      fullPath: '/api/public/hooks/configurador-sms-fila'
+      preLoaderRoute: typeof ApiPublicHooksConfiguradorSmsFilaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/configurador-sms-status': {
+      id: '/api/public/hooks/configurador-sms-status'
+      path: '/api/public/hooks/configurador-sms-status'
+      fullPath: '/api/public/hooks/configurador-sms-status'
+      preLoaderRoute: typeof ApiPublicHooksConfiguradorSmsStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/configurador-sms': {
+      id: '/api/public/hooks/configurador-sms'
+      path: '/api/public/hooks/configurador-sms'
+      fullPath: '/api/public/hooks/configurador-sms'
+      preLoaderRoute: typeof ApiPublicHooksConfiguradorSmsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/ge-sync-apis': {
       id: '/api/public/hooks/ge-sync-apis'
       path: '/api/public/hooks/ge-sync-apis'
@@ -2297,6 +2380,7 @@ const rootRouteChildren: RootRouteChildren = {
   McpRoute: McpRoute,
   PainelTvRoute: PainelTvRoute,
   ReconnectRoute: ReconnectRoute,
+  ConfiguradorRoute: ConfiguradorRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   RelatoriosRoute: RelatoriosRoute,
   RhRoute: RhRoute,
@@ -2326,6 +2410,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksFinanceiroEmailRoute: ApiPublicHooksFinanceiroEmailRoute,
   ApiPublicHooksRoboAprendizadoRoute: ApiPublicHooksRoboAprendizadoRoute,
   ApiPublicHooksPosvendaReunioesRoute: ApiPublicHooksPosvendaReunioesRoute,
+  ApiPublicHooksConfiguradorSmsFilaRoute: ApiPublicHooksConfiguradorSmsFilaRoute,
+  ApiPublicHooksConfiguradorSmsStatusRoute: ApiPublicHooksConfiguradorSmsStatusRoute,
+  ApiPublicHooksConfiguradorSmsRoute: ApiPublicHooksConfiguradorSmsRoute,
   ApiPublicHooksGeSyncApisRoute: ApiPublicHooksGeSyncApisRoute,
   ApiPublicHooksRhDiarioRoute: ApiPublicHooksRhDiarioRoute,
   ApiPublicHooksSyncGsystemEquipamentosRoute:
