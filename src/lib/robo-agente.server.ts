@@ -40,6 +40,15 @@ import {
   jaAgradeceu,
   cortesia,
   ajustarMaiusculas,
+  aguardandoTexto,
+  esperaPeloTexto,
+  jaCumprimentou,
+  tirarCumprimento,
+  comecaComCumprimento,
+  respostaAoCumprimento,
+  nomeApresentado,
+  perguntouComoEsta,
+  pendentesDoCliente,
   urgenteSemResposta,
   pedidoSobreRobo,
   ofertaDeAtendente,
@@ -455,6 +464,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     exemplos: await exemplosAprovados(),
     orientacao: estado.orientacao ?? null,
     outraEmpresa: emp.outra,
+    jaCumprimentou: jaCumprimentou(estado, mensagens),
     agora: new Date(),
   });
   const system = agendar
@@ -749,6 +759,48 @@ export async function processarAgente(chatId: string): Promise<void> {
       return;
     }
 
+    // Cliente só cumprimentou ou só mandou foto/arquivo sem explicar: espera o texto antes de responder
+    // (quem manda "bom dia" e fotos costuma explicar logo depois). Uma espera por mensagem do cliente.
+    const aguardando = agente.forcar || sobreRobo ? null : aguardandoTexto(mensagens);
+    let pedirTexto = false;
+    if (aguardando) {
+      const ultimaEm = ultimaDoCliente?.created_at ?? null;
+      if (ultimaEm && limpo.esperou_texto_de !== ultimaEm) {
+        await gravarEstado(chatId, { ...limpo, esperou_texto_de: ultimaEm });
+        await agendarAgente(chatId, cfg, esperaPeloTexto(aguardando));
+        return;
+      }
+      const inicio = mensagens[0]?.created_at ?? null;
+      if (aguardando === "cumprimento") {
+        // Responde ao cumprimento uma vez por atendimento, sem IA e sem se despedir; depois espera o pedido.
+        const quieto = jaCumprimentou(limpo, mensagens);
+        const textos = pendentesDoCliente(mensagens).map((m) => String(m.text ?? "")).join("\n");
+        const texto = quieto ? null : respostaAoCumprimento({
+          semente: chatId, nome: nomeApresentado(textos), perguntouComoEsta: perguntouComoEsta(textos),
+        });
+        if (!texto) {
+          if (escuta) await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: já cumprimentou, esperando o pedido" });
+          return;
+        }
+        const marcado = { ...limpo, cumprimentou_em: new Date().toISOString() };
+        if (escuta) {
+          await gravarEstado(chatId, marcado);
+          await registrar(chat, textoCliente, "simulated", { detected_intent: "Robô (conversa)", reply_text: texto });
+          return;
+        }
+        await enviarAoCliente(chat, texto);
+        await gravarEstado(chatId, { ...marcado, respostas: (limpo.respostas ?? 0) + 1 });
+        await registrar(chat, textoCliente, "sent", { reply_text: texto });
+        return;
+      }
+      // Só fotos/arquivos mesmo depois da espera: pergunta uma vez o que precisa; depois fica quieto.
+      if (limpo.pediu_texto_em && (!inicio || limpo.pediu_texto_em >= inicio)) {
+        if (escuta) await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: esperando o texto do cliente" });
+        return;
+      }
+      pedirTexto = true;
+    }
+
     const max = Number(cfg.agente_max_respostas ?? 20) || 20;
     const identificado = emp.outra ? null : await identificarCliente(chat.phone);
     const { cliente, estado: comHist } = await comHistorico(chatId, identificado, limpo, mensagens[0]?.created_at ?? null);
@@ -761,12 +813,34 @@ export async function processarAgente(chatId: string): Promise<void> {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };
     }
     if (decisao.acao === "responder") decisao = { ...decisao, texto: ajustarMaiusculas(decisao.texto) };
+    // Cumprimento uma vez só: se o cliente já foi cumprimentado, tira "Boa tarde, tudo bem sim" do começo.
+    const cumprimentado = jaCumprimentou(limpo, mensagens);
+    if (decisao.acao === "responder" && cumprimentado) {
+      const texto = tirarCumprimento(decisao.texto);
+      if (!texto) {
+        if (escuta) await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: só cumprimentaria de novo", reply_text: decisao.texto });
+        return;
+      }
+      decisao = { ...decisao, texto };
+    }
+    if (decisao.acao === "agendar" && cumprimentado && decisao.mensagemAoCliente) {
+      decisao = { ...decisao, mensagemAoCliente: tirarCumprimento(decisao.mensagemAoCliente) };
+    }
+    const agoraIso = new Date().toISOString();
+    if (decisao.acao === "responder") {
+      limpo = {
+        ...limpo,
+        ...(!cumprimentado && comecaComCumprimento(decisao.texto) ? { cumprimentou_em: agoraIso } : {}),
+        ...(pedirTexto ? { pediu_texto_em: agoraIso } : {}),
+      };
+    }
     if (decisao.acao === "responder" && !respostaPermitida(decisao.texto)) {
       decisao = { acao: "chamar_operador", motivo: "O robô não soube responder", resumo: "", setor: null, mensagemAoCliente: "" };
     }
 
     if (escuta) {
       if (decisao.acao !== "responder") await gravarEstado(chatId, { ...limpo, simulou_chamada_em: new Date().toISOString() });
+      else if (limpo.cumprimentou_em === agoraIso || limpo.pediu_texto_em === agoraIso) await gravarEstado(chatId, limpo);
       await registrar(chat, textoCliente, "simulated", {
         detected_intent: decisao.acao === "responder" ? "Robô (conversa)" : decisao.acao === "agendar" ? "Agendamento (ficha pronta)" : `Chamaria o operador: ${decisao.motivo}`,
         reply_text: decisao.acao === "responder" ? decisao.texto : decisao.acao === "agendar" ? resumoFicha(decisao.ficha, decisao.taxa, cliente?.nome ?? null) : decisao.resumo || null,
