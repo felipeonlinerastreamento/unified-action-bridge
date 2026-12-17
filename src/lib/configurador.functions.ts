@@ -124,13 +124,22 @@ export const situacaoConfigurador = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const { supabase, userId } = context as any;
     await assertConfigurador(supabase);
-    const { credenciaisSms, saldoSms, tokenWebhook } = await import("@/lib/configurador.server");
+    const { credenciaisSms, testarConexao, historicoConexao, tokenWebhook } = await import("@/lib/configurador.server");
     const c = await credenciaisSms();
     const gestor = await ehGestor(supabase, userId);
     let saldo: number | null = null, validade: string | null = null, erroSaldo: string | null = null;
     if (c.usuario && c.senha) {
-      try { ({ sms: saldo, validade } = await saldoSms()); } catch (e) { erroSaldo = e instanceof Error ? e.message : String(e); }
+      const t = await testarConexao();
+      ({ saldo, validade } = t);
+      erroSaldo = t.erro;
     }
+    const hist = await historicoConexao();
+    const conexao = {
+      estado: !(c.usuario && c.senha) ? "nao_configurado" : erroSaldo ? "erro" : "conectado",
+      mensagem: erroSaldo,
+      verificadoEm: new Date().toISOString(),
+      ...hist,
+    } as const;
     let webhook: string | null = null, tipoSms = 2;
     if (gestor) {
       const t = await tokenWebhook();
@@ -141,7 +150,7 @@ export const situacaoConfigurador = createServerFn({ method: "GET" })
     }
     return {
       configurado: !!(c.usuario && c.senha), origem: c.origem, usuario: gestor ? c.usuario : null,
-      saldo, validade, erroSaldo, gestor, webhook, tipoSms,
+      saldo, validade, erroSaldo, gestor, webhook, tipoSms, conexao,
     };
   });
 

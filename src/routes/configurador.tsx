@@ -78,6 +78,8 @@ function Tela({ gestor }: { gestor: boolean }) {
           <h1 className="text-2xl font-bold flex items-center gap-2"><MessageSquareText className="h-6 w-6" /> Configurador</h1>
           <p className="text-sm text-muted-foreground">Comandos por SMS aos rastreadores do estoque, pela SMSMarket.</p>
         </div>
+        <div className="flex flex-wrap gap-3">
+        <Conexao sit={sit.data} carregando={sit.isLoading} testando={sit.isFetching} aoTestar={() => sit.refetch()} />
         <div className="rounded-md border px-4 py-2 text-right min-w-[180px]">
           <div className="text-xs text-muted-foreground">Saldo de SMS</div>
           {sit.isLoading ? <Loader2 className="h-4 w-4 animate-spin ml-auto" /> : !sit.data?.configurado ? (
@@ -91,6 +93,7 @@ function Tela({ gestor }: { gestor: boolean }) {
           <button type="button" className="text-xs text-primary hover:underline" onClick={() => sit.refetch()} disabled={sit.isFetching}>
             {sit.isFetching ? "Atualizando…" : "Atualizar"}
           </button>
+        </div>
         </div>
       </div>
       {sit.data && !sit.data.configurado && (
@@ -110,6 +113,40 @@ function Tela({ gestor }: { gestor: boolean }) {
         <TabsContent value="comandos" className="mt-4"><ComandosTab /></TabsContent>
         {gestor && <TabsContent value="ajustes" className="mt-4"><AjustesTab situacao={sit.data} aoSalvar={() => sit.refetch()} /></TabsContent>}
       </Tabs>
+    </div>
+  );
+}
+
+type SituacaoCfg = Awaited<ReturnType<typeof situacaoConfigurador>>;
+
+function Conexao({ sit, carregando, testando, aoTestar }: { sit?: SituacaoCfg; carregando: boolean; testando: boolean; aoTestar: () => void }) {
+  const c = sit?.conexao;
+  const estado = carregando || !c ? null : c.estado;
+  const visual = estado === "conectado" ? { cor: "bg-emerald-500", texto: "Conectado", classe: "text-emerald-700" }
+    : estado === "erro" ? { cor: "bg-red-500", texto: "Falha na conexão", classe: "text-destructive" }
+    : estado === "nao_configurado" ? { cor: "bg-amber-500", texto: "Conta não configurada", classe: "text-amber-700" }
+    : null;
+  const hora = (v?: string | null) => (v ? dataHora(v) : null);
+  return (
+    <div className="rounded-md border px-4 py-2 min-w-[240px] max-w-[340px] space-y-0.5">
+      <div className="text-xs text-muted-foreground">Conexão com a SMSMarket</div>
+      {!visual ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+        <div className={`flex items-center gap-2 font-semibold ${visual.classe}`}>
+          <span className={`inline-block h-2.5 w-2.5 rounded-full ${visual.cor}`} aria-hidden /> {visual.texto}
+        </div>
+      )}
+      {c?.mensagem && <div className="text-xs text-destructive">{c.mensagem}</div>}
+      {c && c.estado !== "nao_configurado" && (
+        <div className="text-xs text-muted-foreground space-y-0.5">
+          <div>Testada às {new Date(c.verificadoEm).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}
+            {c.estado === "erro" && c.okEm ? ` · último sucesso ${hora(c.okEm)}` : ""}</div>
+          <div>Avisos de entrega (webhook): {c.webhookEm ? `último ${hora(c.webhookEm)}` : c.ultimoEnvioEm ? <span className="text-amber-700">nenhum recebido ainda — confira o cadastro do webhook na SMSMarket</span> : "nenhum ainda (chegam depois do primeiro envio)"}</div>
+          {c.ultimoEnvioEm && <div>Último SMS aceito: {hora(c.ultimoEnvioEm)}</div>}
+        </div>
+      )}
+      <button type="button" className="text-xs text-primary hover:underline" onClick={aoTestar} disabled={testando}>
+        {testando ? "Testando…" : "Testar conexão"}
+      </button>
     </div>
   );
 }

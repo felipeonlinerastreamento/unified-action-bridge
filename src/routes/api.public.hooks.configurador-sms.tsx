@@ -16,10 +16,11 @@ async function tratar(request: Request) {
       p = { ...p, ...Object.fromEntries(Object.entries(j).map(([k, v]) => [k, String(v ?? "")])) };
     } catch { /* só a query */ }
   }
-  const { tokenWebhook, aplicarStatus, aplicarResposta } = await import("@/lib/configurador.server");
+  const { tokenWebhook, aplicarStatus, aplicarResposta, marcarWebhookRecebido } = await import("@/lib/configurador.server");
   const esperado = await tokenWebhook();
   const enviado = p.t || (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!esperado || !enviado || enviado !== esperado) return new Response("não autorizado", { status: 401 });
+  await marcarWebhookRecebido();
   const status = Number(p.status);
   try {
     if (status === 4 && (p.content ?? "").trim()) {
