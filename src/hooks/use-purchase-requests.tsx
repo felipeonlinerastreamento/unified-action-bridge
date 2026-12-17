@@ -7,6 +7,8 @@ export interface PurchaseItem {
   default_quantity: number;
   item_type: string | null;
   is_active: boolean;
+  /** Fornecedores vinculados ao item (Configurações › Encaminhamento › Solicitação de compra). */
+  supplier_ids?: string[] | null;
 }
 
 export interface PurchaseSupplier {
