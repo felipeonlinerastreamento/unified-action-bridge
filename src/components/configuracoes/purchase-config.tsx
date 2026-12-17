@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -105,6 +106,8 @@ export function PurchaseConfig() {
 function ItemsTab() {
   const qc = useQueryClient();
   const { data: items = [], isLoading } = usePurchaseItems(false);
+  const { data: fornecedores = [] } = usePurchaseSuppliers(false);
+  const nomeFornecedor = new Map(fornecedores.map((f) => [f.id, f.name]));
   const { data: types = [] } = useQuery({
     queryKey: ["purchase-item-types"],
     queryFn: async () => {
@@ -123,6 +126,8 @@ function ItemsTab() {
   const [defaultQty, setDefaultQty] = useState(1);
   const [itemType, setItemType] = useState<string>("none");
   const [isActive, setIsActive] = useState(true);
+  const [supplierIds, setSupplierIds] = useState<string[]>([]);
+  const [buscaFornecedor, setBuscaFornecedor] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
 
@@ -132,6 +137,8 @@ function ItemsTab() {
     setDefaultQty(1);
     setItemType("none");
     setIsActive(true);
+    setSupplierIds([]);
+    setBuscaFornecedor("");
   };
   const openCreate = () => {
     reset();
@@ -143,6 +150,8 @@ function ItemsTab() {
     setDefaultQty(it.default_quantity || 1);
     setItemType(it.item_type || "none");
     setIsActive(it.is_active);
+    setSupplierIds(it.supplier_ids ?? []);
+    setBuscaFornecedor("");
     setOpen(true);
   };
 
@@ -154,6 +163,7 @@ function ItemsTab() {
         default_quantity: Math.max(1, defaultQty),
         item_type: itemType === "none" ? null : itemType,
         is_active: isActive,
+        supplier_ids: supplierIds,
       };
       if (editing) {
         const { error } = await supabase
@@ -209,6 +219,7 @@ function ItemsTab() {
             <TableRow>
               <TableHead>Nome</TableHead>
               <TableHead className="w-[100px]">Tipo</TableHead>
+              <TableHead>Fornecedores</TableHead>
               <TableHead className="w-[100px]">Qtd. Padrão</TableHead>
               <TableHead className="w-[80px]">Ativo</TableHead>
               <TableHead className="w-[100px]">Ações</TableHead>
@@ -220,6 +231,9 @@ function ItemsTab() {
                 <TableCell className="font-medium">{it.name}</TableCell>
                 <TableCell className="text-xs text-muted-foreground capitalize">
                   {it.item_type || "—"}
+                </TableCell>
+                <TableCell className="text-xs text-muted-foreground">
+                  {(it.supplier_ids ?? []).map((id) => nomeFornecedor.get(id)).filter(Boolean).join(", ") || "—"}
                 </TableCell>
                 <TableCell>{it.default_quantity}</TableCell>
                 <TableCell>
@@ -252,7 +266,7 @@ function ItemsTab() {
           <DialogHeader>
             <DialogTitle>{editing ? "Editar item" : "Novo item"}</DialogTitle>
             <DialogDescription>
-              Defina nome, tipo opcional e a quantidade padrão sugerida.
+              Defina nome, tipo opcional, a quantidade padrão sugerida e os fornecedores do item.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -308,6 +322,37 @@ function ItemsTab() {
                   }
                 />
               </div>
+            </div>
+            <div className="space-y-1">
+              <Label>Fornecedores {supplierIds.length > 0 && <span className="text-muted-foreground font-normal">({supplierIds.length})</span>}</Label>
+              {fornecedores.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhum fornecedor cadastrado (aba Fornecedores).</p>
+              ) : (
+                <div className="rounded-md border">
+                  <Input
+                    value={buscaFornecedor}
+                    onChange={(e) => setBuscaFornecedor(e.target.value)}
+                    placeholder="Buscar fornecedor"
+                    className="border-0 border-b rounded-none h-8 focus-visible:ring-0"
+                    aria-label="Buscar fornecedor"
+                  />
+                  <div className="max-h-44 overflow-y-auto p-1">
+                    {fornecedores
+                      .filter((f) => f.is_active || supplierIds.includes(f.id))
+                      .filter((f) => !buscaFornecedor.trim() || f.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                        .includes(buscaFornecedor.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")))
+                      .map((f) => (
+                        <label key={f.id} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted cursor-pointer">
+                          <Checkbox
+                            checked={supplierIds.includes(f.id)}
+                            onCheckedChange={(v) => setSupplierIds((l) => (v === true ? [...l, f.id] : l.filter((x) => x !== f.id)))}
+                          />
+                          <span className="truncate">{f.name}</span>
+                        </label>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <Switch checked={isActive} onCheckedChange={setIsActive} />
