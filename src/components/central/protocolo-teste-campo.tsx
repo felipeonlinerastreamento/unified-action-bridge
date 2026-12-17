@@ -4,6 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2 } from "lucide-react";
 import { protocoloExato } from "@/lib/technical-service-cycle";
 import { searchTechProtocols } from "@/lib/technical-terms.functions";
@@ -16,10 +18,15 @@ export type ResultadoTeste = "parcial" | "concluido" | "";
  * Teste de equipamento finalizado na conversa com o técnico: protocolo de abertura (serviço técnico) e resultado.
  * O setor seguinte (Administrativo) finaliza sem pedir o protocolo de novo.
  */
-export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
+export function ProtocoloTesteCampo({ protocolo, resultado, onChange, isAdmin = false, semProtocolo = false, motivoSemProtocolo = "", onSemProtocolo }: {
   protocolo: ProtocoloTeste | null;
   resultado: ResultadoTeste;
   onChange: (p: ProtocoloTeste | null, r: ResultadoTeste) => void;
+  /** Só admin pode finalizar sem protocolo, com observação obrigatória. */
+  isAdmin?: boolean;
+  semProtocolo?: boolean;
+  motivoSemProtocolo?: string;
+  onSemProtocolo?: (sem: boolean, motivo: string) => void;
 }) {
   const [q, setQ] = useState("");
   const buscar = useServerFn(searchTechProtocols);
@@ -35,6 +42,33 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
     const r = protocoloExato(q, lista as any[]);
     if (r) onChange({ id: r.id, protocol_number: r.protocol_number, plate: r.plate }, resultado);
   }, [lista, q, protocolo]); // eslint-disable-line react-hooks/exhaustive-deps
+  const opcaoAdmin = isAdmin && onSemProtocolo ? (
+    <label className="flex items-start gap-2 rounded-md border border-dashed border-amber-500/50 bg-amber-500/5 p-2 text-xs cursor-pointer">
+      <Checkbox
+        checked={semProtocolo}
+        onCheckedChange={(v) => { onSemProtocolo(v === true, motivoSemProtocolo); if (v === true) onChange(null, ""); }}
+        className="mt-0.5"
+      />
+      <span>
+        <span className="font-medium">Finalizar sem número de protocolo (somente admin)</span>
+        <span className="block text-muted-foreground">O teste segue para o Administrativo como A resolver. A observação é obrigatória.</span>
+      </span>
+    </label>
+  ) : null;
+  if (semProtocolo && isAdmin && onSemProtocolo) {
+    return (
+      <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
+        {opcaoAdmin}
+        <Label className="text-xs">Observação (por que sem protocolo) *</Label>
+        <Textarea
+          rows={2}
+          value={motivoSemProtocolo}
+          onChange={(e) => onSemProtocolo(true, e.target.value)}
+          placeholder="Ex.: teste avulso sem serviço técnico aberto"
+        />
+      </div>
+    );
+  }
   return (
     <div className="space-y-2 rounded-md border border-border bg-muted/30 p-3">
       <Label className="text-sm font-medium">Protocolo de abertura do serviço *</Label>
@@ -71,6 +105,7 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange }: {
         <Button type="button" size="sm" variant={resultado === "concluido" ? "default" : "outline"} onClick={() => onChange(protocolo, "concluido")}>Serviço concluído</Button>
       </div>
       <p className="text-xs text-muted-foreground">"Serviço concluído" finaliza o protocolo de abertura. O Administrativo finaliza este teste sem precisar do protocolo.</p>
+      {opcaoAdmin}
     </div>
   );
 }
