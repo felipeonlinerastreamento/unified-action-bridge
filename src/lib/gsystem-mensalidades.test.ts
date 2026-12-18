@@ -31,12 +31,13 @@ test("veiculoDoCliente usa o código quando há, senão o nome", () => {
 
 test("resumoMensalidades deixa uma linha por placa e soma só as ativas", () => {
   const r = resumoMensalidades([
+    { placa: "AAA0A00", mensalidade: 90, periodicidade: null, plano: null, dia_vencimento: null, status: "Desativado", cliente: null, veiculo_codigo: "0" },
     { placa: "AAA1A11", mensalidade: 100, periodicidade: null, plano: null, dia_vencimento: null, status: "Inativo", cliente: null, veiculo_codigo: "1" },
     { placa: "AAA1A11", mensalidade: 120, periodicidade: null, plano: null, dia_vencimento: null, status: "Ativo", cliente: null, veiculo_codigo: "2" },
     { placa: "BBB2B22", mensalidade: null, periodicidade: null, plano: null, dia_vencimento: null, status: "Ativo", cliente: null, veiculo_codigo: "3" },
     { placa: "CCC3C33", mensalidade: 50, periodicidade: null, plano: null, dia_vencimento: null, status: "Cancelado", cliente: null, veiculo_codigo: "4" },
   ]);
-  expect(r.placas.map((l) => l.veiculo_codigo)).toEqual(["2", "3", "4"]);
+  expect(r.placas.map((l) => l.veiculo_codigo)).toEqual(["2", "3", "0", "4"]);
   expect(r.total_mensal_ativas).toBe(120);
   expect(r.qtd_ativas).toBe(2);
   expect(r.sem_valor).toEqual(["BBB2B22"]);

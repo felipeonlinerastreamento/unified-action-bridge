@@ -27,6 +27,7 @@ import { itensOfertaPosVenda, lerQuantidadeItens, lerValorReais } from "@/lib/cr
 import { EscolherAnexos, OportunidadesDoCliente, anexarArquivosOportunidade } from "@/components/crm/oportunidade-posvenda";
 import { AnexosPosVenda, LembretesPosVenda, ObservacaoEmpresa } from "@/components/crm/posvenda-lembretes";
 import { ReunioesDoCliente, ReunioesPosVendaAba } from "@/components/crm/posvenda-reunioes";
+import { PlacasDoCliente } from "@/components/crm/posvenda-placas";
 import { EvolucaoSegmentos, PreencherSegmentos } from "@/components/crm/posvenda-segmentos";
 import { CHAVE_OPORTUNIDADES_SEMANA, OportunidadesPorSemana } from "@/components/crm/posvenda-oportunidades-semana";
 import { NOME_SINAL, LIMIAR_ALTO, LIMIAR_MEDIO, type MotivoRisco } from "@/lib/risco-cancelamento";
@@ -729,6 +730,7 @@ function ClienteDialog({ cli, contatos, hoje, onClose, onSalvo, onRegistrar }: {
           <div><div className="text-xs text-muted-foreground">Último NPS</div>{cli.ultimo_nps ?? "—"}</div>
           <div><div className="text-xs text-muted-foreground">Próximo contato</div>{formatDataBR(proximoContato(cli, hoje, cli.proximo_contato_em))}</div>
         </div>
+        <PlacasDoCliente gsystemKey={cli.gsystem_cliente_key} nome={cli.nome} />
         {sug.length > 0 && (
           <div className="rounded-md border p-3 text-sm space-y-1">
             <div className="font-medium">Sugestões</div>
