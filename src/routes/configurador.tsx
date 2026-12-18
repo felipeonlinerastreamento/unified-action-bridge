@@ -22,6 +22,7 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
+import { placaOf, usePlacaMap } from "@/components/estoque/equip-chips-tab";
 import {
   acessoConfigurador, conferirAgoraConfigurador, enviarComandoConfigurador, equipamentosConfigurador,
   reenviarConfigurador, salvarAjustesConfigurador, situacaoConfigurador, type EquipamentoConfigurador,
@@ -189,9 +190,10 @@ function Etapas({ mensagens, intervalo }: { mensagens: string[]; intervalo: numb
 
 // ---------------------------------------------------------------- Enviar
 
-type Equip = EquipamentoConfigurador;
+type Equip = EquipamentoConfigurador & { placa?: string | null };
 const COLUNAS_EQUIP: TableColumn<Equip>[] = [
   { id: "equipamento", label: "Equipamento", value: (e) => e.equipamento },
+  { id: "placa", label: "Placa", value: (e) => e.placa },
   { id: "serie", label: "Série", value: (e) => e.serie, defaultHidden: true },
   { id: "modelo", label: "Modelo", value: (e) => e.modelo },
   { id: "status", label: "Status no GSystem", value: (e) => e.statusGsystem?.replace(/_/g, " ") },
@@ -205,6 +207,7 @@ const COLUNAS_EQUIP: TableColumn<Equip>[] = [
 function celulaEquip(e: Equip, id: string) {
   switch (id) {
     case "equipamento": return <TableCell key={id} className="font-mono text-xs">{e.equipamento}</TableCell>;
+    case "placa": return <TableCell key={id} className="font-mono text-xs font-semibold whitespace-nowrap">{e.placa ?? "—"}</TableCell>;
     case "serie": return <TableCell key={id} className="font-mono text-xs">{e.serie ?? "—"}</TableCell>;
     case "modelo": return <TableCell key={id} className="text-sm">{e.modelo ?? "—"}</TableCell>;
     case "status": return <TableCell key={id} className="text-xs">{e.statusGsystem?.replace(/_/g, " ") ?? "—"}</TableCell>;
@@ -246,7 +249,11 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
       limite: 1000,
     } }),
   });
-  const equips = lista.data?.equipamentos ?? [];
+  const { map: placaMap } = usePlacaMap();
+  const equips: Equip[] = useMemo(
+    () => (lista.data?.equipamentos ?? []).map((e) => ({ ...e, placa: placaOf(placaMap, [e.codigo, e.equipamento, e.serie])?.placa ?? null })),
+    [lista.data, placaMap],
+  );
   const porId = useMemo(() => new Map(equips.map((e) => [e.equipamento, e])), [equips]);
   const selecionados = [...sel].map((id) => porId.get(id)).filter(Boolean) as EquipamentoConfigurador[];
   const comando = (comandos.data ?? []).find((c) => c.id === comandoId);
@@ -462,7 +469,7 @@ interface Envio {
   created_by_nome: string | null; created_at: string;
 }
 
-interface Sequencia { id: string; equipamento: string; etapas: Envio[]; situacao: Situacao; criado: string; primeiro: Envio }
+interface Sequencia { id: string; equipamento: string; etapas: Envio[]; situacao: Situacao; criado: string; primeiro: Envio; placa?: string | null }
 
 const andamento = (q: Sequencia) => {
   const p = progressoDaSequencia(q.etapas);
@@ -476,6 +483,7 @@ const respostasDa = (q: Sequencia) => q.etapas.filter((x) => x.resposta).map((x)
 
 const COLUNAS_STATUS: TableColumn<Sequencia>[] = [
   { id: "equipamento", label: "Equipamento", value: (q) => q.equipamento },
+  { id: "placa", label: "Placa", value: (q) => q.placa },
   { id: "serie", label: "Série", value: (q) => q.primeiro.serie, defaultHidden: true },
   { id: "modelo", label: "Modelo", value: (q) => q.primeiro.modelo },
   { id: "numero", label: "Número", value: (q) => q.primeiro.numero },
@@ -495,6 +503,7 @@ function celulaStatus(q: Sequencia, id: string) {
   const e = q.primeiro;
   switch (id) {
     case "equipamento": return <TableCell key={id} className="font-mono text-xs">{q.equipamento}</TableCell>;
+    case "placa": return <TableCell key={id} className="font-mono text-xs font-semibold whitespace-nowrap">{q.placa ?? "—"}</TableCell>;
     case "serie": return <TableCell key={id} className="font-mono text-xs">{e.serie ?? "—"}</TableCell>;
     case "modelo": return <TableCell key={id} className="text-sm">{e.modelo ?? "—"}</TableCell>;
     case "numero": return <TableCell key={id} className="font-mono text-xs whitespace-nowrap">{e.numero}</TableCell>;
@@ -533,6 +542,7 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
   const [dias, setDias] = useState("7");
   const [filtro, setFiltro] = useState<"todos" | Situacao>("todos");
   const [soUltimo, setSoUltimo] = useState(false);
+  const { map: placaMap } = usePlacaMap();
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [aberta, setAberta] = useState<Sequencia | null>(null);
@@ -552,18 +562,19 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
     for (const e of envios.data ?? []) seqs.set(e.sequencia_id, [...(seqs.get(e.sequencia_id) ?? []), e]);
     const lista: Sequencia[] = [...seqs.entries()].map(([id, etapas]) => {
       const ord = [...etapas].sort((x, y) => x.etapa - y.etapa);
-      return { id, equipamento: ord[0].equipamento, etapas: ord, situacao: situacaoDaSequencia(ord), criado: ord[0].created_at, primeiro: ord[0] };
+      const placa = placaOf(placaMap, [ord[0].equipamento, ord[0].serie])?.placa ?? null;
+      return { id, equipamento: ord[0].equipamento, etapas: ord, situacao: situacaoDaSequencia(ord), criado: ord[0].created_at, primeiro: ord[0], placa };
     }).sort((x, y) => y.criado.localeCompare(x.criado));
     if (!soUltimo) return lista;
     const vistos = new Set<string>();
     return lista.filter((q) => (vistos.has(q.equipamento) ? false : (vistos.add(q.equipamento), true)));
-  }, [envios.data, soUltimo]);
+  }, [envios.data, soUltimo, placaMap]);
   const totais = totaisPorSituacao(atuais);
   const n = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visiveis = atuais.filter((q) => {
     const f = filtro === "todos" || q.situacao === filtro || (filtro === "na_fila" && q.situacao === "pendente");
     const e = q.primeiro;
-    return f && (!busca.trim() || n([e.equipamento, e.serie, e.cliente, e.numero, e.modelo, e.comando_nome, q.etapas.map((x) => x.conteudo).join(" ")].join(" ")).includes(n(busca.trim())));
+    return f && (!busca.trim() || n([e.equipamento, q.placa, e.serie, e.cliente, e.numero, e.modelo, e.comando_nome, q.etapas.map((x) => x.conteudo).join(" ")].join(" ")).includes(n(busca.trim())));
   });
   const tabela = useTableColumns("configurador-status", COLUNAS_STATUS, visiveis);
   const linhas = tabela.filteredRows;
@@ -616,7 +627,7 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
             <SelectItem value="90">Últimos 90 dias</SelectItem>
           </SelectContent>
         </Select>
-        <Input className="max-w-xs" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar equipamento, cliente, comando…" />
+        <Input className="max-w-xs" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar equipamento, placa, cliente, comando…" />
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={soUltimo} onCheckedChange={setSoUltimo} /> Só o último envio de cada equipamento
         </label>
