@@ -70,7 +70,7 @@ export function ModoTesteFaixa() {
   );
 }
 
-const CANAL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail", gsystem: "GSystem", autentique: "Autentique" };
+const CANAL: Record<string, string> = { whatsapp: "WhatsApp", email: "E-mail", gsystem: "GSystem", autentique: "Autentique", "1nce": "1NCE" };
 
 function ModoTesteDialog({ m, onClose }: { m: ReturnType<typeof useModoTeste>; onClose: () => void }) {
   const qc = useQueryClient();
