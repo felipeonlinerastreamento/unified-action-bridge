@@ -18,6 +18,10 @@ import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import type { TableColumn } from "@/lib/table-columns";
 import {
   acessoConfigurador, conferirAgoraConfigurador, enviarComandoConfigurador, equipamentosConfigurador,
   reenviarConfigurador, salvarAjustesConfigurador, situacaoConfigurador, type EquipamentoConfigurador,
@@ -46,6 +50,10 @@ const COR: Record<Situacao, string> = {
 function SeloSituacao({ s }: { s: Situacao }) {
   return <Badge variant="outline" className={COR[s]}>{ROTULO_SITUACAO[s]}</Badge>;
 }
+
+/** Data ISO no dia de Brasília (aaaa-mm-dd), para o filtro de/até das colunas de data. */
+const diaIso = (v?: string | null) => (v ? new Date(v).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) : null);
+const diaBr = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
 
 const dataHora = (v?: string | null) => (v ? new Date(v).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 
@@ -181,6 +189,34 @@ function Etapas({ mensagens, intervalo }: { mensagens: string[]; intervalo: numb
 
 // ---------------------------------------------------------------- Enviar
 
+type Equip = EquipamentoConfigurador;
+const COLUNAS_EQUIP: TableColumn<Equip>[] = [
+  { id: "equipamento", label: "Equipamento", value: (e) => e.equipamento },
+  { id: "serie", label: "Série", value: (e) => e.serie, defaultHidden: true },
+  { id: "modelo", label: "Modelo", value: (e) => e.modelo },
+  { id: "status", label: "Status no GSystem", value: (e) => e.statusGsystem?.replace(/_/g, " ") },
+  { id: "cliente", label: "Cliente", value: (e) => e.cliente },
+  { id: "numero", label: "Número do chip", value: (e) => e.numero || "sem número do chip" },
+  { id: "operadora", label: "Operadora", value: (e) => e.operadora, defaultHidden: true },
+  { id: "ultimo", label: "Último envio", value: (e) => (e.ultimoEnvio ? ROTULO_SITUACAO[e.ultimoEnvio.situacao as Situacao] ?? e.ultimoEnvio.situacao : "") },
+  { id: "ultimo_em", label: "Último envio em", value: (e) => diaIso(e.ultimoEnvio?.em), kind: "date", optionLabel: diaBr },
+];
+
+function celulaEquip(e: Equip, id: string) {
+  switch (id) {
+    case "equipamento": return <TableCell key={id} className="font-mono text-xs">{e.equipamento}</TableCell>;
+    case "serie": return <TableCell key={id} className="font-mono text-xs">{e.serie ?? "—"}</TableCell>;
+    case "modelo": return <TableCell key={id} className="text-sm">{e.modelo ?? "—"}</TableCell>;
+    case "status": return <TableCell key={id} className="text-xs">{e.statusGsystem?.replace(/_/g, " ") ?? "—"}</TableCell>;
+    case "cliente": return <TableCell key={id} className="text-sm max-w-[200px] truncate" title={e.cliente ?? ""}>{e.cliente ?? "—"}</TableCell>;
+    case "numero": return <TableCell key={id} className="text-sm">{e.numero ? <span className="font-mono text-xs">{e.numero}</span> : <span className="text-xs text-amber-700">sem número do chip</span>}</TableCell>;
+    case "operadora": return <TableCell key={id} className="text-xs">{e.operadora ?? "—"}</TableCell>;
+    case "ultimo": return <TableCell key={id}>{e.ultimoEnvio ? <SeloSituacao s={e.ultimoEnvio.situacao as Situacao} /> : <span className="text-xs text-muted-foreground">—</span>}</TableCell>;
+    case "ultimo_em": return <TableCell key={id} className="text-xs text-muted-foreground whitespace-nowrap">{dataHora(e.ultimoEnvio?.em)}</TableCell>;
+    default: return null;
+  }
+}
+
 function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
   const qc = useQueryClient();
   const listar = useServerFn(equipamentosConfigurador);
@@ -217,7 +253,9 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
   const intervalo = modo === "comando" ? intervaloValido(comando?.intervalo_segundos) : INTERVALO_PADRAO_S;
   const ps = etapas.reduce((t, m) => t + partesSms(m).partes, 0);
   const especial = etapas.some((m) => partesSms(m).especial);
-  const selecionaveis = equips.filter((e) => e.numero);
+  const tabela = useTableColumns("configurador-equipamentos", COLUNAS_EQUIP, equips);
+  const linhasEquip = tabela.filteredRows;
+  const selecionaveis = linhasEquip.filter((e) => e.numero);
   const todosMarcados = selecionaveis.length > 0 && selecionaveis.every((e) => sel.has(e.equipamento));
 
   const envio = useMutation({
@@ -283,6 +321,7 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
 
       <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
         <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="configurador-equipamentos" count={linhasEquip.length} />
           <div className="flex items-center justify-between text-sm text-muted-foreground">
             <span>
               {lista.isLoading ? "Carregando…" : `${lista.data?.total ?? 0} equipamento(s)${(lista.data?.total ?? 0) > equips.length ? `, mostrando ${equips.length}` : ""} · ${lista.data?.comNumero ?? 0} com número`}
@@ -297,35 +336,21 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
                     <Checkbox checked={todosMarcados} aria-label="Selecionar todos"
                       onCheckedChange={(v) => setSel((s) => { const n = new Set(s); for (const e of selecionaveis) v === true ? n.add(e.equipamento) : n.delete(e.equipamento); return n; })} />
                   </TableHead>
-                  <TableHead>Equipamento</TableHead>
-                  <TableHead>Modelo</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Número do chip</TableHead>
-                  <TableHead>Último envio</TableHead>
+                  {tabela.visibleColumns.map((c) => <TableHead key={c.id}><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {lista.isLoading ? (
-                  <TableRow><TableCell colSpan={6}><Loader2 className="h-4 w-4 animate-spin" /></TableCell></TableRow>
-                ) : equips.length === 0 ? (
-                  <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhum equipamento com esses filtros.</TableCell></TableRow>
-                ) : equips.map((e) => (
+                  <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1}><Loader2 className="h-4 w-4 animate-spin" /></TableCell></TableRow>
+                ) : linhasEquip.length === 0 ? (
+                  <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1} className="text-center text-sm text-muted-foreground py-6">Nenhum equipamento com esses filtros.</TableCell></TableRow>
+                ) : linhasEquip.map((e) => (
                   <TableRow key={e.equipamento} className={e.numero ? "" : "opacity-60"}>
                     <TableCell>
                       <Checkbox checked={sel.has(e.equipamento)} disabled={!e.numero} aria-label={`Selecionar ${e.equipamento}`}
                         onCheckedChange={(v) => alternar(e.equipamento, v === true)} />
                     </TableCell>
-                    <TableCell>
-                      <div className="font-mono text-xs">{e.equipamento}</div>
-                      {e.serie && e.serie !== e.equipamento && <div className="text-xs text-muted-foreground">Série {e.serie}</div>}
-                    </TableCell>
-                    <TableCell className="text-sm">{e.modelo ?? "—"}<div className="text-xs text-muted-foreground">{e.statusGsystem?.replace(/_/g, " ")}</div></TableCell>
-                    <TableCell className="text-sm max-w-[200px] truncate" title={e.cliente ?? ""}>{e.cliente ?? "—"}</TableCell>
-                    <TableCell className="text-sm">
-                      {e.numero ? <span className="font-mono text-xs">{e.numero}</span> : <span className="text-xs text-amber-700">sem número do chip</span>}
-                      {e.operadora && <div className="text-xs text-muted-foreground">{e.operadora}</div>}
-                    </TableCell>
-                    <TableCell>{e.ultimoEnvio ? <div className="space-y-0.5"><SeloSituacao s={e.ultimoEnvio.situacao as Situacao} /><div className="text-xs text-muted-foreground">{dataHora(e.ultimoEnvio.em)}</div></div> : <span className="text-xs text-muted-foreground">—</span>}</TableCell>
+                    {tabela.visibleColumns.map((c) => celulaEquip(e, c.id))}
                   </TableRow>
                 ))}
               </TableBody>
@@ -407,6 +432,68 @@ interface Envio {
 
 interface Sequencia { id: string; equipamento: string; etapas: Envio[]; situacao: Situacao; criado: string; primeiro: Envio }
 
+const andamento = (q: Sequencia) => {
+  const p = progressoDaSequencia(q.etapas);
+  return p.total > 1 ? `${p.saiu}/${p.total} enviadas · ${p.chegou}/${p.total} entregues` : ROTULO_SITUACAO[q.situacao];
+};
+const falhaDa = (q: Sequencia) => {
+  const f = q.etapas.find((x) => x.situacao === "falha" && x.erro);
+  return f ? `${q.etapas.length > 1 ? `Mensagem ${f.etapa}: ` : ""}${f.erro}` : "";
+};
+const respostasDa = (q: Sequencia) => q.etapas.filter((x) => x.resposta).map((x) => x.resposta as string);
+
+const COLUNAS_STATUS: TableColumn<Sequencia>[] = [
+  { id: "equipamento", label: "Equipamento", value: (q) => q.equipamento },
+  { id: "serie", label: "Série", value: (q) => q.primeiro.serie, defaultHidden: true },
+  { id: "modelo", label: "Modelo", value: (q) => q.primeiro.modelo },
+  { id: "numero", label: "Número", value: (q) => q.primeiro.numero },
+  { id: "cliente", label: "Cliente", value: (q) => q.primeiro.cliente },
+  { id: "comando", label: "Comando", value: (q) => q.primeiro.comando_nome || "Texto livre" },
+  { id: "mensagens", label: "Mensagens", value: (q) => q.etapas.map((x) => x.conteudo).join(" | "), defaultHidden: true },
+  { id: "situacao", label: "Situação", value: (q) => ROTULO_SITUACAO[q.situacao] },
+  { id: "andamento", label: "Andamento", value: andamento },
+  { id: "erro", label: "Falha", value: falhaDa },
+  { id: "resposta", label: "Resposta do equipamento", value: (q) => respostasDa(q).join(" | ") },
+  { id: "enviado", label: "Enviado em", value: (q) => diaIso(q.criado), kind: "date", optionLabel: diaBr },
+  { id: "por", label: "Enviado por", value: (q) => q.primeiro.created_by_nome },
+  { id: "reenvio", label: "Reenvio", value: (q) => !!q.primeiro.reenvio_de },
+];
+
+function celulaStatus(q: Sequencia, id: string) {
+  const e = q.primeiro;
+  switch (id) {
+    case "equipamento": return <TableCell key={id} className="font-mono text-xs">{q.equipamento}</TableCell>;
+    case "serie": return <TableCell key={id} className="font-mono text-xs">{e.serie ?? "—"}</TableCell>;
+    case "modelo": return <TableCell key={id} className="text-sm">{e.modelo ?? "—"}</TableCell>;
+    case "numero": return <TableCell key={id} className="font-mono text-xs whitespace-nowrap">{e.numero}</TableCell>;
+    case "cliente": return <TableCell key={id} className="text-xs max-w-[200px] truncate" title={e.cliente ?? ""}>{e.cliente ?? "—"}</TableCell>;
+    case "comando": return (
+      <TableCell key={id} className="max-w-[220px]">
+        <div className="text-sm">{e.comando_nome ?? <span className="text-muted-foreground">Texto livre</span>}</div>
+        <div className="font-mono text-xs text-muted-foreground break-all line-clamp-1" title={q.etapas.map((x) => x.conteudo).join("\n")}>{e.conteudo}{q.etapas.length > 1 ? " …" : ""}</div>
+      </TableCell>
+    );
+    case "mensagens": return <TableCell key={id} className="font-mono text-xs break-all max-w-[260px]">{q.etapas.map((x) => x.conteudo).join(" | ")}</TableCell>;
+    case "situacao": return <TableCell key={id}><SeloSituacao s={q.situacao} /></TableCell>;
+    case "andamento": return <TableCell key={id} className="text-xs text-muted-foreground whitespace-nowrap">{q.etapas.length > 1 ? andamento(q) : e.status_texto ?? "—"}</TableCell>;
+    case "erro": return <TableCell key={id} className="text-xs text-destructive max-w-[240px]">{falhaDa(q) || <span className="text-muted-foreground">—</span>}</TableCell>;
+    case "resposta": {
+      const rs = q.etapas.filter((x) => x.resposta);
+      return (
+        <TableCell key={id} className="max-w-[260px]">
+          {rs.length ? rs.slice(-2).map((r) => (
+            <div key={r.id}><span className="font-mono text-xs break-all">{r.resposta}</span> <span className="text-xs text-muted-foreground">{dataHora(r.resposta_em)}</span></div>
+          )) : <span className="text-xs text-muted-foreground">—</span>}
+        </TableCell>
+      );
+    }
+    case "enviado": return <TableCell key={id} className="text-xs text-muted-foreground whitespace-nowrap">{dataHora(q.criado)}</TableCell>;
+    case "por": return <TableCell key={id} className="text-xs">{e.created_by_nome ?? "—"}</TableCell>;
+    case "reenvio": return <TableCell key={id} className="text-xs">{e.reenvio_de ? "Sim" : "Não"}</TableCell>;
+    default: return null;
+  }
+}
+
 function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
   const qc = useQueryClient();
   const reenviar = useServerFn(reenviarConfigurador);
@@ -444,7 +531,9 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
     const e = q.primeiro;
     return f && (!busca.trim() || n([e.equipamento, e.serie, e.cliente, e.numero, e.modelo, e.comando_nome, q.etapas.map((x) => x.conteudo).join(" ")].join(" ")).includes(n(busca.trim())));
   });
-  const todosMarcados = visiveis.length > 0 && visiveis.every((q) => sel.has(q.id));
+  const tabela = useTableColumns("configurador-status", COLUNAS_STATUS, visiveis);
+  const linhas = tabela.filteredRows;
+  const todosMarcados = linhas.length > 0 && linhas.every((q) => sel.has(q.id));
 
   const reenvio = useMutation({
     mutationFn: (sequencias: string[]) => reenviar({ data: { sequencias } }),
@@ -507,63 +596,32 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
         Uma linha por equipamento, com o envio mais recente. O reenvio recomeça da mensagem que falhou (ou do início, se nenhuma falhou).
         A SMSMarket avisa a entrega e a resposta do rastreador; o painel também confere sozinho a cada 5 minutos.
       </p>
+      <TableToolbar state={tabela} fileName="configurador-status-envios" count={linhas.length} />
       <div className="rounded-md border max-h-[65vh] overflow-auto">
         <Table>
           <TableHeader className="sticky top-0 bg-background z-10">
             <TableRow>
               <TableHead className="w-10">
-                <Checkbox checked={todosMarcados} aria-label="Selecionar todos" onCheckedChange={(v) => setSel(v === true ? new Set(visiveis.map((q) => q.id)) : new Set())} />
+                <Checkbox checked={todosMarcados} aria-label="Selecionar todos" onCheckedChange={(v) => setSel(v === true ? new Set(linhas.map((q) => q.id)) : new Set())} />
               </TableHead>
-              <TableHead>Equipamento</TableHead>
-              <TableHead>Comando</TableHead>
-              <TableHead>Situação</TableHead>
-              <TableHead>Resposta do equipamento</TableHead>
-              <TableHead>Enviado</TableHead>
+              {tabela.visibleColumns.map((c) => <TableHead key={c.id}><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
               <TableHead className="w-10" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {envios.isLoading ? (
-              <TableRow><TableCell colSpan={7}><Loader2 className="h-4 w-4 animate-spin" /></TableCell></TableRow>
-            ) : visiveis.length === 0 ? (
-              <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-6">Nenhum envio no período.</TableCell></TableRow>
-            ) : visiveis.map((q) => {
-              const e = q.primeiro;
-              const p = progressoDaSequencia(q.etapas);
-              const falha = q.etapas.find((x) => x.situacao === "falha");
-              const respostas = q.etapas.filter((x) => x.resposta);
-              return (
-                <TableRow key={q.id} className="cursor-pointer" onClick={(ev) => { if (!(ev.target as HTMLElement).closest("button,[role=checkbox]")) setAberta(q); }}>
-                  <TableCell><Checkbox checked={sel.has(q.id)} aria-label={`Selecionar ${q.equipamento}`} onCheckedChange={(v) => setSel((s) => { const x = new Set(s); v === true ? x.add(q.id) : x.delete(q.id); return x; })} /></TableCell>
-                  <TableCell>
-                    <div className="font-mono text-xs">{e.equipamento}</div>
-                    <div className="text-xs text-muted-foreground">{[e.modelo, e.numero].filter(Boolean).join(" · ")}</div>
-                    {e.cliente && <div className="text-xs text-muted-foreground max-w-[200px] truncate" title={e.cliente}>{e.cliente}</div>}
-                  </TableCell>
-                  <TableCell className="max-w-[240px]">
-                    {e.comando_nome && <div className="text-sm">{e.comando_nome}</div>}
-                    <div className="font-mono text-xs text-muted-foreground break-all line-clamp-2" title={q.etapas.map((x) => x.conteudo).join("\n")}>{e.conteudo}{q.etapas.length > 1 ? " …" : ""}</div>
-                  </TableCell>
-                  <TableCell>
-                    <SeloSituacao s={q.situacao} />
-                    <div className="text-xs text-muted-foreground mt-0.5">
-                      {p.total > 1 && <>{p.saiu}/{p.total} enviadas · {p.chegou}/{p.total} entregues<br /></>}
-                      {falha?.erro ? <span className="text-destructive">{p.total > 1 ? `Mensagem ${falha.etapa}: ` : ""}{falha.erro}</span> : p.total === 1 ? e.status_texto : null}
-                    </div>
-                    {e.reenvio_de && <div className="text-xs text-muted-foreground">reenvio</div>}
-                  </TableCell>
-                  <TableCell className="max-w-[260px]">
-                    {respostas.length ? respostas.slice(-2).map((r) => (
-                      <div key={r.id}><span className="font-mono text-xs break-all">{r.resposta}</span> <span className="text-xs text-muted-foreground">{dataHora(r.resposta_em)}</span></div>
-                    )) : <span className="text-xs text-muted-foreground">—</span>}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{dataHora(q.criado)}<div>{e.created_by_nome}</div></TableCell>
-                  <TableCell>
-                    <Button variant="ghost" size="icon" title="Reenviar" disabled={reenvio.isPending} onClick={() => reenvio.mutate([q.id])}><Send className="h-4 w-4" /></Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
+              <TableRow><TableCell colSpan={tabela.visibleColumns.length + 2}><Loader2 className="h-4 w-4 animate-spin" /></TableCell></TableRow>
+            ) : linhas.length === 0 ? (
+              <TableRow><TableCell colSpan={tabela.visibleColumns.length + 2} className="text-center text-sm text-muted-foreground py-6">{atuais.length ? "Nenhum envio com esses filtros." : "Nenhum envio no período."}</TableCell></TableRow>
+            ) : linhas.map((q) => (
+              <TableRow key={q.id} className="cursor-pointer" onClick={(ev) => { if (!(ev.target as HTMLElement).closest("button,[role=checkbox]")) setAberta(q); }}>
+                <TableCell><Checkbox checked={sel.has(q.id)} aria-label={`Selecionar ${q.equipamento}`} onCheckedChange={(v) => setSel((s) => { const x = new Set(s); v === true ? x.add(q.id) : x.delete(q.id); return x; })} /></TableCell>
+                {tabela.visibleColumns.map((c) => celulaStatus(q, c.id))}
+                <TableCell>
+                  <Button variant="ghost" size="icon" title="Reenviar" disabled={reenvio.isPending} onClick={() => reenvio.mutate([q.id])}><Send className="h-4 w-4" /></Button>
+                </TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </div>
@@ -611,6 +669,27 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
 
 // ---------------------------------------------------------------- Comandos
 
+const COLUNAS_COMANDOS: TableColumn<Comando>[] = [
+  { id: "nome", label: "Nome", value: (c) => c.nome },
+  { id: "modelo", label: "Modelo", value: (c) => c.modelo ?? "Todos" },
+  { id: "mensagens", label: "Mensagens", value: (c) => mensagensDoComando(c.conteudo).join(" | ") },
+  { id: "qtd", label: "Qtde de SMS", value: (c) => mensagensDoComando(c.conteudo).length, kind: "number" },
+  { id: "intervalo", label: "Intervalo (s)", value: (c) => c.intervalo_segundos, kind: "number" },
+  { id: "ativo", label: "Ativo", value: (c) => c.ativo },
+];
+
+function celulaComando(c: Comando, id: string) {
+  switch (id) {
+    case "nome": return <TableCell key={id} className="font-medium">{c.nome}</TableCell>;
+    case "modelo": return <TableCell key={id} className="text-sm">{c.modelo ?? <span className="text-muted-foreground">Todos</span>}</TableCell>;
+    case "mensagens": return <TableCell key={id} className="max-w-[360px]"><Etapas mensagens={mensagensDoComando(c.conteudo)} intervalo={c.intervalo_segundos} /></TableCell>;
+    case "qtd": return <TableCell key={id} className="text-sm tabular-nums">{mensagensDoComando(c.conteudo).length}</TableCell>;
+    case "intervalo": return <TableCell key={id} className="text-sm tabular-nums">{mensagensDoComando(c.conteudo).length > 1 ? `${c.intervalo_segundos} s` : "—"}</TableCell>;
+    case "ativo": return <TableCell key={id}>{c.ativo ? <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200">Sim</Badge> : <Badge variant="secondary">Não</Badge>}</TableCell>;
+    default: return null;
+  }
+}
+
 function ComandosTab() {
   const qc = useQueryClient();
   const comandos = useComandos();
@@ -639,6 +718,7 @@ function ComandosTab() {
       : { nome: "", modelo: "todos", conteudo: "", intervalo: INTERVALO_PADRAO_S, ativo: true });
     setAberto(true);
   };
+  const tabela = useTableColumns("configurador-comandos", COLUNAS_COMANDOS, comandos.data ?? []);
   const msgs = mensagensDoComando(edit.conteudo);
   const totalSms = msgs.reduce((t, m) => t + partesSms(m).partes, 0);
   return (
@@ -647,28 +727,21 @@ function ComandosTab() {
         <p className="text-sm text-muted-foreground">Comandos prontos por modelo (sem modelo, vale para todos). Cada linha é um SMS: saem um por vez, com o intervalo do comando entre eles.</p>
         <Button size="sm" onClick={() => abrir()}><Plus className="h-4 w-4 mr-1" /> Novo comando</Button>
       </div>
+      <TableToolbar state={tabela} fileName="configurador-comandos" count={tabela.filteredRows.length} />
       <div className="rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Nome</TableHead>
-              <TableHead>Modelo</TableHead>
-              <TableHead>Mensagens</TableHead>
-              <TableHead className="w-[90px]">Intervalo</TableHead>
-              <TableHead className="w-[80px]">Ativo</TableHead>
+              {tabela.visibleColumns.map((c) => <TableHead key={c.id}><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
               <TableHead className="w-[120px]" />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {comandos.isLoading ? <TableRow><TableCell colSpan={6}><Loader2 className="h-4 w-4 animate-spin" /></TableCell></TableRow>
-              : !(comandos.data ?? []).length ? <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhum comando cadastrado.</TableCell></TableRow>
-              : (comandos.data ?? []).map((c) => (
+            {comandos.isLoading ? <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1}><Loader2 className="h-4 w-4 animate-spin" /></TableCell></TableRow>
+              : !tabela.filteredRows.length ? <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1} className="text-center text-sm text-muted-foreground py-6">{(comandos.data ?? []).length ? "Nenhum comando com esses filtros." : "Nenhum comando cadastrado."}</TableCell></TableRow>
+              : tabela.filteredRows.map((c) => (
                 <TableRow key={c.id}>
-                  <TableCell className="font-medium">{c.nome}</TableCell>
-                  <TableCell className="text-sm">{c.modelo ?? <span className="text-muted-foreground">Todos</span>}</TableCell>
-                  <TableCell className="max-w-[360px]"><Etapas mensagens={mensagensDoComando(c.conteudo)} intervalo={c.intervalo_segundos} /></TableCell>
-                  <TableCell className="text-sm tabular-nums">{mensagensDoComando(c.conteudo).length > 1 ? `${c.intervalo_segundos} s` : "—"}</TableCell>
-                  <TableCell>{c.ativo ? <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200">Sim</Badge> : <Badge variant="secondary">Não</Badge>}</TableCell>
+                  {tabela.visibleColumns.map((col) => celulaComando(c, col.id))}
                   <TableCell>
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon" title="Editar" onClick={() => abrir(c)}><Pencil className="h-4 w-4" /></Button>
