@@ -532,6 +532,7 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
   const conferir = useServerFn(conferirAgoraConfigurador);
   const [dias, setDias] = useState("7");
   const [filtro, setFiltro] = useState<"todos" | Situacao>("todos");
+  const [soUltimo, setSoUltimo] = useState(false);
   const [busca, setBusca] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [aberta, setAberta] = useState<Sequencia | null>(null);
@@ -545,7 +546,7 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
       return (data ?? []) as Envio[];
     },
   });
-  // Uma linha por equipamento: a sequência mais recente (o reenvio substitui a anterior).
+  // Uma linha por envio (todos os envios ao mesmo número aparecem); opcional: só o mais recente de cada equipamento.
   const atuais = useMemo(() => {
     const seqs = new Map<string, Envio[]>();
     for (const e of envios.data ?? []) seqs.set(e.sequencia_id, [...(seqs.get(e.sequencia_id) ?? []), e]);
@@ -553,9 +554,10 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
       const ord = [...etapas].sort((x, y) => x.etapa - y.etapa);
       return { id, equipamento: ord[0].equipamento, etapas: ord, situacao: situacaoDaSequencia(ord), criado: ord[0].created_at, primeiro: ord[0] };
     }).sort((x, y) => y.criado.localeCompare(x.criado));
+    if (!soUltimo) return lista;
     const vistos = new Set<string>();
     return lista.filter((q) => (vistos.has(q.equipamento) ? false : (vistos.add(q.equipamento), true)));
-  }, [envios.data]);
+  }, [envios.data, soUltimo]);
   const totais = totaisPorSituacao(atuais);
   const n = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const visiveis = atuais.filter((q) => {
@@ -585,7 +587,7 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
   });
 
   const CARTOES: { k: "todos" | Situacao; rotulo: string; v: number }[] = [
-    { k: "todos", rotulo: "Equipamentos", v: totais.total },
+    { k: "todos", rotulo: soUltimo ? "Equipamentos" : "Envios", v: totais.total },
     { k: "na_fila", rotulo: "Enviando", v: totais.na_fila + totais.pendente },
     { k: "enviado", rotulo: ROTULO_SITUACAO.enviado, v: totais.enviado },
     { k: "entregue", rotulo: ROTULO_SITUACAO.entregue, v: totais.entregue },
@@ -615,6 +617,9 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
           </SelectContent>
         </Select>
         <Input className="max-w-xs" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar equipamento, cliente, comando…" />
+        <label className="flex items-center gap-2 text-sm">
+          <Switch checked={soUltimo} onCheckedChange={setSoUltimo} /> Só o último envio de cada equipamento
+        </label>
         <div className="ml-auto flex gap-2">
           <Button variant="outline" size="sm" onClick={() => atualizar.mutate()} disabled={atualizar.isPending}>
             {atualizar.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <RefreshCw className="h-4 w-4 mr-1" />} Atualizar status
@@ -625,7 +630,7 @@ function StatusTab({ aoReenviar }: { aoReenviar: () => void }) {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        Uma linha por equipamento, com o envio mais recente. O reenvio recomeça da mensagem que falhou (ou do início, se nenhuma falhou).
+        Uma linha por envio, do mais recente para o mais antigo (vários envios ao mesmo número aparecem todos). Clique na linha para ver cada mensagem. O reenvio recomeça da mensagem que falhou (ou do início, se nenhuma falhou).
         A SMSMarket avisa a entrega e a resposta do rastreador; o painel também confere sozinho a cada 5 minutos.
       </p>
       <TableToolbar state={tabela} fileName="configurador-status-envios" count={linhas.length} />
