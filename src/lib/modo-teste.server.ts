@@ -1,7 +1,7 @@
 /**
  * Modo teste (simulação). O navegador de um admin com o modo ligado manda o cabeçalho
  * `x-modo-teste: 1` em toda chamada ao servidor (middleware em src/lib/modo-teste.middleware.ts).
- * Os pontos de saída (Z-API, Outlook, GSystem, Autentique) consultam `modoTesteAtivo()`:
+ * Os pontos de saída (Z-API, Outlook, GSystem, Autentique, 1NCE) consultam `modoTesteAtivo()`:
  * WhatsApp e e-mail viram prévia em `teste_envios` (e devolvem sucesso simulado);
  * gravações no GSystem e no Autentique são bloqueadas com prévia.
  * Rotinas automáticas (cron/webhook) não têm o cabeçalho e funcionam normalmente.
@@ -30,7 +30,7 @@ export class ModoTesteBloqueado extends Error {
 }
 
 export async function registrarPrevia(p: {
-  canal: "whatsapp" | "email" | "gsystem" | "autentique";
+  canal: "whatsapp" | "email" | "gsystem" | "autentique" | "1nce";
   destino?: string | null;
   resumo: string;
   conteudo?: string | null;
