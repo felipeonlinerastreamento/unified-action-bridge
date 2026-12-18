@@ -176,7 +176,7 @@ export async function processarAgentesPendentes(): Promise<number> {
   await alertarUrgentesSemResposta().catch((e) => console.error("[robo-agente] urgentes", e));
   await retomarConversasEsperando().catch((e) => console.error("[robo-agente] retomada", e));
   await cobrarClientesSemResposta().catch((e) => console.error("[robo-agente] cobrança", e));
-  const { data } = await db.from("zapi_chats").select("id, bot_state").not("bot_state->agente->pendente_ate", "is", null).limit(100);
+  const { data } = await db.from("zapi_chats").select("id, bot_state").not("bot_state->agente->>pendente_ate", "is", null).limit(100);
   let n = 0;
   for (const c of (data ?? []) as any[]) {
     const ate = Number(c.bot_state?.agente?.pendente_ate ?? 0);
