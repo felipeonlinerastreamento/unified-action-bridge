@@ -21,6 +21,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { consultarPlacaAcao } from "@/lib/acoes-equipamento.functions";
 import { registrarSolicitacaoServico, validarEnderecoServico } from "@/lib/solicitacao-servico.functions";
+import { RecuperarPlaca, useAcessoRecuperacao, useSituacaoRecuperacoes } from "@/components/configurador/recuperar-placa";
+import { chavePlacaRecuperacao, procedimentosComTentativa } from "@/lib/recuperacao";
 import {
   NOMES_SOLICITACAO, precisaEquipamento, procedimentosIniciais, validarSolicitacao,
   type DadosSolicitacao, type Procedimento, type TipoSolicitacao,
@@ -174,6 +176,19 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
     }
   };
 
+  // "Tentar recuperar" já feito nesta placa (até 7 dias, sem volta): marca "Reconfigurar equipamento" e vai no checklist.
+  const placaRec = tipo === "manutencao" && /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(limpa(d.placa)) ? limpa(d.placa) : "";
+  const acessoRec = useAcessoRecuperacao();
+  const recs = useSituacaoRecuperacoes(placaRec ? [placaRec] : []);
+  const tentativa = placaRec ? recs.data?.[chavePlacaRecuperacao(placaRec)] : undefined;
+  const textoTentativaAtual = tentativa?.valeParaManutencao ? tentativa.texto : "";
+  useEffect(() => {
+    setD((x) => {
+      if ((x.tentativaRecuperacao ?? "") === textoTentativaAtual) return x;
+      return { ...x, tentativaRecuperacao: textoTentativaAtual || undefined, procedimentos: textoTentativaAtual && x.procedimentos ? procedimentosComTentativa(x.procedimentos) : x.procedimentos };
+    });
+  }, [textoTentativaAtual]);
+
   const setProc = (i: number, p: Partial<Procedimento>) =>
     set({ procedimentos: (d.procedimentos ?? []).map((x, j) => (j === i ? { ...x, ...p } : x)) });
 
@@ -225,6 +240,12 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
           {tipo === "manutencao" && (
             <section className="space-y-2">
               <Label>Procedimentos remotos</Label>
+              {placaRec && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed p-2">
+                  <span className="text-xs text-muted-foreground">{tentativa ? tentativa.texto : `Reinício por SMS na placa ${placaRec}: ainda não tentado.`}</span>
+                  <RecuperarPlaca placa={placaRec} pode={!!acessoRec.data?.pode} situacao={tentativa} />
+                </div>
+              )}
               {(d.procedimentos ?? []).map((p, i) => (
                 <div key={p.item} className="rounded-md border p-2 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
