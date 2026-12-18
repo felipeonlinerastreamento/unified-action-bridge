@@ -207,14 +207,14 @@ export function ModoConversaRobo({ settings, patchSettings }: Props) {
             </p>
             <div className="flex flex-wrap gap-6">
               <div className="space-y-1">
-                <Label>Cliente sem resposta da equipe há (horas)</Label>
-                <Input type="number" min={0} max={72} step={0.5} className="w-28" placeholder="Desligado"
-                  value={settings?.robo_auto_ligar_horas ?? ""}
+                <Label>Cliente sem resposta da equipe há (min)</Label>
+                <Input type="number" min={0} max={4320} className="w-28" placeholder="Desligado"
+                  value={settings?.robo_auto_ligar_minutos ?? ""}
                   onChange={(e) => {
                     const v = Number(e.target.value);
-                    patchSettings({ robo_auto_ligar_horas: e.target.value === "" || !(v > 0) ? null : Math.min(72, v) });
+                    patchSettings({ robo_auto_ligar_minutos: e.target.value === "" || !(v > 0) ? null : Math.min(4320, Math.max(15, Math.round(v))) });
                   }} />
-                <p className="text-xs text-muted-foreground">O robô liga na conversa, pede desculpas pela demora e segue. Vazio = desligado.</p>
+                <p className="text-xs text-muted-foreground">O robô liga na conversa, pede desculpas pela demora e segue. Mínimo 15; vazio = desligado.</p>
               </div>
               <div className="space-y-1">
                 <Label>Atendente saiu sem responder há (min)</Label>

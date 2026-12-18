@@ -53,12 +53,12 @@ describe("precisaRetomar", () => {
   const agora = new Date("2026-12-14T20:10:00Z");
   const m = [equipe("Bom dia", "2026-12-14T10:00:00Z"), cli("Preciso de ajuda", "2026-12-14T16:00:00Z")];
   test("espera de horas liga o robô", () => {
-    expect(precisaRetomar(m, {}, false, { horas: 4 }, agora)).toEqual({ regra: "espera", desde: "2026-12-14T16:00:00Z", minutos: 250 });
-    expect(precisaRetomar(m, {}, false, { horas: 5 }, agora)).toBeNull();
-    expect(precisaRetomar(m, {}, false, { horas: null }, agora)).toBeNull();
+    expect(precisaRetomar(m, {}, false, { minutosEspera: 30 }, agora)).toEqual({ regra: "espera", desde: "2026-12-14T16:00:00Z", minutos: 250 });
+    expect(precisaRetomar(m, {}, false, { minutosEspera: 300 }, agora)).toBeNull();
+    expect(precisaRetomar(m, {}, false, { minutosEspera: null }, agora)).toBeNull();
   });
   test("uma vez por espera", () => {
-    expect(precisaRetomar(m, { retomou_de: "2026-12-14T16:00:00Z" }, false, { horas: 1 }, agora)).toBeNull();
+    expect(precisaRetomar(m, { retomou_de: "2026-12-14T16:00:00Z" }, false, { minutosEspera: 30 }, agora)).toBeNull();
   });
   test("operador entrou e saiu sem responder: volta depois dos minutos", () => {
     const pausa = { pausado: true, motivo: "Operador assumiu a conversa" };
@@ -68,10 +68,10 @@ describe("precisaRetomar", () => {
     expect(precisaRetomar(m2, { pausado: true, motivo: "Cliente pediu desconto" }, true, { minutosOperador: 30 }, agora)).toBeNull();
   });
   test("robô ligado conversando normalmente não é religado", () => {
-    expect(precisaRetomar(m, { pausado: false }, true, { horas: 1 }, agora)).toBeNull();
+    expect(precisaRetomar(m, { pausado: false }, true, { minutosEspera: 30 }, agora)).toBeNull();
   });
   test("espera de mais de 3 dias é atendimento antigo", () => {
-    expect(precisaRetomar(m, {}, false, { horas: 1 }, new Date("2026-12-18T20:00:00Z"))).toBeNull();
+    expect(precisaRetomar(m, {}, false, { minutosEspera: 30 }, new Date("2026-12-18T20:00:00Z"))).toBeNull();
   });
 });
 

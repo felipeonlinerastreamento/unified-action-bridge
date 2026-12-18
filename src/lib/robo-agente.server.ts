@@ -113,8 +113,8 @@ export type ConfigAgente = {
   permite_teste_manual?: boolean;
   /** Robô ligado no canal inteiro do Seu Instalador (outra empresa), sem habilitar conversa por conversa. */
   robo_seu_instalador_ativo?: boolean;
-  /** Horas de espera sem resposta da equipe para o robô entrar sozinho na conversa (vazio = desligado). */
-  robo_auto_ligar_horas?: number | null;
+  /** Minutos de espera sem resposta da equipe para o robô entrar sozinho na conversa (vazio = desligado). */
+  robo_auto_ligar_minutos?: number | null;
   /** Minutos para o robô voltar quando o operador entrou e saiu sem responder ao cliente (vazio = desligado). */
   robo_volta_operador_minutos?: number | null;
   /** O robô puxa a conversa quando o cliente liga e recebe o aviso de que o número não aceita ligações. */
@@ -1033,7 +1033,7 @@ async function entrarNaConversa(chat: any, cfg: ConfigAgente, extra: Partial<Est
 let ultimaRetomada = 0;
 
 /**
- * O robô volta (ou entra) sozinho: (1) cliente há X horas sem resposta da equipe; (3) o operador entrou,
+ * O robô volta (ou entra) sozinho: (1) cliente há X minutos sem resposta da equipe; (3) o operador entrou,
  * pausou o robô e saiu sem responder ao cliente por X minutos. Só no horário do robô, uma vez por espera,
  * fora técnicos, fornecedores, o Comercial em negociação e o canal do Seu Instalador. Roda a cada 5 minutos.
  */
@@ -1042,9 +1042,9 @@ async function retomarConversasEsperando(): Promise<void> {
   ultimaRetomada = Date.now();
   const cfg = await lerConfig();
   if (!cfg || !agenteDisponivel(cfg)) return;
-  const horas = Number(cfg.robo_auto_ligar_horas ?? 0) || 0;
+  const minutosEspera = Number(cfg.robo_auto_ligar_minutos ?? 0) || 0;
   const minutosOperador = Number(cfg.robo_volta_operador_minutos ?? 0) || 0;
-  if (horas <= 0 && minutosOperador <= 0) return;
+  if (minutosEspera <= 0 && minutosOperador <= 0) return;
   const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
   if (!isWithinBotWindow(cfg as any)) return;
   const { data } = await db.from("zapi_chats")
@@ -1069,7 +1069,7 @@ async function retomarConversasEsperando(): Promise<void> {
       const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(c.id), c.closed_at ? new Date(c.closed_at).toISOString() : null);
       if (motivoParaNaoRetomar({ ...c, outraEmpresa: emp.outra }, bloqueados, estado, mensagens[0]?.created_at ?? null)) continue;
       const roboLigado = c.robo_ativo === true || (!emp.outra && !!cfg.is_enabled && !cfg.observe_only);
-      const r = precisaRetomar(mensagens, estado, roboLigado, { horas, minutosOperador });
+      const r = precisaRetomar(mensagens, estado, roboLigado, { minutosEspera, minutosOperador });
       if (!r) continue;
       const espera = r.minutos >= 120 ? `${Math.floor(r.minutos / 60)} h` : `${r.minutos} min`;
       await notaParaEquipe(c.id, r.regra === "operador"

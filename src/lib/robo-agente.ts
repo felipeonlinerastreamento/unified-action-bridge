@@ -946,8 +946,8 @@ export function pausadoPeloOperador(estado: EstadoAgente | null | undefined): bo
 }
 
 export type RetomadaConfig = {
-  /** Horas de espera sem resposta da equipe para o robô entrar sozinho (vazio ou 0 = desligado). */
-  horas?: number | null;
+  /** Minutos de espera sem resposta da equipe para o robô entrar sozinho (vazio ou 0 = desligado). */
+  minutosEspera?: number | null;
   /** Minutos de espera para o robô voltar depois que o operador entrou e parou de responder (vazio ou 0 = desligado). */
   minutosOperador?: number | null;
 };
@@ -955,7 +955,7 @@ export type RetomadaConfig = {
 /**
  * O robô deve voltar (ou entrar) sozinho nesta conversa? Devolve qual regra vale e desde quando o cliente espera.
  * - "operador": o robô estava ligado, um operador entrou ou assumiu e saiu sem responder ao cliente por X minutos.
- * - "espera": o cliente está há X horas sem resposta da equipe (robô desligado ou parado depois de chamar alguém).
+ * - "espera": o cliente está há X minutos sem resposta da equipe (robô desligado ou parado depois de chamar alguém).
  * Uma vez por espera (`retomou_de`); esperas de mais de 3 dias são atendimento antigo e ficam de fora.
  */
 export function precisaRetomar(
@@ -973,8 +973,8 @@ export function precisaRetomar(
   if (roboLigado && doOperador > 0 && pausadoPeloOperador(estado) && minutos >= doOperador) {
     return { regra: "operador", desde, minutos };
   }
-  const horas = Number(cfg.horas ?? 0) || 0;
-  if (horas > 0 && minutos >= horas * 60) {
+  const espera = Number(cfg.minutosEspera ?? 0) || 0;
+  if (espera > 0 && minutos >= espera) {
     // Robô ligado e conversando normalmente não precisa ser "ligado": só entra se estiver desligado ou parado.
     if (roboLigado && !estado?.pausado) return null;
     return { regra: "espera", desde, minutos };
