@@ -13,6 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { buildRowsFromMatrix, detectHeaderRow, detectarModelo, normalizarLinhas, normalizeClientKey, planImport, MAPEAMENTO_PADRAO, type Mapping, type ModeloPlanilha, type VehicleRow } from "@/lib/reconnect";
 import { useServerFn } from "@tanstack/react-start";
 import { atualizarRiscoReconnect } from "@/lib/reconnect.functions";
+import { recuperacaoAutomaticaReconnect } from "@/lib/recuperacao.functions";
 import { logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate } from "./use-rc";
 
 type Arquivo = { name: string; headers: string[]; rows: Record<string, unknown>[]; linhaInicial: number; modelo: ModeloPlanilha };
@@ -42,6 +43,7 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
   const { user } = useAuth();
   const invalidate = useRcInvalidate();
   const atualizarRisco = useServerFn(atualizarRiscoReconnect);
+  const recuperarAuto = useServerFn(recuperacaoAutomaticaReconnect);
   const inputRef = useRef<HTMLInputElement>(null);
   const [arquivos, setArquivos] = useState<Arquivo[]>([]);
   const [lendo, setLendo] = useState(false);
@@ -110,6 +112,10 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
       await logRc(user?.id, "upload", { newVehicles: plan.newVehicles, updatedVehicles: plan.updatedVehicles, skipped: plan.skipped.length, recovered: plan.recovered.length, warnings: plan.warnings.length, arquivos: arquivos.map((a) => a.name) });
       invalidate();
       atualizarRisco().catch(() => undefined); // placas paradas entram no risco do Pós-venda
+      // "Tentar recuperar" automático: só manda com o envio automático ligado em Configurador › Ajustes.
+      recuperarAuto().then((r) => {
+        if (r.ligado && r.enviadas) toast.info(`Reinício por SMS enviado a ${r.enviadas} placa(s) sem comunicação${r.puladas.length ? ` (${r.puladas.length} sem chip, equipamento ou comando)` : ""}.`);
+      }).catch(() => undefined);
       onResumo({ total: rows.length, novos: plan.newVehicles, atualizados: plan.updatedVehicles, pulados: plan.skipped, recuperados: plan.recovered.length, avisos: plan.warnings });
       setArquivos([]);
     } catch (e: any) {

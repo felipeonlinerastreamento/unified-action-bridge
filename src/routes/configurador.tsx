@@ -27,6 +27,7 @@ import {
   acessoConfigurador, conferirAgoraConfigurador, enviarComandoConfigurador, equipamentosConfigurador,
   reenviarConfigurador, salvarAjustesConfigurador, situacaoConfigurador, type EquipamentoConfigurador,
 } from "@/lib/configurador.functions";
+import { ajustesRecuperacaoFn, salvarAjustesRecuperacaoFn } from "@/lib/recuperacao.functions";
 import {
   comandoServeModelo, INTERVALO_PADRAO_S, intervaloValido, mensagensDoComando, partesSms, progressoDaSequencia, ROTULO_SITUACAO,
   situacaoDaSequencia, totaisPorSituacao, type Situacao, formatarTelefone, lerNumerosAvulsos,
@@ -160,7 +161,7 @@ function Conexao({ sit, carregando, testando, aoTestar }: { sit?: SituacaoCfg; c
   );
 }
 
-interface Comando { id: string; nome: string; modelo: string | null; conteudo: string; intervalo_segundos: number; ativo: boolean }
+interface Comando { id: string; nome: string; modelo: string | null; conteudo: string; intervalo_segundos: number; ativo: boolean; recuperacao?: boolean }
 
 function useComandos() {
   return useQuery({
@@ -723,6 +724,7 @@ const COLUNAS_COMANDOS: TableColumn<Comando>[] = [
   { id: "mensagens", label: "Mensagens", value: (c) => mensagensDoComando(c.conteudo).join(" | ") },
   { id: "qtd", label: "Qtde de SMS", value: (c) => mensagensDoComando(c.conteudo).length, kind: "number" },
   { id: "intervalo", label: "Intervalo (s)", value: (c) => c.intervalo_segundos, kind: "number" },
+  { id: "recuperacao", label: "Reinício padrão", value: (c) => !!c.recuperacao },
   { id: "ativo", label: "Ativo", value: (c) => c.ativo },
 ];
 
@@ -733,6 +735,7 @@ function celulaComando(c: Comando, id: string) {
     case "mensagens": return <TableCell key={id} className="max-w-[360px]"><Etapas mensagens={mensagensDoComando(c.conteudo)} intervalo={c.intervalo_segundos} /></TableCell>;
     case "qtd": return <TableCell key={id} className="text-sm tabular-nums">{mensagensDoComando(c.conteudo).length}</TableCell>;
     case "intervalo": return <TableCell key={id} className="text-sm tabular-nums">{mensagensDoComando(c.conteudo).length > 1 ? `${c.intervalo_segundos} s` : "—"}</TableCell>;
+    case "recuperacao": return <TableCell key={id}>{c.recuperacao ? <Badge variant="outline" className="bg-blue-50 text-blue-800 border-blue-200" title="Usado no botão Tentar recuperar">Sim</Badge> : <span className="text-muted-foreground text-sm">—</span>}</TableCell>;
     case "ativo": return <TableCell key={id}>{c.ativo ? <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200">Sim</Badge> : <Badge variant="secondary">Não</Badge>}</TableCell>;
     default: return null;
   }
@@ -744,12 +747,12 @@ function ComandosTab() {
   const listar = useServerFn(equipamentosConfigurador);
   const modelosQ = useQuery({ queryKey: ["cfg-modelos"], staleTime: 10 * 60_000, queryFn: async () => (await listar({ data: { limite: 1 } })).modelos });
   const [aberto, setAberto] = useState(false);
-  const [edit, setEdit] = useState<{ id?: string; nome: string; modelo: string; conteudo: string; intervalo: number; ativo: boolean }>({ nome: "", modelo: "todos", conteudo: "", intervalo: INTERVALO_PADRAO_S, ativo: true });
+  const [edit, setEdit] = useState<{ id?: string; nome: string; modelo: string; conteudo: string; intervalo: number; ativo: boolean; recuperacao: boolean }>({ nome: "", modelo: "todos", conteudo: "", intervalo: INTERVALO_PADRAO_S, ativo: true, recuperacao: false });
   const salvar = useMutation({
     mutationFn: async () => {
       if (!edit.nome.trim() || !edit.conteudo.trim()) throw new Error("Informe o nome e o texto do comando.");
       if (!mensagensDoComando(edit.conteudo).length) throw new Error("Informe ao menos uma mensagem.");
-      const linha = { nome: edit.nome.trim(), modelo: edit.modelo === "todos" ? null : edit.modelo, conteudo: mensagensDoComando(edit.conteudo).join("\n"), intervalo_segundos: intervaloValido(edit.intervalo), ativo: edit.ativo, updated_at: new Date().toISOString() };
+      const linha = { nome: edit.nome.trim(), modelo: edit.modelo === "todos" ? null : edit.modelo, conteudo: mensagensDoComando(edit.conteudo).join("\n"), intervalo_segundos: intervaloValido(edit.intervalo), ativo: edit.ativo, recuperacao: edit.recuperacao, updated_at: new Date().toISOString() };
       const { error } = edit.id ? await db.from("cfg_comandos").update(linha).eq("id", edit.id) : await db.from("cfg_comandos").insert(linha);
       if (error) throw error;
     },
@@ -762,8 +765,8 @@ function ComandosTab() {
     onError: (e: any) => toast.error(e?.message || "Erro ao excluir"),
   });
   const abrir = (c?: Comando, copiar = false) => {
-    setEdit(c ? { id: copiar ? undefined : c.id, nome: copiar ? `${c.nome} (cópia)` : c.nome, modelo: c.modelo ?? "todos", conteudo: c.conteudo, intervalo: c.intervalo_segundos ?? INTERVALO_PADRAO_S, ativo: c.ativo }
-      : { nome: "", modelo: "todos", conteudo: "", intervalo: INTERVALO_PADRAO_S, ativo: true });
+    setEdit(c ? { id: copiar ? undefined : c.id, nome: copiar ? `${c.nome} (cópia)` : c.nome, modelo: c.modelo ?? "todos", conteudo: c.conteudo, intervalo: c.intervalo_segundos ?? INTERVALO_PADRAO_S, ativo: c.ativo, recuperacao: copiar ? false : !!c.recuperacao }
+      : { nome: "", modelo: "todos", conteudo: "", intervalo: INTERVALO_PADRAO_S, ativo: true, recuperacao: false });
     setAberto(true);
   };
   const tabela = useTableColumns("configurador-comandos", COLUNAS_COMANDOS, comandos.data ?? []);
@@ -835,6 +838,10 @@ function ComandosTab() {
               <p className="text-xs text-muted-foreground">A próxima mensagem só sai este tempo depois que a anterior foi enviada ao equipamento.</p>
             </div>
             <label className="flex items-center gap-2 text-sm"><Switch checked={edit.ativo} onCheckedChange={(v) => setEdit({ ...edit, ativo: v })} /> Ativo</label>
+            <div className="space-y-1">
+              <label className="flex items-center gap-2 text-sm"><Switch checked={edit.recuperacao} onCheckedChange={(v) => setEdit({ ...edit, recuperacao: v })} /> Reinício padrão (botão Tentar recuperar)</label>
+              <p className="text-xs text-muted-foreground">É o comando que o "Tentar recuperar" manda à placa sem comunicação. O marcado para o modelo ganha do marcado para todos os modelos.</p>
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAberto(false)}>Cancelar</Button>
@@ -881,6 +888,7 @@ function AjustesTab({ situacao, aoSalvar }: { situacao?: Awaited<ReturnType<type
         </div>
         <Button onClick={() => salvar.mutate()} disabled={salvar.isPending}>{salvar.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}Salvar</Button>
       </div>
+      <AjustesRecuperacao />
       <div className="rounded-md border p-4 space-y-3 text-sm">
         <h2 className="font-semibold">No painel da SMSMarket</h2>
         <ol className="list-decimal pl-5 space-y-2">
@@ -897,6 +905,45 @@ function AjustesTab({ situacao, aoSalvar }: { situacao?: Awaited<ReturnType<type
           </li>
         </ol>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Tentar recuperar (admin/gestor)
+
+function AjustesRecuperacao() {
+  const ler = useServerFn(ajustesRecuperacaoFn);
+  const salvarFn = useServerFn(salvarAjustesRecuperacaoFn);
+  const q = useQuery({ queryKey: ["cfg-recuperacao-ajustes"], queryFn: () => ler() });
+  const [form, setForm] = useState<{ automatico: boolean; esperaMin: number; maxDia: number } | null>(null);
+  const atual = form ?? (q.data ? { automatico: q.data.automatico, esperaMin: q.data.esperaMin, maxDia: q.data.maxDia } : null);
+  const salvar = useMutation({
+    mutationFn: () => salvarFn({ data: atual! }),
+    onSuccess: () => { toast.success("Ajustes do Tentar recuperar salvos"); setForm(null); q.refetch(); },
+    onError: (e: any) => toast.error(e?.message || "Erro ao salvar"),
+  });
+  const p = q.data?.previa;
+  return (
+    <div className="rounded-md border p-4 space-y-3 text-sm">
+      <h2 className="font-semibold">Tentar recuperar (placa sem comunicação)</h2>
+      <p className="text-xs text-muted-foreground">O botão manda o comando marcado como reinício padrão do modelo. O envio automático manda o mesmo comando às placas sem comunicação de cada importação do Reconnect.</p>
+      {!atual ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+        <>
+          <label className="flex items-center gap-2"><Switch checked={atual.automatico} onCheckedChange={(v) => setForm({ ...atual, automatico: v })} /> Envio automático pelo Reconnect</label>
+          {p && (
+            <p className="text-xs text-muted-foreground">
+              Hoje: {p.semComunicacao} placa(s) sem comunicação no Reconnect; {p.candidatas} receberiam o reinício
+              {p.jaTentadas ? `, ${p.jaTentadas} já tentada(s) nos últimos 7 dias` : ""}{p.foraDoLimite ? `, ${p.foraDoLimite} acima do limite do dia` : ""}.
+              Cada placa gasta um SMS por linha do comando.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <div className="space-y-1"><Label>Esperar o retorno (min)</Label><Input type="number" min={5} max={240} className="w-28" value={atual.esperaMin} onChange={(e) => setForm({ ...atual, esperaMin: Number(e.target.value) || 15 })} /></div>
+            <div className="space-y-1"><Label>Máximo automático por dia</Label><Input type="number" min={0} max={5000} className="w-28" value={atual.maxDia} onChange={(e) => setForm({ ...atual, maxDia: Math.max(0, Number(e.target.value) || 0) })} /></div>
+          </div>
+          <Button onClick={() => salvar.mutate()} disabled={salvar.isPending || !form}>{salvar.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}Salvar</Button>
+        </>
+      )}
     </div>
   );
 }
