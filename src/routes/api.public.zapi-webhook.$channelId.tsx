@@ -511,6 +511,16 @@ async function processWebhookPayload({
                         last_message_preview: msg,
                       } as any)
                       .eq("id", chatRowId);
+                    // O robô puxa a conversa e pergunta do que o cliente precisa (fora técnicos, fornecedores,
+                    // Comercial em negociação e conversas com atendente agindo agora).
+                    if (!isGroup) {
+                      try {
+                        const { roboAtendeLigacao } = await import("@/lib/robo-agente.server");
+                        await roboAtendeLigacao(chatRowId);
+                      } catch (roboErr) {
+                        console.warn("[zapi-webhook] robô na ligação falhou:", roboErr);
+                      }
+                    }
                   }
                 }
               }

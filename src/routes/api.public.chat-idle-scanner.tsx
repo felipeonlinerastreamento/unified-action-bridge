@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { regraDeOciosidadeVale } from "@/lib/chat-idle-alvo";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { cronAutorizado, isAuthorizedCronRequest, unauthorizedCronResponse } from "@/lib/cron-auth.server";
@@ -59,8 +60,8 @@ async function processRule(rule: Rule, results: any[]) {
       if (!lastMsg) continue;
 
       const lastFromMe = !!(lastMsg as any).from_me;
-      if (rule.target === "customer" && lastFromMe) continue; // operator already replied
-      if (rule.target === "operator" && !lastFromMe) continue; // customer is the last one
+      // O alvo é quem está parado: "cliente" = nós falamos por último; "operador" = o cliente falou por último.
+      if (!regraDeOciosidadeVale(rule.target, lastFromMe)) continue;
 
       // Cooldown: any send for this rule+chat recently?
       const cooldownSince = new Date(Date.now() - rule.cooldown_minutes * 60_000).toISOString();
