@@ -21,6 +21,8 @@ import chatInternoConversasTool from "./tools/chat-interno-conversas";
 import chatInternoEnviarTool from "./tools/chat-interno-enviar";
 import crmLembretesTool from "./tools/crm-lembretes";
 import crmLembreteConcluirTool from "./tools/crm-lembrete-concluir";
+import financeiroMensalidadesPlacasTool from "./tools/financeiro-mensalidades-placas";
+import gsystemConsultarTool from "./tools/gsystem-consultar";
 
 const projectRef = import.meta.env['VITE_SUPABASE_PROJECT_ID'] ?? "project-ref-unset";
 
@@ -41,7 +43,7 @@ export default defineMcp({
     acceptedAudiences: "authenticated",
   }),
   tools: [whoamiTool, listTicketsTool, getTicketTool, listChatsTool, financeiroCategoriasTool, financeiroRegistradosTool, financeiroRegistrarTool, financeiroCriarCategoriaTool,
-    financeiroDreTool, financeiroTotaisTool, financeiroLancamentosTool,
+    financeiroDreTool, financeiroTotaisTool, financeiroLancamentosTool, financeiroMensalidadesPlacasTool, gsystemConsultarTool,
     estoqueResumoTool, estoqueBuscarTool, estoqueHistoricoTool, estoqueTecnicosTool, estoqueMovimentarTool, estoqueAcessoriosTool, estoqueEntradaAcessorioTool,
     chatInternoConversasTool, chatInternoEnviarTool, crmLembretesTool, crmLembreteConcluirTool],
 });
