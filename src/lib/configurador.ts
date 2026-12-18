@@ -194,14 +194,17 @@ export function numeroSaldo(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Saldo de SMS e validade na resposta do `balance` (campos na raiz ou dentro de data/result/balance, ou num vetor). */
+/**
+ * Saldo de SMS e validade na resposta do `balance`. A conta da Online responde `balance_1` (SMS), `balance_2`… em vez de `sms`
+ * (formato da documentação); também aceita os campos dentro de data/result/balance ou num vetor.
+ */
 export function lerSaldo(json: unknown): { sms: number | null; validade: string | null } {
   const candidatos: any[] = [];
   const juntar = (o: any) => { if (o && typeof o === "object") candidatos.push(...(Array.isArray(o) ? o : [o])); };
   juntar(json);
   for (const c of [...candidatos]) for (const k of ["data", "result", "balance", "saldo"]) juntar(c?.[k]);
   for (const c of candidatos) {
-    for (const k of ["sms", "SMS", "saldo_sms", "saldoSms", "saldo", "balance", "credits", "creditos"]) {
+    for (const k of ["sms", "SMS", "balance_1", "saldo_sms", "saldoSms", "saldo", "balance", "credits", "creditos"]) {
       if (c?.[k] !== undefined && (typeof c[k] !== "object" || c[k] === null)) {
         const n = numeroSaldo(c[k]);
         if (n !== null) return { sms: n, validade: c.expiration ? String(c.expiration) : c.validade ? String(c.validade) : null };

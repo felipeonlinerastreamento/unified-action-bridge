@@ -97,6 +97,10 @@ describe("saldo da SMSMarket", () => {
     expect(lerSaldo({ success: true, responseCode: "200", sms: "7289", whatsapp: "606", expiration: "2027-03-30 23:59:59" }))
       .toEqual({ sms: 7289, validade: "2027-03-30 23:59:59" });
   });
+  test("formato real da conta (balance_1 = SMS)", () => {
+    expect(lerSaldo({ success: true, balance_1: "429", balance_2: "429", balance_3: "0", balance_4: "0", expiration: "2027-11-30 23:59:59", responseCode: "200" }))
+      .toEqual({ sms: 429, validade: "2027-11-30 23:59:59" });
+  });
   test("milhar com ponto ou vírgula e decimal brasileiro", () => {
     expect(numeroSaldo("7.289")).toBe(7289);
     expect(numeroSaldo("7,289")).toBe(7289);
