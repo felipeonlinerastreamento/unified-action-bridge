@@ -17,6 +17,8 @@ async function ehGestor(supabase: any, userId: string) {
 
 export interface EquipamentoConfigurador {
   equipamento: string;
+  /** Código do equipamento no GSystem (usado para achar a placa do veículo). */
+  codigo: string | null;
   serie: string | null;
   modelo: string | null;
   cliente: string | null;
@@ -55,6 +57,7 @@ async function carregarEquipamentos(): Promise<EquipamentoConfigurador[]> {
       const raw = e.raw ?? {};
       return {
         equipamento: String(e.equipamento),
+        codigo: raw.Codigo != null ? String(raw.Codigo) : null,
         serie: e.serie ?? null,
         modelo: raw.Modelo ?? null,
         cliente: raw.Cliente ?? null,
