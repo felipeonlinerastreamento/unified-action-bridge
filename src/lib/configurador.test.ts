@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   aguardaRetorno, aplicarVariaveis, intervaloValido, mensagensDoComando, progressoDaSequencia, situacaoDaSequencia, comandoServeModelo, dataSmsMarket, lerConsultaStatus, mesmoNumero, numeroParaSms,
-  lerSaldo, numeroSaldo, partesSms, proximaSituacao, situacaoDoStatus, totaisPorSituacao,
+  formatarTelefone, lerNumerosAvulsos, lerSaldo, numeroSaldo, partesSms, proximaSituacao, situacaoDoStatus, totaisPorSituacao,
 } from "./configurador";
 
 describe("configurador: status", () => {
@@ -113,5 +113,16 @@ describe("saldo da SMSMarket", () => {
     expect(lerSaldo([{ balance: "20" }]).sms).toBe(20);
     expect(lerSaldo({ saldo: "30" }).sms).toBe(30);
     expect(lerSaldo({ success: true }).sms).toBeNull();
+  });
+});
+
+describe("números fora do cadastro", () => {
+  test("lê vários formatos e separa os inválidos", () => {
+    expect(lerNumerosAvulsos("(31) 99999-1234\n31988887777, +55 31 3333-4444; 123\n31999991234"))
+      .toEqual({ validos: ["31999991234", "31988887777", "3133334444"], invalidos: ["123"] });
+  });
+  test("formata com DDD", () => {
+    expect(formatarTelefone("31999991234")).toBe("(31) 99999-1234");
+    expect(formatarTelefone("3133334444")).toBe("(31) 3333-4444");
   });
 });

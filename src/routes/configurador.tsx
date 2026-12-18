@@ -28,7 +28,7 @@ import {
 } from "@/lib/configurador.functions";
 import {
   comandoServeModelo, INTERVALO_PADRAO_S, intervaloValido, mensagensDoComando, partesSms, progressoDaSequencia, ROTULO_SITUACAO,
-  situacaoDaSequencia, totaisPorSituacao, type Situacao,
+  situacaoDaSequencia, totaisPorSituacao, type Situacao, formatarTelefone, lerNumerosAvulsos,
 } from "@/lib/configurador";
 
 export const Route = createFileRoute("/configurador")({
@@ -232,6 +232,9 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
   const [comandoId, setComandoId] = useState("");
   const [texto, setTexto] = useState("");
   const [confirmar, setConfirmar] = useState(false);
+  const [destino, setDestino] = useState<"estoque" | "avulso">("estoque");
+  const [telefones, setTelefones] = useState("");
+  const avulsos = lerNumerosAvulsos(telefones);
 
   const lista = useQuery({
     queryKey: ["cfg-equipamentos", aplicado],
@@ -260,7 +263,8 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
 
   const envio = useMutation({
     mutationFn: () => enviar({ data: {
-      equipamentos: [...sel],
+      equipamentos: destino === "estoque" ? [...sel] : [],
+      numeros: destino === "avulso" ? avulsos.validos : [],
       comandoId: modo === "comando" ? comandoId : undefined,
       texto: modo === "texto" ? texto : undefined,
     } }),
@@ -271,6 +275,7 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
       if (r.pulados.length) partes.push(`${r.pulados.length} fora do envio`);
       (r.erroGeral ? toast.error : toast.success)(r.erroGeral ? `${partes.join(", ")}. ${r.erroGeral}` : partes.join(", "));
       setSel(new Set());
+      setTelefones("");
       qc.invalidateQueries({ queryKey: ["cfg-envios"] });
       qc.invalidateQueries({ queryKey: ["cfg-equipamentos"] });
       aoEnviar();
@@ -278,6 +283,8 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
     onError: (e: any) => toast.error(e?.message || "Erro ao enviar"),
   });
 
+  const qtdDestinos = destino === "avulso" ? avulsos.validos.length : sel.size;
+  const qtdRecebem = destino === "avulso" ? avulsos.validos.length : sel.size - foraDoModelo;
   const alternar = (id: string, v: boolean) => setSel((s) => { const n = new Set(s); v ? n.add(id) : n.delete(id); return n; });
 
   return (
@@ -359,6 +366,26 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
         </div>
 
         <div className="rounded-md border p-3 space-y-3 h-fit lg:sticky lg:top-4">
+          <h2 className="font-semibold">Enviar para</h2>
+          <div className="flex gap-2">
+            <Button size="sm" variant={destino === "estoque" ? "default" : "outline"} onClick={() => setDestino("estoque")}>Equipamentos do estoque</Button>
+            <Button size="sm" variant={destino === "avulso" ? "default" : "outline"} onClick={() => setDestino("avulso")}>Telefone fora do cadastro</Button>
+          </div>
+          {destino === "estoque" ? (
+            <p className="text-xs text-muted-foreground">{sel.size ? `${sel.size} equipamento(s) marcado(s) na lista.` : "Marque os equipamentos na lista ao lado."}</p>
+          ) : (
+            <div className="space-y-1">
+              <Label>Telefone(s) com DDD</Label>
+              <Textarea value={telefones} onChange={(e) => setTelefones(e.target.value)} rows={3} className="font-mono text-sm"
+                placeholder={"(31) 99999-9999\nUm por linha, ou separados por vírgula"} />
+              {telefones.trim() && (
+                <p className="text-xs text-muted-foreground">
+                  {avulsos.validos.length} telefone(s) válido(s)
+                  {avulsos.invalidos.length > 0 && <span className="text-destructive"> · inválido(s): {avulsos.invalidos.join(", ")}</span>}
+                </p>
+              )}
+            </div>
+          )}
           <h2 className="font-semibold">Comando a enviar</h2>
           <div className="flex gap-2">
             <Button size="sm" variant={modo === "comando" ? "default" : "outline"} onClick={() => setModo("comando")}>Comando pronto</Button>
@@ -386,9 +413,9 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
             Variáveis: {"{imei}"}, {"{serie}"}, {"{modelo}"}, {"{numero}"} viram os dados de cada equipamento.
             {etapas.length > 0 && ` · ${etapas.length} mensagem(ns), ${ps} SMS por equipamento${especial ? " (tem acento ou símbolo: 70 caracteres por SMS)" : ""}.`}
           </p>
-          {foraDoModelo > 0 && <p className="text-xs text-amber-700">{foraDoModelo} selecionado(s) são de outro modelo e ficam fora deste comando.</p>}
-          <Button className="w-full" disabled={!sel.size || !etapas.length || envio.isPending} onClick={() => setConfirmar(true)}>
-            <Send className="h-4 w-4 mr-2" /> {sel.size <= 1 ? "Enviar" : `Enviar para ${sel.size} equipamentos`}
+          {destino === "estoque" && foraDoModelo > 0 && <p className="text-xs text-amber-700">{foraDoModelo} selecionado(s) são de outro modelo e ficam fora deste comando.</p>}
+          <Button className="w-full" disabled={!qtdDestinos || !etapas.length || envio.isPending || (destino === "avulso" && avulsos.invalidos.length > 0)} onClick={() => setConfirmar(true)}>
+            <Send className="h-4 w-4 mr-2" /> {qtdDestinos <= 1 ? "Enviar" : destino === "avulso" ? `Enviar para ${qtdDestinos} telefones` : `Enviar para ${qtdDestinos} equipamentos`}
           </Button>
         </div>
       </div>
@@ -398,12 +425,17 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
           <DialogHeader>
             <DialogTitle>Confirmar envio de SMS</DialogTitle>
             <DialogDescription>
-              {sel.size - foraDoModelo} equipamento(s) recebem este comando{ps > 0 && ` (cerca de ${(sel.size - foraDoModelo) * ps} SMS do saldo)`}.
-              {etapas.length > 1 && ` São ${etapas.length} mensagens por equipamento, uma por vez, com ${intervalo} s entre elas.`}
+              {qtdRecebem} {destino === "avulso" ? "telefone(s)" : "equipamento(s)"} recebem este comando{ps > 0 && ` (cerca de ${qtdRecebem * ps} SMS do saldo)`}.
+              {etapas.length > 1 && ` São ${etapas.length} mensagens para cada um, uma por vez, com ${intervalo} s entre elas.`}
             </DialogDescription>
           </DialogHeader>
           <Etapas mensagens={etapas} intervalo={intervalo} />
-          {selecionados.length <= 10 && (
+          {destino === "avulso" ? (
+            <ul className="text-xs text-muted-foreground space-y-0.5">
+              {avulsos.validos.slice(0, 20).map((n) => <li key={n} className="font-mono">{formatarTelefone(n)}</li>)}
+              {avulsos.validos.length > 20 && <li>e mais {avulsos.validos.length - 20}</li>}
+            </ul>
+          ) : selecionados.length <= 10 && (
             <ul className="text-xs text-muted-foreground space-y-0.5">
               {selecionados.map((e) => <li key={e.equipamento}>{e.equipamento} · {e.modelo ?? "—"} · {e.numero}</li>)}
             </ul>
