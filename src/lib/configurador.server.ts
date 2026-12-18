@@ -7,7 +7,7 @@
  * Modo teste: o envio vira prévia em teste_envios e o SMS fica como falha "não enviado (modo teste)".
  */
 import {
-  aguardaRetorno, aplicarVariaveis, dataSmsMarket, lerConsultaStatus, mesmoNumero, numeroParaSms, proximaSituacao,
+  aguardaRetorno, aplicarVariaveis, lerSaldo, dataSmsMarket, lerConsultaStatus, mesmoNumero, numeroParaSms, proximaSituacao,
   situacaoDoStatus, STATUS_SMSMARKET, type Situacao,
 } from "./configurador";
 
@@ -91,9 +91,14 @@ export async function saldoSms(): Promise<{ sms: number | null; validade: string
   if (r.http === 401 || codigo === "010") throw new Error(ERROS_RESPOSTA["010"]);
   if (codigo && codigo !== "000" && ERROS_RESPOSTA[codigo]) throw new Error(ERROS_RESPOSTA[codigo]);
   if (r.http >= 400) throw new Error(`A SMSMarket respondeu com erro (HTTP ${r.http})`);
+  // Guarda a resposta (só saldo/validade/códigos; nunca credenciais) para conferir o formato.
+  try {
+    await (await adminDb()).from("cfg_sms_config")
+      .update({ saldo_resposta: r.json ?? { texto: r.texto.slice(0, 500), http: r.http }, saldo_resposta_em: new Date().toISOString() }).eq("id", 1);
+  } catch { /* não bloqueia */ }
   if (!r.json) throw new Error("Resposta inesperada da SMSMarket ao consultar o saldo");
-  const n = Number(r.json?.sms ?? r.json?.balance);
-  return { sms: Number.isFinite(n) ? n : null, validade: r.json?.expiration ? String(r.json.expiration) : null };
+  if (r.json?.success === false) throw new Error(String(r.json?.responseDescription || "A SMSMarket recusou a consulta do saldo"));
+  return lerSaldo(r.json);
 }
 
 /** Testa a conexão consultando o saldo e guarda o resultado (cfg_sms_config). Nunca lança. */
