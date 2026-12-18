@@ -213,3 +213,28 @@ export function lerSaldo(json: unknown): { sms: number | null; validade: string 
   }
   return { sms: null, validade: null };
 }
+
+/** Cliente gravado nos envios para um número digitado (fora do cadastro do estoque). */
+export const CLIENTE_AVULSO = "Fora do cadastro";
+
+/** (31) 99999-9999 a partir dos dígitos com DDD. */
+export function formatarTelefone(d: string): string {
+  const n = String(d).replace(/\D/g, "");
+  if (n.length === 11) return `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`;
+  if (n.length === 10) return `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}`;
+  return n;
+}
+
+/** Telefones digitados (um por linha ou separados por vírgula/ponto e vírgula), com DDD; sem repetir. */
+export function lerNumerosAvulsos(texto: string): { validos: string[]; invalidos: string[] } {
+  const validos: string[] = [];
+  const invalidos: string[] = [];
+  for (const parte of String(texto ?? "").split(/[\n,;]+/)) {
+    const t = parte.trim();
+    if (!t) continue;
+    const n = numeroParaSms(t);
+    if (!n) invalidos.push(t);
+    else if (!validos.includes(n)) validos.push(n);
+  }
+  return { validos, invalidos };
+}

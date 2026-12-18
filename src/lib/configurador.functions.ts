@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { DOMINIO_PUBLICO } from "@/lib/public-url";
-import { aplicarVariaveis, comandoServeModelo, INTERVALO_PADRAO_S, intervaloValido, MAX_EQUIPAMENTOS_POR_ENVIO, mensagensDoComando, numeroParaSms, partesSms } from "@/lib/configurador";
+import { aplicarVariaveis, CLIENTE_AVULSO, comandoServeModelo, formatarTelefone, INTERVALO_PADRAO_S, intervaloValido, MAX_EQUIPAMENTOS_POR_ENVIO, mensagensDoComando, numeroParaSms, partesSms } from "@/lib/configurador";
 
 async function assertConfigurador(supabase: any) {
   const { data, error } = await supabase.rpc("configurador_allowed");
@@ -169,10 +169,12 @@ export const salvarAjustesConfigurador = createServerFn({ method: "POST" })
   });
 
 const entradaEnvio = z.object({
-  equipamentos: z.array(z.string().min(1).max(80)).min(1).max(MAX_EQUIPAMENTOS_POR_ENVIO),
+  equipamentos: z.array(z.string().min(1).max(80)).max(MAX_EQUIPAMENTOS_POR_ENVIO).default([]),
+  /** Telefones digitados (fora do cadastro do estoque), com DDD. */
+  numeros: z.array(z.string().min(1).max(40)).max(MAX_EQUIPAMENTOS_POR_ENVIO).default([]),
   comandoId: z.string().uuid().optional(),
   texto: z.string().max(4000).optional(),
-});
+}).refine((d) => d.equipamentos.length + d.numeros.length > 0, { message: "Escolha os equipamentos ou digite os telefones." });
 
 async function gravarEIniciar(supabase: any, linhas: any[]) {
   const ids: string[] = [];
@@ -229,6 +231,23 @@ export const enviarComandoConfigurador = createServerFn({ method: "POST" })
         agendado_para: i === 0 ? agora : null, modo_teste: modoTeste,
         equipamento: e.equipamento, serie: e.serie, modelo: e.modelo, cliente: e.cliente, numero: e.numero,
         comando_id: comando?.id ?? null, comando_nome: comando?.nome ?? null, conteudo: aplicarVariaveis(m, e).slice(0, 1000),
+        situacao: "pendente", created_by: userId, created_by_nome: prof?.name ?? null,
+      }));
+    }
+    // Telefones digitados: sem equipamento do estoque; o número fica como identificação e o cliente "Fora do cadastro".
+    for (const bruto of [...new Set(data.numeros)]) {
+      const numero = numeroParaSms(bruto);
+      if (!numero) { pulados.push({ equipamento: bruto, motivo: "Telefone inválido (use DDD + número)" }); continue; }
+      if (linhas.some((l) => l.numero === numero)) continue;
+      const id = formatarTelefone(numero);
+      const sequenciaId = crypto.randomUUID();
+      equipamentos++;
+      mensagens.forEach((m, i) => linhas.push({
+        lote_id: loteId, sequencia_id: sequenciaId, etapa: i + 1, etapas: mensagens.length, intervalo_segundos: intervalo,
+        agendado_para: i === 0 ? agora : null, modo_teste: modoTeste,
+        equipamento: id, serie: null, modelo: null, cliente: CLIENTE_AVULSO, numero,
+        comando_id: comando?.id ?? null, comando_nome: comando?.nome ?? null,
+        conteudo: aplicarVariaveis(m, { equipamento: id, serie: null, modelo: null, numero }).slice(0, 1000),
         situacao: "pendente", created_by: userId, created_by_nome: prof?.name ?? null,
       }));
     }
