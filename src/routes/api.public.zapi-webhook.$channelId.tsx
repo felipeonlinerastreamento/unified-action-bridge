@@ -1160,18 +1160,15 @@ async function processWebhookPayload({
             }
             if (shouldReopen) {
               // Chats reabertos também entram diretamente em Atendimento.
-              console.log(`[zapi-webhook] reopening chat for ${phone} → pre-assign Atendimento (was: ${(existing as any).sector_name || "n/a"})`);
-              // Se o chat já tinha um responsável definido manualmente,
-              // mantemos esse operador em vez de sortear outro.
-              let picked = ((existing as any).assigned_to as string | null) || null;
-              if (!picked) picked = await pickLeastLoadedAgent(SETOR_ENTRADA);
-              if (!picked) picked = await pickLeastLoadedAgentAny(SETOR_ENTRADA);
+              // Conversa fechada que reabre volta para o Atendimento SEM responsável: fica na fila do setor
+              // para alguém do Atendimento pegar (não continua com quem atendia antes, nem é sorteada).
+              console.log(`[zapi-webhook] reopening chat for ${phone} → fila do Atendimento, sem responsável (was: ${(existing as any).sector_name || "n/a"})`);
               baseUpdate.bot_state = {};
               baseUpdate.inactivity_message_sent_at = null;
               isNewConversation = true;
               baseUpdate.sector_name = SETOR_ENTRADA;
-              baseUpdate.assigned_to = picked;
-              baseUpdate.status = picked ? "em_atendimento" : "aguardando";
+              baseUpdate.assigned_to = null;
+              baseUpdate.status = "aguardando";
               if (isPendingResolve) {
                 baseUpdate.pending_resolve_user_id = null;
                 baseUpdate.pending_resolve_ticket_id = null;
@@ -1210,7 +1207,8 @@ async function processWebhookPayload({
                     : (existing as any).assigned_to;
                 const eligibleStatus =
                   currentStatus !== "finalizado" && currentStatus !== "bot";
-                const shouldAutoAssign = !currentAssigned && eligibleStatus;
+                // Conversa que acabou de reabrir fica na fila do Atendimento, sem responsável (regra do Felipe).
+                const shouldAutoAssign = !currentAssigned && eligibleStatus && !shouldReopen;
                 // Conversa na fila de outro setor (ex.: Agendamento depois do aceite do termo): fica no setor.
                 // Vai para quem do setor estiver online; ninguém online, continua na fila do setor.
                 const setorAtual = String((baseUpdate.sector_name ?? (existing as any).sector_name) || "").trim();
