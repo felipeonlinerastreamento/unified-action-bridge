@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { MIN_FINAL, finalParaBusca, resolverSerie } from "./serie-final";
 
 /** Base da API do Seu Instalador (SEU_INSTALADOR_API_BASE quando ele sair do Lovable). */
 // Lido só no servidor (dentro das funções), nunca no carregamento do módulo no navegador.
@@ -789,13 +790,43 @@ export const sincronizarDevolucoesSeuInstalador = createServerFn({ method: "POST
     const lista = await callApi<any[]>({ path: "/stock/returns", query: { since: desde }, userName });
     // Só entra o que a base já aceitou (devolução recebida no Seu Instalador).
     const devolucoes = (Array.isArray(lista) ? lista : []).filter((d) => d?.equipment && d?.status === "received");
-    if (!devolucoes.length) return { recebidas: 0, novas: 0 };
-    const series = [...new Set(devolucoes.map((d) => String(d.equipment).trim()))];
-    const { data: atuais } = await sb.from("estoque_disponibilidade").select("serie, situacao, situacao_desde, si_transacao_id, modelo").in("serie", series);
+    if (!devolucoes.length) return { recebidas: 0, novas: 0, ambiguas: [], semCorrespondencia: [] };
+
+    // No Seu Instalador o técnico costuma cadastrar só o final do número (ex.: 034415). Aqui o oficial é o
+    // completo, então acha o completo pelo final e nunca grava o número cortado nem escolhe quando repete.
+    const nomesSi = [...new Set(devolucoes.map((d) => String(d.equipment).trim()))];
+    const finais = [...new Set(nomesSi.map(finalParaBusca).filter((f) => f.length >= MIN_FINAL))];
+    const conhecidas = new Set<string>(nomesSi);
+    for (let i = 0; i < finais.length; i += 20) {
+      const grupo = finais.slice(i, i + 20).map((f) => f.replace(/[\\%_,()]/g, ""));
+      const filtroDisp = grupo.map((f) => `serie.ilike.%${f}`).join(",");
+      const filtroGs = grupo.map((f) => `equipamento.ilike.%${f}`).join(",");
+      const [disp, gs] = await Promise.all([
+        sb.from("estoque_disponibilidade").select("serie").or(filtroDisp).limit(500),
+        sb.from("gsystem_equipamentos").select("equipamento").or(filtroGs).limit(500),
+      ]);
+      for (const r of (disp.data || []) as any[]) if (r.serie) conhecidas.add(String(r.serie).trim());
+      for (const r of (gs.data || []) as any[]) if (r.equipamento) conhecidas.add(String(r.equipamento).trim());
+    }
+    const listaConhecidas = [...conhecidas];
+    const resolvida = new Map(nomesSi.map((n) => [n, resolverSerie(n, listaConhecidas)]));
+    const ambiguas: { equipamento: string; opcoes: string[] }[] = [];
+    const semCorrespondencia: string[] = [];
+    for (const [nome, r] of resolvida) {
+      if (r.tipo === "ambiguo") ambiguas.push({ equipamento: nome, opcoes: r.series.slice(0, 10) });
+      else if (r.tipo === "nenhum") semCorrespondencia.push(nome);
+    }
+
+    const series = [...new Set([...resolvida.values()].flatMap((r) => ("serie" in r ? [r.serie] : [])))];
+    const { data: atuais } = series.length
+      ? await sb.from("estoque_disponibilidade").select("serie, situacao, situacao_desde, si_transacao_id, modelo").in("serie", series)
+      : { data: [] };
     const porSerie = new Map<string, any>(((atuais || []) as any[]).map((r) => [r.serie, r]));
     let novas = 0;
     for (const d of devolucoes) {
-      const serie = String(d.equipment).trim();
+      const r = resolvida.get(String(d.equipment).trim());
+      if (!r || !("serie" in r)) continue; // final repetido ou sem número completo: fica para conferir na tela
+      const serie = r.serie;
       const atual = porSerie.get(serie);
       if (atual?.si_transacao_id === d.id) continue; // já registrada
       if (atual && new Date(atual.situacao_desde).getTime() > new Date(d.createdAt).getTime()) continue; // mudou depois da devolução
@@ -818,7 +849,7 @@ export const sincronizarDevolucoesSeuInstalador = createServerFn({ method: "POST
       porSerie.set(serie, { ...linha, situacao_desde: new Date().toISOString() });
       novas++;
     }
-    return { recebidas: devolucoes.length, novas };
+    return { recebidas: devolucoes.length, novas, ambiguas, semCorrespondencia };
   });
 
 
