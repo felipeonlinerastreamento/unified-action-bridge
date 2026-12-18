@@ -1,7 +1,7 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
 import { financeClient, fail, ok } from "./financeiro-shared";
-import { chaveNome, linhaMensalidade, resumoMensalidades, veiculoDoCliente } from "@/lib/gsystem-mensalidades";
+import { chaveNome, linhaMensalidade, resumoMensalidades } from "@/lib/gsystem-mensalidades";
 
 // Só leitura: faz apenas GET /veiculos no GSystem e lê fin_clientes com o cliente do usuário (RLS do Financeiro).
 const TEMPO_MAX_MS = 25_000;
@@ -37,8 +37,7 @@ export default defineTool({
     const c = await financeClient(ctx);
     if ("error" in c) return fail(c.error);
     if (!input.cliente?.trim() && !input.placas?.length) return fail("Informe o cliente ou as placas.");
-    const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
-    const { findVeiculoByPlaca, listFrom } = await import("@/lib/estoque-vinculos.server");
+    const { findVeiculoByPlaca } = await import("@/lib/estoque-vinculos.server");
     const veiculos: any[] = [];
     const avisos: string[] = [];
     let cliente: { nome: string | null; documento: string | null; gsystem_key: string | null } | null = null;
@@ -47,21 +46,10 @@ export default defineTool({
       const r: any = await resolverCliente(c.supabase, input.cliente);
       if (r.error) return r.candidatos ? ok({ erro: r.error, candidatos: r.candidatos }) : fail(r.error);
       cliente = r.cliente;
-      const alvo = { key: cliente!.gsystem_key, nome: cliente!.nome };
-      // Lista paginada de veículos (Limit=100 + Cursor), filtrando os do cliente; com limite de tempo.
-      const inicio = Date.now();
-      let cursor: string | undefined;
-      let completo = false;
-      for (let pagina = 0; pagina < 300; pagina++) {
-        if (Date.now() - inicio > TEMPO_MAX_MS) break;
-        const qs = new URLSearchParams({ Limit: "100" });
-        if (cursor) qs.set("Cursor", cursor);
-        const res: any = await gsystemApiFetch(`/veiculos?${qs.toString()}`);
-        const lista = listFrom(res);
-        veiculos.push(...lista.filter((v) => veiculoDoCliente(v, alvo)));
-        cursor = Array.isArray(res) ? undefined : (res?.Pagination?.NextCursor ?? res?.pagination?.nextCursor ?? undefined);
-        if (!cursor || !lista.length) { completo = true; break; }
-      }
+      const { veiculosDoClienteGsystem } = await import("@/lib/gsystem-placas-cliente.server");
+      const lidos = await veiculosDoClienteGsystem({ key: cliente!.gsystem_key, nome: cliente!.nome }, TEMPO_MAX_MS);
+      veiculos.push(...lidos.veiculos);
+      const completo = lidos.completo;
       if (!completo) avisos.push("A leitura da lista de veículos do GSystem passou do tempo; pode faltar placa. Consulte informando as placas.");
     }
 

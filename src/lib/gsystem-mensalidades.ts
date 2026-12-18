@@ -77,7 +77,8 @@ export function resumoMensalidades(linhas: LinhaMensalidade[]) {
     const nota = (x: LinhaMensalidade) => (inativo(x) ? 0 : 10) + (x.mensalidade != null ? 1 : 0);
     if (!atual || nota(l) > nota(atual)) porPlaca.set(l.placa, l);
   }
-  const placas = [...porPlaca.values()].sort((a, b) => a.placa.localeCompare(b.placa));
+  // Ativas primeiro, depois por placa.
+  const placas = [...porPlaca.values()].sort((a, b) => Number(inativo(a)) - Number(inativo(b)) || a.placa.localeCompare(b.placa));
   const ativas = placas.filter((l) => !inativo(l));
   const total = Math.round(ativas.reduce((s, l) => s + (l.mensalidade ?? 0), 0) * 100) / 100;
   return {
