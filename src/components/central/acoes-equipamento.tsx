@@ -3,6 +3,7 @@
 // Pedido do Felipe (08/12/2026). Seu Instalador fica para a próxima entrega (sem OS ligada, só avisa).
 
 import { useEffect, useMemo, useState } from "react";
+import { Chip1nceDialog } from "@/components/chips/chip-1nce-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -43,6 +44,7 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
   const [servico, setServico] = useState<{ tipo: TipoSolicitacao | null; termo: { key: string; label: string } | null } | null>(null);
   const { active: termosAtivos } = useTechnicalTermTypes();
   const [enviarSi, setEnviarSi] = useState(false);
+  const [chip1nce, setChip1nce] = useState(false);
   const qc = useQueryClient();
   const situacaoFn = useServerFn(situacaoServicoDaConversa);
   const situacao = useQuery({
@@ -66,6 +68,10 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
             }))),
         { id: "si", rotulo: `Enviar ao Seu Instalador${!podeEnviarSi ? " (depois do aceite)" : ""}`, acao: () => setEnviarSi(true), desativado: !podeEnviarSi },
       ],
+    },
+    {
+      titulo: "Chip",
+      itens: [{ id: "chip-1nce", rotulo: "Diagnóstico do chip 1NCE", acao: () => setChip1nce(true) }],
     },
     // Grupo "Equipamento (estoque e GSystem)" retirado do menu a pedido do Felipe (09/12); o diálogo
     // AcaoEquipamentoDialog continua no código, sem entrada no menu.
@@ -119,6 +125,13 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
           contactName={contactName} contactPhone={contactPhone} placas={placas}
           onClose={() => setServico(null)}
           onDone={() => { setServico(null); void situacao.refetch(); qc.invalidateQueries({ queryKey: ["service-tickets"] }); }}
+        />
+      )}
+      {chip1nce && (
+        <Chip1nceDialog
+          placa={[...new Set(placas.map(placaNormal).filter(placaValida))][0] ?? null}
+          placasSugeridas={[...new Set(placas.map(placaNormal).filter(placaValida))].slice(0, 6)}
+          onClose={() => setChip1nce(false)}
         />
       )}
       {enviarSi && s?.prefill && <EnviarAoSeuInstalador term={s.prefill as TermPrefill} onClose={() => setEnviarSi(false)} onDone={() => { setEnviarSi(false); void situacao.refetch(); }} />}

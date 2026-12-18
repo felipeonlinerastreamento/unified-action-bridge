@@ -14,7 +14,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Cpu, FileSpreadsheet, Loader2, Pencil, Search, Upload } from "lucide-react";
+import { Cpu, FileSpreadsheet, Loader2, Pencil, Search, Signal, Upload } from "lucide-react";
+import { Chip1nceDialog } from "@/components/chips/chip-1nce-dialog";
+import { rotuloQuota, rotuloStatusSim, situacaoFranquia, textoFranquia } from "@/lib/nce";
 import { toast } from "sonner";
 import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
@@ -33,6 +35,10 @@ export type ChipEstoque = ChipPlanilha & { equipamento_codigo: number | null; up
   /** Preenchidos pela sincronização com o GSystem. */
   gsystem_status?: string | null; equipamento_gsystem?: string | null; valor_mensal?: number | null; empresa?: string | null;
   gsystem_synced_at?: string | null;
+  /** Preenchidos pela rotina da 1NCE (chips-1nce, de hora em hora). */
+  nce_iccid?: string | null; nce_status?: string | null; nce_ip?: string | null; nce_imei?: string | null; nce_label?: string | null;
+  nce_quota_nivel?: number | null; nce_dados_restante_mb?: number | null; nce_dados_total_mb?: number | null; nce_validade?: string | null;
+  nce_synced_at?: string | null;
   /** Chip que só existe num equipamento do GSystem (não está na planilha de chips do Gestão). */
   soGsystem?: boolean };
 
@@ -73,6 +79,14 @@ const COLUNAS: TableColumn<ChipEstoque>[] = [
   { id: "valor_mensal", label: "Valor mensal", value: (c) => reais(c.valor_mensal) },
   { id: "empresa", label: "Empresa", value: (c) => c.empresa },
   { id: "gsystem_synced_at", label: "Atualizado do GSystem", value: (c) => dataHoraBR(c.gsystem_synced_at) },
+  { id: "nce_status", label: "1NCE", value: (c) => (c.nce_iccid ? rotuloStatusSim(c.nce_status) : "") },
+  { id: "nce_franquia", label: "Franquia 1NCE", value: (c) => (c.nce_iccid ? `${textoFranquia(c.nce_dados_restante_mb, c.nce_dados_total_mb)}` : "") },
+  { id: "nce_quota", label: "Situação da franquia", value: (c) => (c.nce_iccid ? rotuloQuota(({ ok: 0, baixa: 1, esgotada: 2 } as Record<string, number>)[situacaoFranquia(c) ?? ""] ?? null) : "") },
+  { id: "nce_validade", label: "Validade 1NCE", value: (c) => (c.nce_validade ? dataBR(c.nce_validade.slice(0, 10)) : "") },
+  { id: "nce_ip", label: "IP 1NCE", value: (c) => c.nce_ip },
+  { id: "nce_imei", label: "IMEI (1NCE)", value: (c) => c.nce_imei },
+  { id: "nce_label", label: "Rótulo 1NCE", value: (c) => c.nce_label },
+  { id: "nce_synced_at", label: "Atualizado da 1NCE", value: (c) => dataHoraBR(c.nce_synced_at) },
 ];
 
 export function ChipsEstoqueTab() {
@@ -86,6 +100,7 @@ export function ChipsEstoqueTab() {
   const [editar, setEditar] = useState<ChipEstoque | null>(null);
   const mov = useMovimentacoesItem();
   const [vincular, setVincular] = useState<ChipEstoque | null>(null);
+  const [chip1nce, setChip1nce] = useState<string | null>(null);
 
   const [incluirGsystem, setIncluirGsystem] = useState(true);
   const [vincularLivre, setVincularLivre] = useState(false);
@@ -137,6 +152,8 @@ export function ChipsEstoqueTab() {
   const pg = Math.min(page, paginas - 1);
   const pagina = linhas.slice(pg * PAGE, (pg + 1) * PAGE);
   const livres = comEquip.filter((c) => !c.equip).length;
+  const n1nce = chips.filter((c) => c.nce_iccid).length;
+  const atencao1nce = chips.filter((c) => c.nce_iccid && c.nce_status !== "Disabled" && ["baixa", "esgotada"].includes(situacaoFranquia(c) ?? "")).length;
   const { data: syncChips } = useQuery({
     queryKey: ["gsystem-sync-status", "chips"],
     refetchInterval: 60_000,
@@ -144,12 +161,24 @@ export function ChipsEstoqueTab() {
       { last_success_at: string | null; last_error: string | null; items_count: number | null } | null,
   });
 
+  const { data: sync1nce } = useQuery({
+    queryKey: ["gsystem-sync-status", "chips_1nce"],
+    refetchInterval: 60_000,
+    queryFn: async () => (await db.from("gsystem_sync_status").select("last_success_at, last_error").eq("id", "chips_1nce").maybeSingle()).data as
+      { last_success_at: string | null; last_error: string | null } | null,
+  });
+
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2 max-w-xl">
+      <div className={`grid gap-2 ${n1nce ? "grid-cols-2 sm:grid-cols-4 max-w-3xl" : "grid-cols-3 max-w-xl"}`}>
         <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Chips</div><div className="text-xl font-semibold">{comEquip.length}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Sem equipamento</div><div className="text-xl font-semibold">{livres}</div></CardContent></Card>
         <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">Vinculados</div><div className="text-xl font-semibold">{comEquip.length - livres}</div></CardContent></Card>
+        {n1nce > 0 && (
+          <Card><CardContent className="p-3"><div className="text-xs text-muted-foreground">1NCE</div>
+            <div className="text-xl font-semibold">{n1nce}{atencao1nce > 0 && <span className="ml-2 text-sm font-normal text-amber-700" title="Menos de 20% ou franquia esgotada">{atencao1nce} com franquia baixa</span>}</div>
+          </CardContent></Card>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative flex-1 min-w-[220px]">
@@ -176,6 +205,8 @@ export function ChipsEstoqueTab() {
           ? `Status, número, operadora e fornecedor atualizados do GSystem em ${dataHoraBR(syncChips.last_success_at)} (${syncChips.items_count ?? 0} chips). Atualiza sozinho de hora em hora.`
           : "Os chips passam a ser atualizados do GSystem de hora em hora."}
         {syncChips?.last_error ? ` · ${syncChips.last_error}` : ""}
+        {sync1nce?.last_success_at ? ` Chips 1NCE atualizados em ${dataHoraBR(sync1nce.last_success_at)}.` : ""}
+        {sync1nce?.last_error ? ` · 1NCE: ${sync1nce.last_error}` : ""}
       </p>
       <TableToolbar state={table} fileName="estoque-chips" count={linhas.length} />
       <Card>
@@ -210,8 +241,11 @@ export function ChipsEstoqueTab() {
                   valor_mensal: <TableCell key="valor_mensal" className="text-xs whitespace-nowrap">{reais(c.valor_mensal) || "—"}</TableCell>,
                   empresa: <TableCell key="empresa" className="text-xs">{c.empresa ?? "—"}</TableCell>,
                   gsystem_synced_at: <TableCell key="gsystem_synced_at" className="text-xs whitespace-nowrap">{dataHoraBR(c.gsystem_synced_at) || "—"}</TableCell>,
+                  nce_status: <TableCell key="nce_status">{c.nce_iccid ? <Badge variant={c.nce_status === "Disabled" ? "destructive" : "outline"}>{rotuloStatusSim(c.nce_status)}</Badge> : "—"}</TableCell>,
+                  nce_franquia: <TableCell key="nce_franquia" className={`text-xs whitespace-nowrap ${["baixa", "esgotada"].includes(situacaoFranquia(c) ?? "") ? "text-amber-700 font-medium" : ""}`}>{c.nce_iccid ? textoFranquia(c.nce_dados_restante_mb, c.nce_dados_total_mb) : "—"}</TableCell>,
                   acoes: (
                     <TableCell key="acoes" className="text-right whitespace-nowrap">
+                      {c.nce_iccid && <Button size="icon" variant="ghost" className="h-7 w-7" title="Diagnóstico 1NCE" onClick={() => setChip1nce(c.iccid)}><Signal className="h-3.5 w-3.5" /></Button>}
                       {!c.equip && <Button size="sm" variant="outline" className="h-7 mr-1" onClick={() => setVincular(c)}><Cpu className="h-3.5 w-3.5 mr-1" />Vincular equipamento</Button>}
                       {!c.soGsystem && <Button size="icon" variant="ghost" className="h-7 w-7" title="Editar" onClick={() => setEditar(c)}><Pencil className="h-3.5 w-3.5" /></Button>}
                     </TableCell>
@@ -254,6 +288,7 @@ export function ChipsEstoqueTab() {
           }}
         />
       )}
+      {chip1nce && <Chip1nceDialog iccid={chip1nce} onClose={() => { setChip1nce(null); qc.invalidateQueries({ queryKey: ["estoque-chips"] }); }} />}
       {mov.dialog}
     </div>
   );
