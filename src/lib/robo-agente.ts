@@ -1026,6 +1026,8 @@ export function motivoParaNaoRetomar(
   if (String(c.outraEmpresa ?? "").trim()) return "canal de outra empresa";
   if (normalizar(String(c.sector_name ?? "")) === "comercial") return "setor Comercial";
   if (/^\s*(t[eé]c|t[eé]cnico)(?![\p{L}])/iu.test(String(c.contact_name ?? ""))) return "técnico";
+  // Contatos salvos como "Nome / Seu Instalador" são técnicos e parceiros do Seu Instalador (18/12).
+  if (normalizar(String(c.contact_name ?? "")).includes("seu instalador")) return "contato do Seu Instalador";
   const final = finalDoTelefone(fone);
   if (!final) return "telefone curto";
   const lista = bloqueados.get(final);

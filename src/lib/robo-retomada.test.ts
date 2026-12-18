@@ -81,6 +81,8 @@ describe("motivoParaNaoRetomar", () => {
     expect(motivoParaNaoRetomar({ phone: "5531999887766" }, bloqueados)).toBe("técnico cadastrado");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", sector_name: "Comercial" }, bloqueados)).toBe("setor Comercial");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Tec Sao Luiz-MA Nilton" }, bloqueados)).toBe("técnico");
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Calebe / Seu Instalador" }, bloqueados)).toBe("contato do Seu Instalador");
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Marcus / SEU INSTALADOR" }, bloqueados)).toBe("contato do Seu Instalador");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", outraEmpresa: "Seu Instalador" }, bloqueados)).toBe("canal de outra empresa");
     expect(motivoParaNaoRetomar({ phone: "120363-group" }, bloqueados)).toBe("grupo");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", status: "finalizado" }, bloqueados)).toBe("conversa finalizada");
