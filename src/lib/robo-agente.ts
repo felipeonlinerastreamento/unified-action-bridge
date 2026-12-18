@@ -1012,6 +1012,16 @@ export type ConversaParaRetomar = {
  * Instalador, e números do cadastro de técnicos, de fornecedores, da equipe ou de oportunidades em
  * negociação (`bloqueados`, finais de 8 dígitos). Vale também no canal do Seu Instalador (18/12). Também respeita o operador que desligou o robô neste atendimento.
  */
+/**
+ * Conversa de grupo pelo telefone salvo. A Z-API grava grupos como "120363402025129913-" (id + hífen)
+ * ou "553194730315-1592946780" (formato antigo); também aceita "-group" e "@g.us" (18/12).
+ */
+export function ehGrupo(phone: unknown): boolean {
+  const raw = String(phone ?? "").trim();
+  if (/-group$|@g\.us$/i.test(raw) || raw.includes("-")) return true;
+  return raw.replace(/\D/g, "").length > 15;
+}
+
 export function motivoParaNaoRetomar(
   c: ConversaParaRetomar,
   bloqueados: Map<string, string>,
@@ -1019,7 +1029,7 @@ export function motivoParaNaoRetomar(
   inicioDoAtendimento?: string | null,
 ): string | null {
   const fone = String(c.phone ?? "");
-  if (/-group|@g\.us/.test(fone)) return "grupo";
+  if (ehGrupo(fone)) return "grupo";
   if (String(c.status ?? "") === "finalizado") return "conversa finalizada";
   if (normalizar(String(c.sector_name ?? "")) === "comercial") return "setor Comercial";
   if (/^\s*(t[eé]c|t[eé]cnico)(?![\p{L}])/iu.test(String(c.contact_name ?? ""))) return "técnico";

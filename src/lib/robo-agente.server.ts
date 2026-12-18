@@ -65,6 +65,7 @@ import {
   DIAS_NOVO_ATENDIMENTO,
   finalDoTelefone,
   motivoParaNaoRetomar,
+  ehGrupo,
   precisaRetomar,
   notaDaRetomada,
   precisaCobrarCliente,
@@ -207,7 +208,7 @@ async function alertarUrgentesSemResposta(): Promise<void> {
   const { data: chats } = await db.from("zapi_chats")
     .select("id, channel_id, phone, contact_name, sector_name, assigned_to, bot_state").in("id", ids);
   for (const c of (chats ?? []) as any[]) {
-    if (/-group|@g\.us/.test(String(c.phone ?? ""))) continue;
+    if (ehGrupo(c.phone)) continue;
     const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
     const urgente = urgenteSemResposta(await mensagensDaConversa(c.id), new Date(), minutos);
     if (!urgente || estado.alerta_urgente_de === urgente) continue;
@@ -1133,7 +1134,7 @@ async function cobrarClientesSemResposta(): Promise<void> {
     .limit(100);
   for (const c of (data ?? []) as any[]) {
     try {
-      if (/-group|@g\.us/.test(String(c.phone ?? ""))) continue;
+      if (ehGrupo(c.phone)) continue;
       const emp = await contextoDaEmpresa(c.channel_id);
       if (!atuaDeVerdade(cfg, emp, c.robo_ativo === true, true)) continue;
       const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;

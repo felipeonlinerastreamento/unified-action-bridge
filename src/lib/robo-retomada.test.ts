@@ -6,6 +6,7 @@ import {
   finalDoTelefone,
   historicoComOrientacao,
   motivoParaNaoRetomar,
+  ehGrupo,
   notaDaRetomada,
   precisaCobrarCliente,
   precisaRetomar,
@@ -88,6 +89,10 @@ describe("motivoParaNaoRetomar", () => {
     expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Ítalo / SeuInstalador" }, bloqueados)).toBe("contato do Seu Instalador");
     expect(motivoParaNaoRetomar({ phone: "5531988776655" }, new Map([["88776655", "equipe interna"]]))).toBe("equipe interna");
     expect(motivoParaNaoRetomar({ phone: "120363-group" }, bloqueados)).toBe("grupo");
+    // Formato da Z-API gravado no banco (18/12): id + hífen, ou número-timestamp.
+    expect(motivoParaNaoRetomar({ phone: "120363402025129913-", contact_name: "Envios dos correios" }, bloqueados)).toBe("grupo");
+    expect(motivoParaNaoRetomar({ phone: "553194730315-1592946780" }, bloqueados)).toBe("grupo");
+    expect(ehGrupo("5531999887766")).toBe(false);
     expect(motivoParaNaoRetomar({ phone: "5531911112222", status: "finalizado" }, bloqueados)).toBe("conversa finalizada");
   });
   test("operador desligou o robô neste atendimento", () => {
