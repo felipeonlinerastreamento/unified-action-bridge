@@ -13,7 +13,7 @@ export async function sincronizarComSeuInstalador(series: string[], situacao: Si
     const falhas = resultados.filter((r) => !r.ok);
     if (falhas.length === 0) toast.success(`Seu Instalador atualizado: ${rotuloSituacao(situacao)}.`);
     else {
-      const motivo = (m?: string) => (m === "not_found" ? "não está no estoque do Seu Instalador" : m === "not_at_base" ? "não está na base (com técnico ou em transferência)" : m || "erro");
+      const motivo = (m?: string) => (m === "not_found" ? "não está no estoque do Seu Instalador" : m === "not_at_base" ? "não está na base (com técnico ou em transferência)" : m === "ambiguous" ? "mais de um equipamento no Seu Instalador termina com esse número; ajuste lá" : m || "erro");
       toast.warning(`Não atualizou no Seu Instalador: ${falhas.map((f) => `${f.serie} (${motivo(f.motivo)})`).join("; ")}`);
     }
   } catch (e: any) {

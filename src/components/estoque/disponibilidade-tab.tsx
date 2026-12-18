@@ -96,6 +96,13 @@ export function DisponibilidadeTab() {
       const r = await sincronizar();
       if (r.novas) toast.success(`${r.novas} equipamento(s) entregue(s) na base pelo Seu Instalador.`);
       else if (avisar) toast.info("Nenhuma devolução nova no Seu Instalador.");
+      // Número cortado no Seu Instalador que não dá para casar sozinho com o número completo daqui.
+      const pendentes = [
+        ...(r.ambiguas ?? []).map((a) => `${a.equipamento} (mais de um termina assim: ${a.opcoes.join(", ")})`),
+        ...(r.semCorrespondencia ?? []).map((s) => `${s} (nenhum equipamento daqui termina assim)`),
+      ];
+      if (pendentes.length)
+        toast.warning(`Devolução recebida no Seu Instalador sem o número completo. Confira e lance à mão: ${pendentes.join("; ")}`, { duration: 15000 });
       if (r.novas) recarregar();
     } catch (e: any) {
       if (avisar) toast.error(e?.message ?? "Não foi possível consultar o Seu Instalador.");
