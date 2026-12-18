@@ -83,7 +83,10 @@ describe("motivoParaNaoRetomar", () => {
     expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Tec Sao Luiz-MA Nilton" }, bloqueados)).toBe("técnico");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Calebe / Seu Instalador" }, bloqueados)).toBe("contato do Seu Instalador");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Marcus / SEU INSTALADOR" }, bloqueados)).toBe("contato do Seu Instalador");
-    expect(motivoParaNaoRetomar({ phone: "5531911112222", outraEmpresa: "Seu Instalador" }, bloqueados)).toBe("canal de outra empresa");
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Guilherme | tecnico" }, bloqueados)).toBe("técnico");
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "TS - Planejamento Técnico | TS" }, bloqueados)).toBe("técnico");
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Ítalo / SeuInstalador" }, bloqueados)).toBe("contato do Seu Instalador");
+    expect(motivoParaNaoRetomar({ phone: "5531988776655" }, new Map([["88776655", "equipe interna"]]))).toBe("equipe interna");
     expect(motivoParaNaoRetomar({ phone: "120363-group" }, bloqueados)).toBe("grupo");
     expect(motivoParaNaoRetomar({ phone: "5531911112222", status: "finalizado" }, bloqueados)).toBe("conversa finalizada");
   });
@@ -93,6 +96,9 @@ describe("motivoParaNaoRetomar", () => {
   });
   test("cliente comum pode", () => {
     expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Tecnologia ABC", sector_name: "Agendamento" }, bloqueados)).toBeNull();
+    // Canal do Seu Instalador não fica de fora por si só (18/12): cliente comum de lá pode.
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Jander / Cliente MinasSat" }, bloqueados)).toBeNull();
+    expect(motivoParaNaoRetomar({ phone: "5531911112222", contact_name: "Assistência Técnica Silva" }, bloqueados)).toBe("técnico");
     expect(finalDoTelefone("(31) 9 9988-7766")).toBe("99887766");
   });
 });

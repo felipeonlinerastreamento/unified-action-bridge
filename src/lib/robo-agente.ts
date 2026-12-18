@@ -1003,16 +1003,14 @@ export type ConversaParaRetomar = {
   phone: string | null;
   contact_name?: string | null;
   sector_name?: string | null;
-  /** Canal de outra empresa do grupo (ex.: Seu Instalador, o lado dos técnicos). */
-  outraEmpresa?: string | null;
   status?: string | null;
 };
 
 /**
  * Por que o robô NÃO pode entrar sozinho nesta conversa (null = pode). Fica de fora quem não é cliente
- * esperando atendimento: grupos, o canal do Seu Instalador (técnicos), o setor Comercial, contatos que o
- * nome marca como técnico, e números do cadastro de técnicos, de fornecedores ou de oportunidades em
- * negociação (`bloqueados`, finais de 8 dígitos). Também respeita o operador que desligou o robô neste atendimento.
+ * esperando atendimento: grupos, o setor Comercial, contatos que o nome marca como técnico ou do Seu
+ * Instalador, e números do cadastro de técnicos, de fornecedores, da equipe ou de oportunidades em
+ * negociação (`bloqueados`, finais de 8 dígitos). Vale também no canal do Seu Instalador (18/12). Também respeita o operador que desligou o robô neste atendimento.
  */
 export function motivoParaNaoRetomar(
   c: ConversaParaRetomar,
@@ -1023,11 +1021,13 @@ export function motivoParaNaoRetomar(
   const fone = String(c.phone ?? "");
   if (/-group|@g\.us/.test(fone)) return "grupo";
   if (String(c.status ?? "") === "finalizado") return "conversa finalizada";
-  if (String(c.outraEmpresa ?? "").trim()) return "canal de outra empresa";
   if (normalizar(String(c.sector_name ?? "")) === "comercial") return "setor Comercial";
   if (/^\s*(t[eé]c|t[eé]cnico)(?![\p{L}])/iu.test(String(c.contact_name ?? ""))) return "técnico";
+  const nome = normalizar(String(c.contact_name ?? ""));
+  // "Guilherme | técnico", "TS - Planejamento Técnico": técnico em qualquer parte do nome (18/12).
+  if (/(^|[^\p{L}])tecnic[oa]s?($|[^\p{L}])/u.test(nome)) return "técnico";
   // Contatos salvos como "Nome / Seu Instalador" são técnicos e parceiros do Seu Instalador (18/12).
-  if (normalizar(String(c.contact_name ?? "")).includes("seu instalador")) return "contato do Seu Instalador";
+  if (nome.replace(/\s+/g, "").includes("seuinstalador")) return "contato do Seu Instalador";
   const final = finalDoTelefone(fone);
   if (!final) return "telefone curto";
   const lista = bloqueados.get(final);

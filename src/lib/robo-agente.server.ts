@@ -720,6 +720,9 @@ export async function processarAgente(chatId: string): Promise<void> {
     const manual = !!cfg.permite_teste_manual && chat.robo_ativo === true;
     const escuta = !emp.outra && !geral && !manual && !!cfg.observe_only;
     if (!geral && !manual && !escuta) return;
+    // Canal do Seu Instalador ligado pela chave: só clientes. Técnicos, parceiros, fornecedores e a equipe
+    // ficam com as pessoas (18/12). Onde o operador ligou o robô na conversa, vale a escolha dele.
+    if (emp.outra && !manual && motivoParaNaoRetomar({ ...chat, status: null }, await contatosQueNaoSaoClientes())) return;
 
     const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(chatId), chat.closed_at ? new Date(chat.closed_at).toISOString() : null);
     // Sem mensagem nova do cliente, só fala quando o operador pediu (ligou/devolveu com orientação).
@@ -1000,14 +1003,16 @@ async function contatosQueNaoSaoClientes(): Promise<Map<string, string>> {
     const f = finalDoTelefone(String(fone ?? ""));
     if (f && !mapa.has(f)) mapa.set(f, motivo);
   };
-  const [tec, forn, opp] = await Promise.all([
+  const [tec, forn, opp, equipe] = await Promise.all([
     db.from("chat_technicians").select("phone, contact_phone").limit(2000),
     db.from("purchase_supplier_contacts").select("phone").limit(2000),
     db.from("crm_opportunities").select("contact_phone").eq("status", "open").limit(5000),
+    db.from("profiles").select("telefone").not("telefone", "is", null).limit(2000),
   ]);
   for (const t of (tec.data ?? []) as any[]) { por(t.phone, "técnico cadastrado"); por(t.contact_phone, "técnico cadastrado"); }
   for (const f of (forn.data ?? []) as any[]) por(f.phone, "fornecedor");
   for (const o of (opp.data ?? []) as any[]) por(o.contact_phone, "oportunidade em negociação no Comercial");
+  for (const u of (equipe.data ?? []) as any[]) por(u.telefone, "equipe interna");
   return mapa;
 }
 
@@ -1035,7 +1040,8 @@ let ultimaRetomada = 0;
 /**
  * O robô volta (ou entra) sozinho: (1) cliente há X minutos sem resposta da equipe; (3) o operador entrou,
  * pausou o robô e saiu sem responder ao cliente por X minutos. Só no horário do robô, uma vez por espera,
- * fora técnicos, fornecedores, o Comercial em negociação e o canal do Seu Instalador. Roda a cada 5 minutos.
+ * fora técnicos, fornecedores, a equipe e o Comercial em negociação. No canal do Seu Instalador, só com a
+ * chave do canal ligada. Roda a cada 5 minutos.
  */
 async function retomarConversasEsperando(): Promise<void> {
   if (Date.now() - ultimaRetomada < 5 * 60_000) return;
@@ -1062,12 +1068,12 @@ async function retomarConversasEsperando(): Promise<void> {
       if (!empresas.has(key)) empresas.set(key, await contextoDaEmpresa(c.channel_id));
       const emp = empresas.get(key)!;
       const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
-      // Pré-filtro barato: grupos, Seu Instalador, Comercial, técnicos e fornecedores antes de ler mensagens.
-      if (motivoParaNaoRetomar({ ...c, outraEmpresa: emp.outra }, bloqueados)) continue;
+      // Pré-filtro barato: grupos, Comercial, técnicos, equipe e fornecedores antes de ler mensagens.
+      if (motivoParaNaoRetomar(c, bloqueados)) continue;
       // Só onde o robô pode falar de verdade: geral ligado, ou teste por conversa permitido (aí ele é ligado aqui).
       if (!atuaDeVerdade(cfg, emp, true, true)) continue;
       const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(c.id), c.closed_at ? new Date(c.closed_at).toISOString() : null);
-      if (motivoParaNaoRetomar({ ...c, outraEmpresa: emp.outra }, bloqueados, estado, mensagens[0]?.created_at ?? null)) continue;
+      if (motivoParaNaoRetomar(c, bloqueados, estado, mensagens[0]?.created_at ?? null)) continue;
       const roboLigado = c.robo_ativo === true || (!emp.outra && !!cfg.is_enabled && !cfg.observe_only);
       const r = precisaRetomar(mensagens, estado, roboLigado, { minutosEspera, minutosOperador });
       if (!r) continue;
@@ -1098,7 +1104,7 @@ export async function roboAtendeLigacao(chatId: string): Promise<void> {
   const emp = await contextoDaEmpresa(chat.channel_id);
   if (!atuaDeVerdade(cfg, emp, true, true)) return;
   // Conversa finalizada também vale: quem liga costuma estar começando um atendimento novo.
-  if (motivoParaNaoRetomar({ ...chat, status: null, outraEmpresa: emp.outra }, await contatosQueNaoSaoClientes(), agente, null)) return;
+  if (motivoParaNaoRetomar({ ...chat, status: null }, await contatosQueNaoSaoClientes(), agente, null)) return;
   if (agente.ligacao_em && Date.now() - Date.parse(agente.ligacao_em) < 10 * 60_000) return;
   const mensagens = await mensagensDaConversa(chatId);
   const meiaHora = new Date(Date.now() - 30 * 60_000).toISOString();
