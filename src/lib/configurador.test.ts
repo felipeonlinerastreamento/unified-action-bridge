@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   aguardaRetorno, aplicarVariaveis, intervaloValido, mensagensDoComando, progressoDaSequencia, situacaoDaSequencia, comandoServeModelo, dataSmsMarket, lerConsultaStatus, mesmoNumero, numeroParaSms,
-  partesSms, proximaSituacao, situacaoDoStatus, totaisPorSituacao,
+  lerSaldo, numeroSaldo, partesSms, proximaSituacao, situacaoDoStatus, totaisPorSituacao,
 } from "./configurador";
 
 describe("configurador: status", () => {
@@ -89,5 +89,25 @@ describe("configurador: sequência (uma linha = um SMS)", () => {
     expect(situacaoDaSequencia([e(1, "entregue"), e(2, "falha"), e(3, "falha")])).toBe("falha");
     expect(situacaoDaSequencia([e(1, "entregue"), e(2, "respondido"), e(3, "entregue")])).toBe("respondido");
     expect(progressoDaSequencia([e(1, "entregue"), e(2, "enviado"), e(3, "pendente")])).toEqual({ total: 3, saiu: 2, chegou: 1 });
+  });
+});
+
+describe("saldo da SMSMarket", () => {
+  test("formato da documentação", () => {
+    expect(lerSaldo({ success: true, responseCode: "200", sms: "7289", whatsapp: "606", expiration: "2027-03-30 23:59:59" }))
+      .toEqual({ sms: 7289, validade: "2027-03-30 23:59:59" });
+  });
+  test("milhar com ponto ou vírgula e decimal brasileiro", () => {
+    expect(numeroSaldo("7.289")).toBe(7289);
+    expect(numeroSaldo("7,289")).toBe(7289);
+    expect(numeroSaldo("1.234,00")).toBe(1234);
+    expect(numeroSaldo(15)).toBe(15);
+    expect(numeroSaldo("")).toBeNull();
+  });
+  test("dentro de data, em vetor ou com outro nome", () => {
+    expect(lerSaldo({ data: { sms: 10 } }).sms).toBe(10);
+    expect(lerSaldo([{ balance: "20" }]).sms).toBe(20);
+    expect(lerSaldo({ saldo: "30" }).sms).toBe(30);
+    expect(lerSaldo({ success: true }).sms).toBeNull();
   });
 });

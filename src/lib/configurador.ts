@@ -182,3 +182,31 @@ export function progressoDaSequencia(etapas: EtapaEnvio[]): { total: number; sai
     chegou: etapas.filter((e) => e.situacao === "entregue" || e.situacao === "respondido").length,
   };
 }
+
+/** Número de SMS vindo como 7289, "7289", "7.289", "7,289" ou "1.234,00". */
+export function numeroSaldo(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const t = v.trim().replace(/\s/g, "");
+  if (!t) return null;
+  if (/^\d{1,3}([.,]\d{3})+$/.test(t)) return Number(t.replace(/[.,]/g, ""));
+  const n = Number(t.includes(",") ? t.replace(/\./g, "").replace(",", ".") : t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Saldo de SMS e validade na resposta do `balance` (campos na raiz ou dentro de data/result/balance, ou num vetor). */
+export function lerSaldo(json: unknown): { sms: number | null; validade: string | null } {
+  const candidatos: any[] = [];
+  const juntar = (o: any) => { if (o && typeof o === "object") candidatos.push(...(Array.isArray(o) ? o : [o])); };
+  juntar(json);
+  for (const c of [...candidatos]) for (const k of ["data", "result", "balance", "saldo"]) juntar(c?.[k]);
+  for (const c of candidatos) {
+    for (const k of ["sms", "SMS", "saldo_sms", "saldoSms", "saldo", "balance", "credits", "creditos"]) {
+      if (c?.[k] !== undefined && (typeof c[k] !== "object" || c[k] === null)) {
+        const n = numeroSaldo(c[k]);
+        if (n !== null) return { sms: n, validade: c.expiration ? String(c.expiration) : c.validade ? String(c.validade) : null };
+      }
+    }
+  }
+  return { sms: null, validade: null };
+}
