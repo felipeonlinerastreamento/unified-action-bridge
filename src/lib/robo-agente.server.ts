@@ -62,6 +62,14 @@ import {
   type DecisaoAgente,
   type EstadoAgente,
   type MensagemConversa,
+  DIAS_NOVO_ATENDIMENTO,
+  finalDoTelefone,
+  motivoParaNaoRetomar,
+  precisaRetomar,
+  notaDaRetomada,
+  precisaCobrarCliente,
+  COBRANCA_TEXTO,
+  mensagemHumana,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import {
@@ -105,6 +113,16 @@ export type ConfigAgente = {
   permite_teste_manual?: boolean;
   /** Robô ligado no canal inteiro do Seu Instalador (outra empresa), sem habilitar conversa por conversa. */
   robo_seu_instalador_ativo?: boolean;
+  /** Horas de espera sem resposta da equipe para o robô entrar sozinho na conversa (vazio = desligado). */
+  robo_auto_ligar_horas?: number | null;
+  /** Minutos para o robô voltar quando o operador entrou e saiu sem responder ao cliente (vazio = desligado). */
+  robo_volta_operador_minutos?: number | null;
+  /** O robô puxa a conversa quando o cliente liga e recebe o aviso de que o número não aceita ligações. */
+  robo_atende_ligacao?: boolean;
+  /** Minutos sem resposta do cliente a uma pergunta do robô para ele cobrar uma vez (0 = desligado). */
+  follow_up_minutes?: number | null;
+  start_hour?: string | null;
+  end_hour?: string | null;
 };
 
 export function agenteDisponivel(cfg: ConfigAgente | null | undefined): boolean {
@@ -156,6 +174,8 @@ export async function agendarAgente(chatId: string, cfg: ConfigAgente, esperaMs?
 export async function processarAgentesPendentes(): Promise<number> {
   await escalarChamadasSemResposta().catch((e) => console.error("[robo-agente] escalonamento", e));
   await alertarUrgentesSemResposta().catch((e) => console.error("[robo-agente] urgentes", e));
+  await retomarConversasEsperando().catch((e) => console.error("[robo-agente] retomada", e));
+  await cobrarClientesSemResposta().catch((e) => console.error("[robo-agente] cobrança", e));
   const { data } = await db.from("zapi_chats").select("id, bot_state").not("bot_state->agente->pendente_ate", "is", null).limit(100);
   let n = 0;
   for (const c of (data ?? []) as any[]) {
@@ -470,7 +490,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
   const system = agendar
     ? `${systemBase}\n${promptAgendamento({ modoAgendamento: estado.modo === "agendamento", cfg: configAgendamento(cfg), hoje: hojeBrasilia() })}`
     : systemBase;
-  const conversa: any[] = historicoComOrientacao(historicoParaIa(mensagens), estado.orientacao)
+  const conversa: any[] = historicoComOrientacao(historicoParaIa(mensagens), estado.orientacao, estado.nota_unica)
     .map((m) => ({ role: m.role, content: m.content }));
   if (!conversa.length) return lerDecisao(null, null);
   for (let rodada = 0; rodada < RODADAS_MAX; rodada++) {
@@ -684,7 +704,9 @@ export async function processarAgente(chatId: string): Promise<void> {
     const { agente, chat } = await lerEstado(chatId);
     if (!chat || !agente.pendente_ate) return;
     if (Date.now() + 500 < Number(agente.pendente_ate)) return; // chegou mensagem nova: a rodada seguinte responde
-    let limpo: EstadoAgente = { ...agente, pendente_ate: null, forcar: false };
+    // Nota de uma rodada só (ligação, espera longa): usada nesta rodada e apagada do estado.
+    const notaUnica = agente.nota_unica ?? null;
+    let limpo: EstadoAgente = { ...agente, pendente_ate: null, forcar: false, nota_unica: null };
     await gravarEstado(chatId, limpo);
     if (!cfg || !agenteDisponivel(cfg)) return;
 
@@ -808,7 +830,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     const transferir = sobreRobo === "transferir";
     let decisao: DecisaoFinal = transferir
       ? { acao: "chamar_operador", motivo: "Cliente pediu para falar com um atendente", resumo: "", setor: null, mensagemAoCliente: avisoDeTransferencia(chatId) }
-      : await decidir(cfg, chat, mensagens, cliente, limpo, emp);
+      : await decidir(cfg, chat, mensagens, cliente, { ...limpo, nota_unica: notaUnica }, emp);
     if ((limpo.respostas ?? 0) >= max && decisao.acao === "responder") {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };
     }
@@ -940,7 +962,7 @@ export async function devolverAoRobo(chatId: string, modo?: "atendimento" | "age
   const cfg = await lerConfig();
   const { agente } = await lerEstado(chatId);
   const temOrientacao = !!String(orientacao ?? "").trim();
-  await gravarEstado(chatId, { ...agente, ...(modo ? { modo } : {}), orientacao: temOrientacao ? orientacao : (agente.orientacao ?? null), forcar: temOrientacao, pausado: false, chamou_operador: false, motivo: null, resumo: null, escalado_em: null, escalado_gestao_em: null, simulou_chamada_em: null, notificados: [], devolvido_em: new Date().toISOString(), respostas: 0 });
+  await gravarEstado(chatId, { ...agente, ...(modo ? { modo } : {}), orientacao: temOrientacao ? orientacao : (agente.orientacao ?? null), forcar: temOrientacao, pausado: false, chamou_operador: false, motivo: null, resumo: null, escalado_em: null, escalado_gestao_em: null, simulou_chamada_em: null, notificados: [], devolvido_em: new Date().toISOString(), respostas: 0, desligado_em: null });
   if (!cfg || !agenteDisponivel(cfg)) return;
   const mensagens = await mensagensDaConversa(chatId);
   if (clienteEsperandoResposta(mensagens) || temOrientacao) await agendarAgente(chatId, cfg, 1500);
@@ -949,7 +971,8 @@ export async function devolverAoRobo(chatId: string, modo?: "atendimento" | "age
 /** Robô desligado na conversa: esquece a orientação e a pausa. */
 export async function limparAgente(chatId: string): Promise<void> {
   const { agente } = await lerEstado(chatId);
-  await gravarEstado(chatId, { ...agente, orientacao: null, forcar: false, pendente_ate: null, pausado: false, chamou_operador: false, motivo: null, resumo: null });
+  // desligado_em: o robô não volta sozinho neste atendimento (o operador escolheu desligar).
+  await gravarEstado(chatId, { ...agente, orientacao: null, forcar: false, nota_unica: null, pendente_ate: null, pausado: false, chamou_operador: false, motivo: null, resumo: null, desligado_em: new Date().toISOString() });
 }
 
 /** Situação do robô na conversa para a tela (botão no topo do chat). */
@@ -957,4 +980,164 @@ export async function situacaoDoRoboNaConversa(chatId: string): Promise<{ pausad
   const { agente, chat } = await lerEstado(chatId);
   if (!chat) return { pausado: false, motivo: null, resumo: null };
   return situacaoAgente(agente, await mensagensDaConversa(chatId), chat.robo_ativo_em);
+}
+
+// ---------- O robô volta sozinho, ligação recebida e cobrança do cliente (18/12) ----------
+
+/** O robô fala de verdade com o cliente nesta conversa (geral ou ligado na conversa)? */
+function atuaDeVerdade(cfg: ConfigAgente, emp: ContextoEmpresa, roboAtivo: boolean, janela: boolean): boolean {
+  const geral = emp.outra ? !!cfg.robo_seu_instalador_ativo && janela : !!cfg.is_enabled && !cfg.observe_only;
+  return geral || (!!cfg.permite_teste_manual && roboAtivo);
+}
+
+/**
+ * Números que não são de clientes esperando atendimento (final de 8 dígitos → por quê): técnicos do
+ * cadastro do chat, contatos de fornecedores e oportunidades do Comercial em negociação.
+ */
+async function contatosQueNaoSaoClientes(): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  const por = (fone: unknown, motivo: string) => {
+    const f = finalDoTelefone(String(fone ?? ""));
+    if (f && !mapa.has(f)) mapa.set(f, motivo);
+  };
+  const [tec, forn, opp] = await Promise.all([
+    db.from("chat_technicians").select("phone, contact_phone").limit(2000),
+    db.from("purchase_supplier_contacts").select("phone").limit(2000),
+    db.from("crm_opportunities").select("contact_phone").eq("status", "open").limit(5000),
+  ]);
+  for (const t of (tec.data ?? []) as any[]) { por(t.phone, "técnico cadastrado"); por(t.contact_phone, "técnico cadastrado"); }
+  for (const f of (forn.data ?? []) as any[]) por(f.phone, "fornecedor");
+  for (const o of (opp.data ?? []) as any[]) por(o.contact_phone, "oportunidade em negociação no Comercial");
+  return mapa;
+}
+
+/** Nota interna na conversa para a equipe saber por que o robô entrou. */
+async function notaParaEquipe(chatId: string, texto: string): Promise<void> {
+  await db.from("zapi_messages").insert({ chat_id: chatId, from_me: true, is_whisper: true, text: texto, status: "sent" });
+}
+
+/** Liga o robô na conversa (quando precisa) e agenda a rodada com a nota de uma vez só. */
+async function entrarNaConversa(chat: any, cfg: ConfigAgente, extra: Partial<EstadoAgente>, ligar: boolean, esperaMs = 1500): Promise<void> {
+  const agora = new Date().toISOString();
+  if (ligar && chat.robo_ativo !== true) {
+    await db.from("zapi_chats").update({ robo_ativo: true, robo_ativo_por: null, robo_ativo_em: agora }).eq("id", chat.id);
+  }
+  const { agente } = await lerEstado(chat.id);
+  await gravarEstado(chat.id, {
+    ...agente, ...extra, forcar: true, pausado: false, chamou_operador: false, motivo: null, resumo: null,
+    escalado_em: null, escalado_gestao_em: null, simulou_chamada_em: null, notificados: [], devolvido_em: agora, respostas: 0,
+  });
+  await agendarAgente(chat.id, cfg, esperaMs);
+}
+
+let ultimaRetomada = 0;
+
+/**
+ * O robô volta (ou entra) sozinho: (1) cliente há X horas sem resposta da equipe; (3) o operador entrou,
+ * pausou o robô e saiu sem responder ao cliente por X minutos. Só no horário do robô, uma vez por espera,
+ * fora técnicos, fornecedores, o Comercial em negociação e o canal do Seu Instalador. Roda a cada 5 minutos.
+ */
+async function retomarConversasEsperando(): Promise<void> {
+  if (Date.now() - ultimaRetomada < 5 * 60_000) return;
+  ultimaRetomada = Date.now();
+  const cfg = await lerConfig();
+  if (!cfg || !agenteDisponivel(cfg)) return;
+  const horas = Number(cfg.robo_auto_ligar_horas ?? 0) || 0;
+  const minutosOperador = Number(cfg.robo_volta_operador_minutos ?? 0) || 0;
+  if (horas <= 0 && minutosOperador <= 0) return;
+  const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
+  if (!isWithinBotWindow(cfg as any)) return;
+  const { data } = await db.from("zapi_chats")
+    .select("id, channel_id, phone, contact_name, sector_name, status, assigned_to, bot_state, robo_ativo, robo_ativo_em, closed_at")
+    .neq("status", "finalizado")
+    .gte("last_message_at", new Date(Date.now() - DIAS_NOVO_ATENDIMENTO * 86_400_000).toISOString())
+    .order("last_message_at", { ascending: true }).limit(300);
+  const chats = (data ?? []) as any[];
+  if (!chats.length) return;
+  const bloqueados = await contatosQueNaoSaoClientes();
+  const empresas = new Map<string, ContextoEmpresa>();
+  for (const c of chats) {
+    try {
+      const key = String(c.channel_id ?? "");
+      if (!empresas.has(key)) empresas.set(key, await contextoDaEmpresa(c.channel_id));
+      const emp = empresas.get(key)!;
+      const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
+      // Pré-filtro barato: grupos, Seu Instalador, Comercial, técnicos e fornecedores antes de ler mensagens.
+      if (motivoParaNaoRetomar({ ...c, outraEmpresa: emp.outra }, bloqueados)) continue;
+      // Só onde o robô pode falar de verdade: geral ligado, ou teste por conversa permitido (aí ele é ligado aqui).
+      if (!atuaDeVerdade(cfg, emp, true, true)) continue;
+      const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(c.id), c.closed_at ? new Date(c.closed_at).toISOString() : null);
+      if (motivoParaNaoRetomar({ ...c, outraEmpresa: emp.outra }, bloqueados, estado, mensagens[0]?.created_at ?? null)) continue;
+      const roboLigado = c.robo_ativo === true || (!emp.outra && !!cfg.is_enabled && !cfg.observe_only);
+      const r = precisaRetomar(mensagens, estado, roboLigado, { horas, minutosOperador });
+      if (!r) continue;
+      const espera = r.minutos >= 120 ? `${Math.floor(r.minutos / 60)} h` : `${r.minutos} min`;
+      await notaParaEquipe(c.id, r.regra === "operador"
+        ? `🤖 O robô voltou à conversa: o cliente ficou ${espera} sem resposta depois que o atendente entrou.`
+        : `🤖 O robô entrou sozinho: o cliente estava há ${espera} sem resposta da equipe.`);
+      await entrarNaConversa(c, cfg, { retomou_de: r.desde, nota_unica: notaDaRetomada(r.regra, r.minutos) }, !cfg.is_enabled || !!cfg.observe_only);
+      await registrar(c, "", "sent", { detected_intent: r.regra === "operador" ? `Voltou sozinho: operador saiu sem responder (${espera})` : `Entrou sozinho: cliente sem resposta (${espera})` });
+    } catch (e) {
+      console.error("[robo-agente] retomada", c.id, e);
+    }
+  }
+}
+
+/**
+ * O cliente ligou e recebeu o aviso de que o número não aceita ligações: o robô já puxa a conversa e
+ * pergunta do que ele precisa. Fica de fora quem não é cliente (mesmas regras da retomada), conversa com
+ * atendente agindo agora, e ligações repetidas em 10 minutos. Chamado pelo webhook depois do aviso.
+ */
+export async function roboAtendeLigacao(chatId: string): Promise<void> {
+  const cfg = await lerConfig();
+  if (!cfg || !agenteDisponivel(cfg) || cfg.robo_atende_ligacao === false) return;
+  const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
+  if (!isWithinBotWindow(cfg as any)) return;
+  const { agente, chat } = await lerEstado(chatId);
+  if (!chat) return;
+  const emp = await contextoDaEmpresa(chat.channel_id);
+  if (!atuaDeVerdade(cfg, emp, true, true)) return;
+  // Conversa finalizada também vale: quem liga costuma estar começando um atendimento novo.
+  if (motivoParaNaoRetomar({ ...chat, status: null, outraEmpresa: emp.outra }, await contatosQueNaoSaoClientes(), agente, null)) return;
+  if (agente.ligacao_em && Date.now() - Date.parse(agente.ligacao_em) < 10 * 60_000) return;
+  const mensagens = await mensagensDaConversa(chatId);
+  const meiaHora = new Date(Date.now() - 30 * 60_000).toISOString();
+  // Atendente conversando agora: a ligação fica com ele.
+  if (mensagens.some((m) => mensagemHumana(m) && m.created_at > meiaHora)) return;
+  await entrarNaConversa(chat, cfg, { ligacao_em: new Date().toISOString(), nota_unica: notaDaRetomada("ligacao") }, !cfg.is_enabled || !!cfg.observe_only, 4000);
+  await registrar(chat, "📞 Ligação recebida", "sent", { detected_intent: "Puxou a conversa depois de uma ligação" });
+}
+
+/**
+ * Cobrança: o robô perguntou algo e o cliente não respondeu em `follow_up_minutes` (Configurações › Robô):
+ * manda uma vez "Conseguiu ver minha pergunta acima?". Só onde o robô fala de verdade, dentro do horário
+ * dele, sem pausa, por até 2 horas depois da pergunta.
+ */
+async function cobrarClientesSemResposta(): Promise<void> {
+  const cfg = await lerConfig();
+  const minutos = Number(cfg?.follow_up_minutes ?? 0) || 0;
+  if (!cfg || minutos <= 0 || !agenteDisponivel(cfg)) return;
+  const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
+  if (!isWithinBotWindow(cfg as any)) return;
+  const { data } = await db.from("zapi_chats")
+    .select("id, channel_id, phone, contact_name, sector_name, status, assigned_to, bot_state, robo_ativo, closed_at")
+    .neq("status", "finalizado")
+    .gte("last_message_at", new Date(Date.now() - 2 * 3600_000).toISOString())
+    .lte("last_message_at", new Date(Date.now() - minutos * 60_000).toISOString())
+    .limit(100);
+  for (const c of (data ?? []) as any[]) {
+    try {
+      if (/-group|@g\.us/.test(String(c.phone ?? ""))) continue;
+      const emp = await contextoDaEmpresa(c.channel_id);
+      if (!atuaDeVerdade(cfg, emp, c.robo_ativo === true, true)) continue;
+      const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
+      const de = precisaCobrarCliente(await mensagensDaConversa(c.id), estado, minutos);
+      if (!de) continue;
+      await gravarEstado(c.id, { ...estado, cobrou_de: de });
+      await enviarAoCliente(c, COBRANCA_TEXTO);
+      await registrar(c, "", "sent", { detected_intent: "Cobrança: cliente não respondeu à pergunta do robô", reply_text: COBRANCA_TEXTO });
+    } catch (e) {
+      console.error("[robo-agente] cobrança", c.id, e);
+    }
+  }
 }

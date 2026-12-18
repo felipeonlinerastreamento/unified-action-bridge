@@ -932,6 +932,7 @@ export function BotAutoReplyConfig() {
                     value={settings?.follow_up_minutes ?? 10}
                     onChange={(e) => patchSettings({ follow_up_minutes: Math.max(0, Number(e.target.value) || 0) })}
                   />
+                  <p className="text-xs text-muted-foreground">No modo conversa: o robô fez uma pergunta e o cliente não respondeu nesse tempo; ele cobra uma vez. 0 = não cobra.</p>
                 </div>
                 <div className="space-y-2">
                   <Label>Máximo de respostas por conversa</Label>

@@ -79,6 +79,16 @@ export type EstadoAgente = {
   alerta_urgente_de?: string | null;
   /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
   historico?: { empresa_id: string; texto: string | null; em: string } | null;
+  /** Nota interna de uma rodada só (ex.: "o cliente tentou ligar"); a rodada seguinte já não a vê. */
+  nota_unica?: string | null;
+  /** created_at da mensagem do cliente pela qual o robô já voltou sozinho à conversa (uma vez por espera). */
+  retomou_de?: string | null;
+  /** created_at da pergunta do robô pela qual ele já cobrou o cliente (uma cobrança por pergunta). */
+  cobrou_de?: string | null;
+  /** Quando um operador desligou o robô nesta conversa: o robô não volta sozinho neste atendimento. */
+  desligado_em?: string | null;
+  /** Quando o robô puxou a conversa depois de uma ligação recebida (uma vez a cada 10 minutos). */
+  ligacao_em?: string | null;
   /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */
   deslocamento?: {
     endereco: string; lat: number; lng: number; distanciaIdaKm: number; estimada: boolean;
@@ -692,10 +702,19 @@ export function lerOrientacao(v: unknown): string | null {
 export function historicoComOrientacao(
   historico: { role: "user" | "assistant"; content: string }[],
   orientacao: string | null | undefined,
+  notaUnica?: string | null,
 ): { role: "user" | "assistant"; content: string }[] {
   const h = historico.map((m) => ({ ...m }));
   const ultima = h[h.length - 1];
-  if (ultima && ultima.role === "user") return h;
+  const extra = String(notaUnica ?? "").trim();
+  if (ultima && ultima.role === "user") {
+    // Nota de uma rodada só (ex.: cliente tentou ligar, ficou horas sem resposta): vai junto da última mensagem do cliente.
+    if (extra) ultima.content = `${ultima.content}\n\n[Nota interna, não é do cliente: ${extra}]`;
+    return h;
+  }
+  if (extra) {
+    return [...h, { role: "user", content: `[Nota interna, não é do cliente: ${extra}${orientacao ? ` Objetivo: ${orientacao}` : ""}. Escreva a próxima mensagem ao cliente para seguir a partir daqui.]` }];
+  }
   const nota = `[Nota interna, não é do cliente: você assumiu a conversa agora${orientacao ? `. Objetivo: ${orientacao}` : ""}. Escreva a próxima mensagem ao cliente para seguir a partir daqui.]`;
   return [...h, { role: "user", content: nota }];
 }
@@ -881,4 +900,159 @@ export function respostaAoCumprimento(p: {
   const abre = `${periodo}${nome ? `, ${nome}` : ""}!`;
   const como = p.perguntouComoEsta ? (h % 2 ? " Tudo bem sim, e com você?" : " Tudo ótimo, e você?") : "";
   return `${abre}${como} ${pergunta}`;
+}
+
+// ---------- O robô volta sozinho, ligação recebida e cobrança do cliente (18/12) ----------
+
+/** Aviso automático do WhatsApp de que o número não aceita ligações (não é resposta da equipe). */
+export function avisoDeLigacao(texto: string | null | undefined): boolean {
+  return /nao aceita (as |a |nossas |nenhuma )?(ligac|chamad)/.test(normalizar(String(texto ?? "")));
+}
+
+/** Resposta de verdade da equipe: o robô, sussurros, mensagens automáticas e o aviso de ligação não contam. */
+export function respostaRealDaEquipe(m: MensagemConversa): boolean {
+  return respostaDaEquipe(m) && !avisoDeLigacao(m.text);
+}
+
+/**
+ * Desde quando o cliente espera resposta da equipe: horário da primeira mensagem do cliente depois da última
+ * resposta de verdade da equipe. Null quando ninguém espera: a última palavra foi da equipe, o cliente só
+ * confirmou ou agradeceu, ou o robô está conduzindo a conversa (última mensagem é do robô sem ter chamado ninguém).
+ */
+export function clienteSemRespostaDesde(
+  mensagens: MensagemConversa[],
+  estado?: EstadoAgente | null,
+): string | null {
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  if (!lista.length) return null;
+  let ultimaEquipe = -1;
+  lista.forEach((m, i) => { if (respostaRealDaEquipe(m)) ultimaEquipe = i; });
+  const depois = lista.slice(ultimaEquipe + 1);
+  const primeira = depois.find((m) => !m.from_me);
+  if (!primeira) return null;
+  const ultima = lista[lista.length - 1];
+  const esperando = !ultima.from_me
+    || avisoDeLigacao(ultima.text)
+    || (!!ultima.is_bot_message && !!estado?.pausado && !!estado?.chamou_operador);
+  if (!esperando) return null;
+  if (!ultima.from_me && fechamentoDoCliente(lista)) return null;
+  return primeira.created_at;
+}
+
+/** Pausas feitas por um operador que entrou ou assumiu a conversa (o robô pode voltar se ele sair sem resolver). */
+export function pausadoPeloOperador(estado: EstadoAgente | null | undefined): boolean {
+  const motivo = String(estado?.motivo ?? "");
+  return !!estado?.pausado && (motivo === "Operador entrou na conversa" || motivo === "Operador assumiu a conversa");
+}
+
+export type RetomadaConfig = {
+  /** Horas de espera sem resposta da equipe para o robô entrar sozinho (vazio ou 0 = desligado). */
+  horas?: number | null;
+  /** Minutos de espera para o robô voltar depois que o operador entrou e parou de responder (vazio ou 0 = desligado). */
+  minutosOperador?: number | null;
+};
+
+/**
+ * O robô deve voltar (ou entrar) sozinho nesta conversa? Devolve qual regra vale e desde quando o cliente espera.
+ * - "operador": o robô estava ligado, um operador entrou ou assumiu e saiu sem responder ao cliente por X minutos.
+ * - "espera": o cliente está há X horas sem resposta da equipe (robô desligado ou parado depois de chamar alguém).
+ * Uma vez por espera (`retomou_de`); esperas de mais de 3 dias são atendimento antigo e ficam de fora.
+ */
+export function precisaRetomar(
+  mensagens: MensagemConversa[],
+  estado: EstadoAgente | null | undefined,
+  roboLigado: boolean,
+  cfg: RetomadaConfig,
+  agora: Date = new Date(),
+): { regra: "operador" | "espera"; desde: string; minutos: number } | null {
+  const desde = clienteSemRespostaDesde(mensagens, estado);
+  if (!desde || estado?.retomou_de === desde) return null;
+  const minutos = Math.floor((agora.getTime() - Date.parse(desde)) / 60_000);
+  if (minutos > DIAS_NOVO_ATENDIMENTO * 24 * 60) return null;
+  const doOperador = Number(cfg.minutosOperador ?? 0) || 0;
+  if (roboLigado && doOperador > 0 && pausadoPeloOperador(estado) && minutos >= doOperador) {
+    return { regra: "operador", desde, minutos };
+  }
+  const horas = Number(cfg.horas ?? 0) || 0;
+  if (horas > 0 && minutos >= horas * 60) {
+    // Robô ligado e conversando normalmente não precisa ser "ligado": só entra se estiver desligado ou parado.
+    if (roboLigado && !estado?.pausado) return null;
+    return { regra: "espera", desde, minutos };
+  }
+  return null;
+}
+
+/** Nota interna para a rodada em que o robô volta sozinho. */
+export function notaDaRetomada(regra: "operador" | "espera" | "ligacao", minutos = 0): string {
+  if (regra === "ligacao") {
+    return "o cliente tentou ligar pelo WhatsApp e recebeu o aviso automático de que este número não aceita ligações. Cumprimente, diga que pode ajudar por aqui e pergunte em uma frase do que ele precisa, sem repetir o aviso. Se o assunto da conversa já estiver claro nas mensagens acima, siga a partir dele";
+  }
+  const espera = minutos >= 120 ? `${Math.floor(minutos / 60)} horas` : `${minutos} minutos`;
+  return regra === "operador"
+    ? `o atendente que estava nesta conversa saiu sem responder ao cliente, que espera há ${espera}. Peça desculpas pela demora em uma frase e siga o atendimento a partir do ponto em que parou`
+    : `o cliente está há ${espera} sem resposta da equipe. Peça desculpas pela demora em uma frase e siga o atendimento a partir do que ele pediu`;
+}
+
+/** Final de 8 dígitos do telefone (compara números com e sem DDI/9), ou null para números curtos. */
+export function finalDoTelefone(telefone: string | null | undefined): string | null {
+  const d = String(telefone ?? "").replace(/\D/g, "");
+  return d.length >= 8 ? d.slice(-8) : null;
+}
+
+export type ConversaParaRetomar = {
+  phone: string | null;
+  contact_name?: string | null;
+  sector_name?: string | null;
+  /** Canal de outra empresa do grupo (ex.: Seu Instalador, o lado dos técnicos). */
+  outraEmpresa?: string | null;
+  status?: string | null;
+};
+
+/**
+ * Por que o robô NÃO pode entrar sozinho nesta conversa (null = pode). Fica de fora quem não é cliente
+ * esperando atendimento: grupos, o canal do Seu Instalador (técnicos), o setor Comercial, contatos que o
+ * nome marca como técnico, e números do cadastro de técnicos, de fornecedores ou de oportunidades em
+ * negociação (`bloqueados`, finais de 8 dígitos). Também respeita o operador que desligou o robô neste atendimento.
+ */
+export function motivoParaNaoRetomar(
+  c: ConversaParaRetomar,
+  bloqueados: Map<string, string>,
+  estado?: EstadoAgente | null,
+  inicioDoAtendimento?: string | null,
+): string | null {
+  const fone = String(c.phone ?? "");
+  if (/-group|@g\.us/.test(fone)) return "grupo";
+  if (String(c.status ?? "") === "finalizado") return "conversa finalizada";
+  if (String(c.outraEmpresa ?? "").trim()) return "canal de outra empresa";
+  if (normalizar(String(c.sector_name ?? "")) === "comercial") return "setor Comercial";
+  if (/^\s*(t[eé]c|t[eé]cnico)(?![\p{L}])/iu.test(String(c.contact_name ?? ""))) return "técnico";
+  const final = finalDoTelefone(fone);
+  if (!final) return "telefone curto";
+  const lista = bloqueados.get(final);
+  if (lista) return lista;
+  if (estado?.desligado_em && (!inicioDoAtendimento || estado.desligado_em >= inicioDoAtendimento)) return "operador desligou o robô";
+  return null;
+}
+
+export const COBRANCA_TEXTO = "Conseguiu ver minha pergunta acima? Fico no aguardo para seguir com o seu atendimento.";
+
+/**
+ * O robô perguntou algo ao cliente e ele não respondeu em `minutos`: devolve o horário da pergunta (uma
+ * cobrança por pergunta). Só vale quando a última mensagem é do robô e termina em pergunta, e por até 2 horas.
+ */
+export function precisaCobrarCliente(
+  mensagens: MensagemConversa[],
+  estado: EstadoAgente | null | undefined,
+  minutos: number,
+  agora: Date = new Date(),
+): string | null {
+  if (!(minutos > 0) || estado?.pausado) return null;
+  const ultima = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
+  if (!ultima || !ultima.from_me || !ultima.is_bot_message) return null;
+  if (semAssinatura(String(ultima.text ?? "")).trim() === COBRANCA_TEXTO) return null;
+  if (!/\?[\s\p{Extended_Pictographic}\u{FE0F}]*$/u.test(semAssinatura(String(ultima.text ?? "")).trim())) return null;
+  if (estado?.cobrou_de === ultima.created_at) return null;
+  const passou = agora.getTime() - Date.parse(ultima.created_at);
+  if (passou < minutos * 60_000 || passou > 2 * 3600_000) return null;
+  return ultima.created_at;
 }

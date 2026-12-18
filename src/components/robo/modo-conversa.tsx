@@ -198,6 +198,40 @@ export function ModoConversaRobo({ settings, patchSettings }: Props) {
               <p className="text-xs text-muted-foreground">Pop-up de novo para o resto do setor (ou a gestão).</p>
             </div>
           </div>
+          <div className="space-y-3 rounded-md border p-3">
+            <Label>Quando o robô entra sozinho</Label>
+            <p className="text-xs text-muted-foreground">
+              Só no horário do robô e nunca em grupos, no canal do Seu Instalador, no setor Comercial, com técnicos
+              (cadastro ou nome começando com "Tec"), fornecedores ou contatos com oportunidade aberta no CRM.
+              Se um atendente desligar o robô na conversa, ele não volta sozinho naquele atendimento.
+            </p>
+            <div className="flex flex-wrap gap-6">
+              <div className="space-y-1">
+                <Label>Cliente sem resposta da equipe há (horas)</Label>
+                <Input type="number" min={0} max={72} step={0.5} className="w-28" placeholder="Desligado"
+                  value={settings?.robo_auto_ligar_horas ?? ""}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    patchSettings({ robo_auto_ligar_horas: e.target.value === "" || !(v > 0) ? null : Math.min(72, v) });
+                  }} />
+                <p className="text-xs text-muted-foreground">O robô liga na conversa, pede desculpas pela demora e segue. Vazio = desligado.</p>
+              </div>
+              <div className="space-y-1">
+                <Label>Atendente saiu sem responder há (min)</Label>
+                <Input type="number" min={0} max={600} className="w-28" placeholder="Desligado"
+                  value={settings?.robo_volta_operador_minutos ?? ""}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    patchSettings({ robo_volta_operador_minutos: e.target.value === "" || !(v > 0) ? null : Math.min(600, Math.max(15, Math.round(v))) });
+                  }} />
+                <p className="text-xs text-muted-foreground">O robô estava na conversa, o atendente entrou e o cliente ficou sem resposta. Mínimo 15.</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch checked={settings?.robo_atende_ligacao !== false} onCheckedChange={(v) => patchSettings({ robo_atende_ligacao: v })} />
+              <span className="text-sm">Puxar a conversa quando o cliente ligar e cair no aviso de que o número não aceita ligações</span>
+            </div>
+          </div>
           <AgendamentoRobo settings={settings} patchSettings={patchSettings} />
           <Ensinos />
           <div className="space-y-2">
