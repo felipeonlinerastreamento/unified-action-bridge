@@ -129,6 +129,35 @@ export async function listarArquivosPasta(pastaId: string, limite = 200): Promis
   return out.slice(0, limite);
 }
 
+/** Todas as subpastas (em qualquer nível) de uma pasta, com o pai de cada uma. */
+export async function listarSubpastas(raizId: string, limite = 3000): Promise<{ id: string; parentId: string | null; nome: string }[]> {
+  const out: { id: string; parentId: string | null; nome: string }[] = [];
+  const fila = [raizId];
+  while (fila.length && out.length < limite) {
+    const pai = fila.shift()!;
+    let pagina: string | undefined;
+    do {
+      const params = new URLSearchParams({
+        q: `'${pai.replace(/'/g, "\\'")}' in parents and trashed = false and mimeType = 'application/vnd.google-apps.folder'`,
+        fields: "nextPageToken, files(id,name)",
+        pageSize: "200",
+        includeItemsFromAllDrives: "true",
+        supportsAllDrives: "true",
+      });
+      if (pagina) params.set("pageToken", pagina);
+      const res = await driveFetch(`/drive/v3/files?${params}`);
+      if (!res.ok) await erroDrive(res, "listar subpastas");
+      const j: any = await res.json();
+      for (const f of (j?.files ?? []) as { id: string; name: string }[]) {
+        out.push({ id: f.id, parentId: pai, nome: f.name });
+        fila.push(f.id);
+      }
+      pagina = j?.nextPageToken;
+    } while (pagina);
+  }
+  return out;
+}
+
 /** Confere se a pasta existe e é acessível; devolve o nome. */
 export async function nomeDaPasta(pastaId: string): Promise<string> {
   const res = await driveFetch(`/drive/v3/files/${encodeURIComponent(pastaId)}?fields=id,name,mimeType&supportsAllDrives=true`);
