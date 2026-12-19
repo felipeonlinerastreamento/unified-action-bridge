@@ -182,6 +182,8 @@ export type ResultadoTeste = {
   rastreador: LeituraRastreador | null;
   /** Por que não leu o rastreador (sem acesso, não achou o equipamento…). */
   erroRastreador: string | null;
+  /** A plataforma respondeu, mas não há posição recente do equipamento (ainda não atualizou). */
+  semPosicao?: boolean;
   /** O que a CAN deve trazer e de onde veio essa referência. */
   esperado: { itens: string[]; fonte: string } | null;
   /** null = não há câmera cadastrada/encontrada para a placa. */
@@ -222,13 +224,17 @@ export function montarResposta(r: ResultadoTeste, agora = Date.now()): string {
   linhas.push("");
   const pendencias: string[] = [];
   const rt = r.rastreador;
-  if (!rt) {
+  // Sem posição atualizada: não mostra ignição nem CAN de posição antiga; pede LED e ignição e segue o teste.
+  const naoAtualizou = rt ? !comunicando(rt, agora) : r.semPosicao === true;
+  if (naoAtualizou) {
+    linhas.push(`⏳ A posição ainda não atualizou${rt?.ultimaEm ? ` (última ${haQuanto(rt.ultimaEm, agora)})` : ""}.`);
+    linhas.push("Confere o LED dos equipamentos e desliga e liga a ignição.");
+    pendencias.push("comunicação");
+  } else if (!rt) {
     linhas.push(`⚠️ Rastreador: ${r.erroRastreador ?? "não consegui ler a plataforma"}`);
     pendencias.push("rastreador");
   } else {
-    const com = comunicando(rt, agora);
-    linhas.push(`${com ? "✅" : "❌"} Comunicação: última posição ${haQuanto(rt.ultimaEm, agora)}`);
-    if (!com) pendencias.push("comunicação");
+    linhas.push(`✅ Comunicação: última posição ${haQuanto(rt.ultimaEm, agora)}`);
     if (rt.ignicao === true) linhas.push("✅ Ignição: ligada");
     else if (rt.ignicao === false) { linhas.push("❌ Ignição: aparece desligada"); pendencias.push("ignição"); }
     if (rt.can === null) linhas.push("ℹ️ CAN: essa plataforma não mostra a CAN por aqui");
@@ -252,7 +258,8 @@ export function montarResposta(r: ResultadoTeste, agora = Date.now()): string {
     if (!r.camera.online) pendencias.push("câmera");
   }
   linhas.push("");
-  if (rt && rt.ignicao === false) linhas.push("Liga a ignição e me manda \"ignição ligada\" que eu confiro de novo.");
+  if (naoAtualizou) linhas.push("Quando o LED mostrar comunicação, me manda \"ignição ligada\" que eu sigo com o teste.");
+  else if (rt && rt.ignicao === false) linhas.push("Liga a ignição e me manda \"ignição ligada\" que eu confiro de novo.");
   else if (pendencias.length) linhas.push("Confere esses pontos e me manda \"iniciar teste\" de novo. A equipe acompanha por aqui.");
   else linhas.push("Do lado da plataforma está tudo certo. A equipe confirma a liberação.");
   return linhas.join("\n");
