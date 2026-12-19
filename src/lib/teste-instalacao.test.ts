@@ -113,6 +113,21 @@ describe("montarResposta", () => {
     expect(t).toContain("❌ Ignição: aparece desligada");
     expect(t).toContain("Liga a ignição");
   });
+  test("posição antiga: avisa que não atualizou, sem ignição nem CAN", () => {
+    const t = montarResposta({ ...base, rastreador: { ...base.rastreador!, ultimaEm: new Date(AGORA - 3 * 3_600_000).toISOString(), ignicao: false } }, AGORA);
+    expect(t).toContain("⏳ A posição ainda não atualizou (última há 3 h).");
+    expect(t).toContain("Confere o LED dos equipamentos e desliga e liga a ignição.");
+    expect(t).toContain("me manda \"ignição ligada\" que eu sigo com o teste");
+    expect(t).not.toContain("Ignição: ");
+    expect(t).not.toContain("CAN");
+    expect(t).not.toContain("Liga a ignição e");
+  });
+  test("sem nenhuma posição recente", () => {
+    const t = montarResposta({ ...base, rastreador: null, semPosicao: true, erroRastreador: "a placa OPR2G64 não tem posição" }, AGORA);
+    expect(t).toContain("⏳ A posição ainda não atualizou.");
+    expect(t).toContain("LED");
+    expect(t).not.toContain("Rastreador:");
+  });
   test("sem leitura do rastreador", () => {
     const t = montarResposta({ ...base, rastreador: null, erroRastreador: "não achei o equipamento na YUV" }, AGORA);
     expect(t).toContain("⚠️ Rastreador: não achei o equipamento na YUV");

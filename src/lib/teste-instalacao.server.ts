@@ -63,6 +63,9 @@ export async function configTesteInstalacao(): Promise<ConfigTeste> {
   return cfg;
 }
 
+/** A plataforma respondeu, mas não tem posição recente do equipamento. */
+class SemPosicao extends Error {}
+
 // ------------------------------------------------------------------ Systemsat
 
 let tokenSsx: { valor: string; em: number } | null = null;
@@ -144,9 +147,8 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     if (registros.length) break;
   }
   if (!registros.length) {
-    throw new Error(ultimoStatus && ultimoStatus >= 400
-      ? `a Systemsat não devolveu posições da placa ${placa} (HTTP ${ultimoStatus})`
-      : `a placa ${placa} não tem posição nas últimas horas na Systemsat`);
+    if (ultimoStatus && ultimoStatus >= 400) throw new Error(`a Systemsat não devolveu posições da placa ${placa} (HTTP ${ultimoStatus})`);
+    throw new SemPosicao(`a placa ${placa} não tem posição nas últimas horas na Systemsat`);
   }
   const dic = await dicionarioSystemsat(c).catch(() => new Map<string, string>());
   const nomeados = nomearTelemetrias(registros, dic);
@@ -227,7 +229,7 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
   if (!r.ok) throw new Error(`a Movias respondeu com erro ${r.status}`);
   const lista = await r.json().catch(() => null);
   const itens = eventosMoviasDoEquipamento(Array.isArray(lista) ? lista : [], serie, placa);
-  if (!itens.length) throw new Error("a Movias não trouxe evento recente desse equipamento");
+  if (!itens.length) throw new SemPosicao("a Movias não trouxe evento recente desse equipamento");
   let ultimo: Record<string, any> | null = null;
   let ultimoEm = 0;
   for (const i of itens) {
@@ -343,7 +345,11 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
   const erros: string[] = [];
   for (const ler of ordem) {
     try { resultado.rastreador = await ler(); break; }
-    catch (e) { erros.push(e instanceof Error ? e.message : String(e)); if (plataforma) break; }
+    catch (e) {
+      erros.push(e instanceof Error ? e.message : String(e));
+      if (e instanceof SemPosicao) { resultado.semPosicao = true; if (plataforma) break; continue; }
+      if (plataforma) break;
+    }
   }
   if (!resultado.rastreador) resultado.erroRastreador = erros[0] ?? "não consegui ler a plataforma";
 
@@ -401,7 +407,7 @@ export async function processarTesteInstalacao(params: {
   catch (e) { console.warn("[teste-instalacao] falhou:", e); return false; }
 
   // Sem nenhum acesso a plataforma: avisa só a equipe (sussurro), uma vez por hora por conversa.
-  if (!r.resultado.rastreador && r.faltaAcesso.length && !r.resultado.camera) {
+  if (!r.resultado.rastreador && !r.resultado.semPosicao && r.faltaAcesso.length && !r.resultado.camera) {
     const ultNota = estado?.teste_instalacao?.nota_em ? Date.parse(estado.teste_instalacao.nota_em) : 0;
     if (Date.now() - ultNota > 3_600_000) {
       await db.from("zapi_messages").insert({ chat_id: chatId, from_me: true, is_whisper: true, text: notaSemAcesso(r.faltaAcesso), status: "sent" });
