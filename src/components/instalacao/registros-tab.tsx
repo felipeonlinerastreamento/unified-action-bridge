@@ -18,11 +18,12 @@ import { ColumnFilterHeader } from "@/components/data-table/column-filter-header
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
 import {
-  alternarInformacao, catalogosDoEquipamento, descricaoMaquina, hojeSaoPaulo, informacoesTexto, INFORMACOES_CAN,
+  alternarInformacao, buscarComSugestoes, catalogosDoEquipamento, descricaoMaquina, hojeSaoPaulo, informacoesTexto, INFORMACOES_CAN,
   limparTextos, PROTOCOLOS_CAN, TIPOS_MAQUINA, validarRegistro, type RegistroInstalacao,
 } from "@/lib/instalacao";
 import { AnexosInstalacao } from "./anexos-instalacao";
 import { useCatalogosInstalacao } from "./catalogos-tab";
+import { CampoBusca, SugestoesProximas } from "./busca-instalacao";
 
 const db = supabase as any;
 const SEM_CATALOGO = "__nenhum__";
@@ -76,7 +77,12 @@ export function RegistrosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
     { id: "catalogo", label: "Catálogo", value: (r) => (r.catalogo_id ? nomeCatalogo.get(r.catalogo_id) ?? "" : ""), defaultHidden: true },
     { id: "tecnico", label: "Técnico", value: (r) => r.tecnico },
   ], [nomeCatalogo]);
-  const tabela = useTableColumns("instalacao-registros", colunas, lista.data ?? []);
+  const [busca, setBusca] = useState("");
+  const resultado = useMemo(() => buscarComSugestoes(lista.data ?? [], busca, (r) => ({
+    marca: r.maquina_marca, modelo: r.maquina_modelo,
+    outros: [r.maquina_tipo, r.equipamento, r.placa, r.cliente, r.can_ponto, r.tecnico],
+  })), [lista.data, busca]);
+  const tabela = useTableColumns("instalacao-registros", colunas, resultado.exatos);
   const [aberto, setAberto] = useState<{ id: string | null; form: RegistroInstalacao } | null>(null);
 
   const salvar = useMutation({
@@ -134,6 +140,12 @@ export function RegistrosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
         <p className="text-sm text-muted-foreground">Cada instalação feita: a máquina, o equipamento, onde foi o ponto CAN e o que ele trouxe.</p>
         <Button size="sm" onClick={() => setAberto({ id: null, form: novo() })}><Plus className="h-4 w-4 mr-1" /> Nova instalação</Button>
       </div>
+      <CampoBusca valor={busca} onChange={setBusca} placeholder="Buscar máquina, equipamento, placa (ex.: Caterpillar 320)" />
+      {busca.trim() && resultado.exatos.length === 0 && !lista.isLoading && (
+        <SugestoesProximas consulta={busca} sugestoes={resultado.sugestoes} nome="instalação"
+          rotulo={(r) => descricaoMaquina(r)} detalhe={(r) => [r.equipamento, r.can_ponto].filter(Boolean).join(" · ")}
+          onAbrir={(r) => setAberto({ id: r.id, form: camposRegistro(r) })} />
+      )}
       <TableToolbar state={tabela} fileName="instalacoes-ponto-can" count={linhas.length} />
       <div className="rounded-md border max-h-[65vh] overflow-auto">
         <Table>

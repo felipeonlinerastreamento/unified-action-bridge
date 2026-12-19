@@ -18,7 +18,8 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
-import { limparTextos, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CatalogoInstalacao } from "@/lib/instalacao";
+import { buscarComSugestoes, limparTextos, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CamposBusca, type CatalogoInstalacao } from "@/lib/instalacao";
+import { CampoBusca, SugestoesProximas } from "./busca-instalacao";
 import { AnexosInstalacao } from "./anexos-instalacao";
 
 const db = supabase as any;
@@ -28,10 +29,20 @@ export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: strin
 const diaIso = (v?: string | null) => (v ? new Date(v).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) : null);
 const diaBr = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
 
+const maquinaDoCatalogo = (c: CatalogoInstalacao) => [c.maquina_marca, c.maquina_modelo].map((v) => (v ?? "").trim()).filter(Boolean).join(" ");
+
+/** O que a busca olha num catálogo: a máquina (ou o fabricante) e o equipamento, título e tipo. */
+export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
+  marca: c.maquina_marca || c.fabricante,
+  modelo: c.maquina_modelo,
+  outros: [c.maquina_marca ? c.fabricante : null, c.modelo, c.titulo, rotuloTipo(c.tipo)],
+});
+
 const COLUNAS: TableColumn<CatalogoLinha>[] = [
   { id: "tipo", label: "Tipo", value: (c) => rotuloTipo(c.tipo) },
   { id: "fabricante", label: "Fabricante", value: (c) => c.fabricante },
-  { id: "modelo", label: "Modelo", value: (c) => c.modelo },
+  { id: "maquina", label: "Máquina", value: (c) => maquinaDoCatalogo(c) },
+  { id: "modelo", label: "Equipamento", value: (c) => c.modelo },
   { id: "titulo", label: "Título", value: (c) => c.titulo },
   { id: "ativo", label: "Ativo", value: (c) => c.ativo },
   { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr },
@@ -50,16 +61,21 @@ export function useCatalogosInstalacao() {
 
 /** Só os campos que a tela edita (sem id, datas e autor). */
 function camposCatalogo(c: CatalogoInstalacao): CatalogoInstalacao {
-  return { tipo: c.tipo, fabricante: c.fabricante ?? "", modelo: c.modelo ?? "", titulo: c.titulo ?? "", descricao: c.descricao ?? "", link: c.link ?? "", ativo: c.ativo };
+  return {
+    tipo: c.tipo, fabricante: c.fabricante ?? "", modelo: c.modelo ?? "", titulo: c.titulo ?? "", descricao: c.descricao ?? "",
+    link: c.link ?? "", ativo: c.ativo, maquina_marca: c.maquina_marca ?? "", maquina_modelo: c.maquina_modelo ?? "",
+  };
 }
 
-const NOVO: CatalogoInstalacao = { tipo: "rastreador", fabricante: "", modelo: "", titulo: "", descricao: "", link: "", ativo: true };
+const NOVO: CatalogoInstalacao = { tipo: "rastreador", fabricante: "", modelo: "", titulo: "", descricao: "", link: "", ativo: true, maquina_marca: "", maquina_modelo: "" };
 
 export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const lista = useCatalogosInstalacao();
-  const tabela = useTableColumns("instalacao-catalogos", COLUNAS, lista.data ?? []);
+  const [busca, setBusca] = useState("");
+  const resultado = useMemo(() => buscarComSugestoes(lista.data ?? [], busca, camposBuscaCatalogo), [lista.data, busca]);
+  const tabela = useTableColumns("instalacao-catalogos", COLUNAS, resultado.exatos);
   const [aberto, setAberto] = useState<{ id: string | null; form: CatalogoInstalacao } | null>(null);
 
   const salvar = useMutation({
@@ -110,6 +126,12 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
         <p className="text-sm text-muted-foreground">Manuais de instalação por equipamento: passo a passo, ligações, PDF e fotos.</p>
         <Button size="sm" onClick={() => setAberto({ id: null, form: { ...NOVO } })}><Plus className="h-4 w-4 mr-1" /> Novo catálogo</Button>
       </div>
+      <CampoBusca valor={busca} onChange={setBusca} placeholder="Buscar máquina ou equipamento (ex.: Caterpillar 320, J-R12)" />
+      {busca.trim() && resultado.exatos.length === 0 && !lista.isLoading && (
+        <SugestoesProximas consulta={busca} sugestoes={resultado.sugestoes} nome="catálogo"
+          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo} detalhe={(c) => c.titulo}
+          onAbrir={(c) => setAberto({ id: c.id, form: camposCatalogo(c) })} />
+      )}
       <TableToolbar state={tabela} fileName="instalacao-catalogos" count={linhas.length} />
       <div className="rounded-md border max-h-[65vh] overflow-auto">
         <Table>
@@ -176,8 +198,18 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   <datalist id="instalacao-fabricantes">{fabricantes.map((f) => <option key={f} value={f} />)}</datalist>
                 </div>
                 <div className="space-y-1">
-                  <Label>Modelo do equipamento *</Label>
+                  <Label>Equipamento *</Label>
                   <Input value={aberto.form.modelo} onChange={(e) => set("modelo", e.target.value)} placeholder="Ex.: J-R12" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Máquina: marca (se o catálogo é de uma máquina)</Label>
+                  <Input value={aberto.form.maquina_marca ?? ""} onChange={(e) => set("maquina_marca", e.target.value)} placeholder="Ex.: Caterpillar" />
+                </div>
+                <div className="space-y-1">
+                  <Label>Máquina: modelo</Label>
+                  <Input value={aberto.form.maquina_modelo ?? ""} onChange={(e) => set("maquina_modelo", e.target.value)} placeholder="Ex.: 320" />
                 </div>
               </div>
               <div className="space-y-1">
