@@ -1,9 +1,10 @@
 // Aplicações › Instalação (migração 0163): catálogos de instalação e registro das instalações feitas,
 // com o ponto CAN de cada máquina e o que ele trouxe. Regras puras (sem React nem Supabase), testadas.
 
-export type TipoCatalogo = "rastreador" | "camera" | "telemetria" | "sensor" | "acessorio" | "outro";
+export type TipoCatalogo = "veiculo" | "rastreador" | "camera" | "telemetria" | "sensor" | "acessorio" | "outro";
 
 export const TIPOS_CATALOGO: { value: TipoCatalogo; label: string }[] = [
+  { value: "veiculo", label: "Máquina / veículo" },
   { value: "rastreador", label: "Rastreador" },
   { value: "camera", label: "Câmera" },
   { value: "telemetria", label: "Telemetria / CAN" },
@@ -82,11 +83,12 @@ export type CatalogoInstalacao = {
   id?: string;
   tipo: TipoCatalogo;
   fabricante?: string | null;
-  modelo: string;
+  modelo: string | null;
   titulo: string;
   descricao?: string | null;
   link?: string | null;
   ativo: boolean;
+  maquina_tipo?: string | null;
   /** Quando o catálogo é de uma máquina (ex.: Caterpillar 320), migração 0164. */
   maquina_marca?: string | null;
   maquina_modelo?: string | null;
@@ -107,7 +109,7 @@ export function validarRegistro(r: RegistroInstalacao): string[] {
 
 export function validarCatalogo(c: CatalogoInstalacao): string[] {
   const erros: string[] = [];
-  if (vazio(c.modelo)) erros.push("Informe o modelo do equipamento.");
+  if (vazio(c.modelo) && vazio(c.maquina_marca)) erros.push("Informe o equipamento ou a marca da máquina.");
   if (vazio(c.titulo)) erros.push("Dê um título ao catálogo.");
   if (!vazio(c.link) && !/^https?:\/\/\S+$/i.test(c.link!.trim())) erros.push("O link precisa começar com http:// ou https://.");
   return erros;
@@ -192,8 +194,19 @@ function numeros(s: string | null | undefined): number[] {
   return (normalizar(s).match(/\d+/g) ?? []).map(Number).filter((n) => Number.isFinite(n));
 }
 
+/** Nomes da mesma marca (CAT = Caterpillar, GM = Chevrolet, VW = Volkswagen…). */
+const APELIDOS_MARCA: string[][] = [
+  ["cat", "caterpillar"], ["gm", "chevrolet", "chevy"], ["vw", "volkswagen"], ["mercedes", "mercedes benz", "mb"],
+  ["john deere", "jd"], ["range rover", "land rover"], ["bobcat", "bob cat"], ["volvo ce", "volvo"],
+];
+function apelidos(marca: string): string[] {
+  const m = normalizar(marca).trim();
+  const grupo = APELIDOS_MARCA.find((g) => g.includes(m));
+  return grupo ? grupo.filter((x) => x !== m) : [];
+}
+
 function textoCompleto(c: CamposBusca): string {
-  return [c.marca, c.modelo, ...(c.outros ?? [])].map(normalizar).join(" ");
+  return [c.marca, ...apelidos(c.marca ?? ""), c.modelo, ...(c.outros ?? [])].map(normalizar).join(" ");
 }
 
 /** Todas as palavras da busca aparecem no item (sem diferenciar acento, hífen ou espaço). */
@@ -220,7 +233,7 @@ export function buscarComSugestoes<T>(itens: T[], consulta: string, campos: (t: 
   const pontuadas: Sugestao<T>[] = [];
   for (const item of itens) {
     const c = campos(item);
-    const marca = normalizar(c.marca);
+    const marca = [normalizar(c.marca), ...apelidos(c.marca ?? "")].filter(Boolean).join(" ");
     const texto = textoCompleto(c);
     const palavrasItem = texto.split(/[^a-z0-9]+/).filter(Boolean);
     const mesmaMarca = !!marca && palavras.some((p) => marca.includes(p) || (p.length >= 3 && marca.startsWith(p.slice(0, 3)) && p.startsWith(marca.slice(0, 3))));
@@ -244,4 +257,84 @@ export function buscarComSugestoes<T>(itens: T[], consulta: string, campos: (t: 
   }
   pontuadas.sort((a, b) => b.pontos - a.pontos);
   return { exatos: [], sugestoes: pontuadas.slice(0, max) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Catálogos do Google Drive (migração 0165): pasta 01 Online Rastreamento › 03 - Instalação › Catalogo,
+// organizada como Tipo / Marca / Modelo (Caminhão / Volvo / FH460). Cada pasta de modelo vira um
+// catálogo com o link da pasta; marcas sem modelos e as pastas soltas (Dicas, Empresa / X…) também.
+
+export const DRIVE_PASTA_CATALOGO = "12tb0p51WxR1GYtLqvce-FAMHw-iiMjrx";
+export const linkPastaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
+
+const TIPO_PASTA: Record<string, string> = {
+  carro: "Carro / utilitário",
+  caminhao: "Caminhão",
+  maquina: "Máquina pesada",
+  moto: "Moto",
+  onibus: "Ônibus",
+  van: "Van",
+  plataforma: "Plataforma",
+};
+const PASTAS_IGNORADAS = new Set(["nova pasta", "teste", "ffsdd"]);
+
+export type CatalogoDoDrive = {
+  tipo: TipoCatalogo;
+  maquina_tipo: string | null;
+  maquina_marca: string | null;
+  maquina_modelo: string | null;
+  fabricante: string | null;
+  modelo: string | null;
+  titulo: string;
+  descricao: string;
+};
+
+/**
+ * Catálogo que uma pasta do Drive representa, pelo caminho a partir da pasta Catalogo
+ * (["Maquina", "CAT", "Cat 320"]). null = pasta que não vira catálogo (subpasta de um modelo, "Nova pasta"…).
+ */
+export function catalogoDaPastaDrive(partes: string[], temSubpastas: boolean): CatalogoDoDrive | null {
+  const p = partes.map((s) => s.trim()).filter(Boolean);
+  if (!p.length || p.some((s) => PASTAS_IGNORADAS.has(normalizar(s)))) return null;
+  const caminho = `Pasta do Google Drive: Catalogo / ${p.join(" / ")}`;
+  const tipoMaquina = TIPO_PASTA[normalizar(p[0]).replace(/[^a-z]/g, "")];
+  if (tipoMaquina) {
+    if (p.length === 1 || p.length > 3) return null;
+    if (p.length === 2 && temSubpastas) return null; // a marca entra pelos modelos
+    const marca = p[1];
+    let modelo: string | null = p[2] ?? null;
+    // "CAT 313" dentro de CAT → "313"
+    if (modelo && normalizar(modelo).startsWith(`${normalizar(marca)} `)) modelo = modelo.slice(marca.length).trim() || modelo;
+    return {
+      tipo: "veiculo", maquina_tipo: tipoMaquina, maquina_marca: marca, maquina_modelo: modelo,
+      fabricante: null, modelo: null, titulo: [marca, modelo].filter(Boolean).join(" "), descricao: caminho,
+    };
+  }
+  if (normalizar(p[0]) === "empresa") {
+    if (p.length !== 2) return null;
+    return { tipo: "outro", maquina_tipo: null, maquina_marca: null, maquina_modelo: null, fabricante: p[1], modelo: null, titulo: `Empresa ${p[1]}`, descricao: caminho };
+  }
+  if (p.length !== 1) return null;
+  return { tipo: normalizar(p[0]) === "telemetria" ? "telemetria" : "outro", maquina_tipo: null, maquina_marca: null, maquina_modelo: null, fabricante: null, modelo: null, titulo: p[0], descricao: caminho };
+}
+
+export type PastaDrive = { id: string; parentId: string | null; nome: string };
+
+/** Caminho de cada pasta a partir da raiz (sem a raiz) e se ela tem subpastas. */
+export function arvorePastas(pastas: PastaDrive[], raizId: string): { id: string; partes: string[]; temSubpastas: boolean }[] {
+  const porId = new Map(pastas.map((p) => [p.id, p]));
+  const comFilhos = new Set(pastas.map((p) => p.parentId).filter(Boolean) as string[]);
+  const out: { id: string; partes: string[]; temSubpastas: boolean }[] = [];
+  for (const pasta of pastas) {
+    const partes: string[] = [];
+    let atual: PastaDrive | undefined = pasta;
+    let ok = false;
+    for (let i = 0; atual && i < 12; i++) {
+      partes.unshift(atual.nome);
+      if (atual.parentId === raizId) { ok = true; break; }
+      atual = atual.parentId ? porId.get(atual.parentId) : undefined;
+    }
+    if (ok) out.push({ id: pasta.id, partes, temSubpastas: comFilhos.has(pasta.id) });
+  }
+  return out;
 }

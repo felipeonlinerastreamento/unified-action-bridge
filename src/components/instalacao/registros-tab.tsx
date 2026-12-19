@@ -22,7 +22,7 @@ import {
   limparTextos, PROTOCOLOS_CAN, TIPOS_MAQUINA, validarRegistro, type RegistroInstalacao,
 } from "@/lib/instalacao";
 import { AnexosInstalacao } from "./anexos-instalacao";
-import { useCatalogosInstalacao } from "./catalogos-tab";
+import { nomeDoCatalogo, useCatalogosInstalacao } from "./catalogos-tab";
 import { CampoBusca, SugestoesProximas } from "./busca-instalacao";
 
 const db = supabase as any;
@@ -59,7 +59,7 @@ export function RegistrosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
       return (data ?? []) as RegistroLinha[];
     },
   });
-  const nomeCatalogo = useMemo(() => new Map((catalogos.data ?? []).map((c) => [c.id, `${c.modelo} — ${c.titulo}`])), [catalogos.data]);
+  const nomeCatalogo = useMemo(() => new Map((catalogos.data ?? []).map((c) => [c.id, nomeDoCatalogo(c)])), [catalogos.data]);
 
   const colunas = useMemo<TableColumn<RegistroLinha>[]>(() => [
     { id: "data", label: "Data", value: (r) => r.data_instalacao, kind: "date", optionLabel: diaBr },
@@ -259,7 +259,7 @@ export function RegistrosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value={SEM_CATALOGO}>Nenhum</SelectItem>
-                        {catalogosAtivos.map((c) => <SelectItem key={c.id} value={c.id}>{c.modelo} — {c.titulo}</SelectItem>)}
+                        {catalogosAtivos.map((c) => <SelectItem key={c.id} value={c.id}>{nomeDoCatalogo(c)}</SelectItem>)}
                       </SelectContent>
                     </Select>
                     {sugeridos.length > 0 && !aberto.form.catalogo_id && (

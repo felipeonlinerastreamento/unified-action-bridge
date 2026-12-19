@@ -1,7 +1,9 @@
 // Aplicações › Instalação › Catálogos: manual de instalação de cada equipamento (rastreador, câmera…).
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, ExternalLink, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { useServerFn } from "@tanstack/react-start";
+import { sincronizarCatalogosDrive } from "@/lib/instalacao.functions";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -24,7 +26,13 @@ import { AnexosInstalacao } from "./anexos-instalacao";
 
 const db = supabase as any;
 
-export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string };
+export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string; drive_id?: string | null; drive_caminho?: string | null };
+
+/** Nome curto do catálogo: a máquina, ou o equipamento, mais o título quando diferente. */
+export function nomeDoCatalogo(c: CatalogoInstalacao): string {
+  const base = maquinaDoCatalogo(c) || (c.modelo ?? "");
+  return base && base !== c.titulo ? `${base} — ${c.titulo}` : c.titulo;
+}
 
 const diaIso = (v?: string | null) => (v ? new Date(v).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) : null);
 const diaBr = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
@@ -35,16 +43,18 @@ const maquinaDoCatalogo = (c: CatalogoInstalacao) => [c.maquina_marca, c.maquina
 export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
   marca: c.maquina_marca || c.fabricante,
   modelo: c.maquina_modelo,
-  outros: [c.maquina_marca ? c.fabricante : null, c.modelo, c.titulo, rotuloTipo(c.tipo)],
+  outros: [c.maquina_marca ? c.fabricante : null, c.modelo, c.titulo, rotuloTipo(c.tipo), c.maquina_tipo],
 });
 
 const COLUNAS: TableColumn<CatalogoLinha>[] = [
   { id: "tipo", label: "Tipo", value: (c) => rotuloTipo(c.tipo) },
   { id: "fabricante", label: "Fabricante", value: (c) => c.fabricante },
+  { id: "maquina_tipo", label: "Tipo de máquina", value: (c) => c.maquina_tipo },
   { id: "maquina", label: "Máquina", value: (c) => maquinaDoCatalogo(c) },
   { id: "modelo", label: "Equipamento", value: (c) => c.modelo },
   { id: "titulo", label: "Título", value: (c) => c.titulo },
-  { id: "ativo", label: "Ativo", value: (c) => c.ativo },
+  { id: "origem", label: "Origem", value: (c) => (c.drive_id ? "Google Drive" : "Cadastrado aqui") },
+  { id: "ativo", label: "Ativo", value: (c) => c.ativo, defaultHidden: true },
   { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr },
 ];
 
@@ -63,11 +73,11 @@ export function useCatalogosInstalacao() {
 function camposCatalogo(c: CatalogoInstalacao): CatalogoInstalacao {
   return {
     tipo: c.tipo, fabricante: c.fabricante ?? "", modelo: c.modelo ?? "", titulo: c.titulo ?? "", descricao: c.descricao ?? "",
-    link: c.link ?? "", ativo: c.ativo, maquina_marca: c.maquina_marca ?? "", maquina_modelo: c.maquina_modelo ?? "",
+    link: c.link ?? "", ativo: c.ativo, maquina_tipo: c.maquina_tipo ?? "", maquina_marca: c.maquina_marca ?? "", maquina_modelo: c.maquina_modelo ?? "",
   };
 }
 
-const NOVO: CatalogoInstalacao = { tipo: "rastreador", fabricante: "", modelo: "", titulo: "", descricao: "", link: "", ativo: true, maquina_marca: "", maquina_modelo: "" };
+const NOVO: CatalogoInstalacao = { tipo: "rastreador", fabricante: "", modelo: "", titulo: "", descricao: "", link: "", ativo: true, maquina_tipo: "", maquina_marca: "", maquina_modelo: "" };
 
 export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) {
   const { user } = useAuth();
@@ -116,6 +126,17 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
     onError: (e: any) => toast.error(e?.message ?? "Falha ao excluir."),
   });
 
+  const sincronizar = useServerFn(sincronizarCatalogosDrive);
+  const drive = useMutation({
+    mutationFn: () => sincronizar(),
+    onSuccess: (r) => {
+      if (!r.ok) { toast.error(r.motivo); return; }
+      toast.success(r.novos ? `${r.novos} catálogo(s) novo(s) do Drive.` : "Catálogos em dia com o Drive.");
+      qc.invalidateQueries({ queryKey: ["instalacao-catalogos"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falha ao ler o Drive."),
+  });
+
   const set = (k: keyof CatalogoInstalacao, v: any) => setAberto((a) => (a ? { ...a, form: { ...a.form, [k]: v } } : a));
   const fabricantes = useMemo(() => Array.from(new Set((lista.data ?? []).map((c) => c.fabricante).filter(Boolean) as string[])).sort(), [lista.data]);
   const linhas = tabela.filteredRows;
@@ -123,13 +144,18 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Manuais de instalação por equipamento: passo a passo, ligações, PDF e fotos.</p>
-        <Button size="sm" onClick={() => setAberto({ id: null, form: { ...NOVO } })}><Plus className="h-4 w-4 mr-1" /> Novo catálogo</Button>
+        <p className="text-sm text-muted-foreground">Manuais de instalação por máquina ou equipamento. Os da pasta Catalogo do Google Drive abrem direto na pasta.</p>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" disabled={drive.isPending} onClick={() => drive.mutate()} title="Traz as pastas novas da pasta Catalogo do Google Drive">
+            {drive.isPending ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />} Atualizar do Drive
+          </Button>
+          <Button size="sm" onClick={() => setAberto({ id: null, form: { ...NOVO } })}><Plus className="h-4 w-4 mr-1" /> Novo catálogo</Button>
+        </div>
       </div>
       <CampoBusca valor={busca} onChange={setBusca} placeholder="Buscar máquina ou equipamento (ex.: Caterpillar 320, J-R12)" />
       {busca.trim() && resultado.exatos.length === 0 && !lista.isLoading && (
         <SugestoesProximas consulta={busca} sugestoes={resultado.sugestoes} nome="catálogo"
-          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo} detalhe={(c) => c.titulo}
+          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo || c.titulo} detalhe={(c) => c.maquina_tipo || c.titulo}
           onAbrir={(c) => setAberto({ id: c.id, form: camposCatalogo(c) })} />
       )}
       <TableToolbar state={tabela} fileName="instalacao-catalogos" count={linhas.length} />
@@ -198,13 +224,17 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   <datalist id="instalacao-fabricantes">{fabricantes.map((f) => <option key={f} value={f} />)}</datalist>
                 </div>
                 <div className="space-y-1">
-                  <Label>Equipamento *</Label>
-                  <Input value={aberto.form.modelo} onChange={(e) => set("modelo", e.target.value)} placeholder="Ex.: J-R12" />
+                  <Label>Equipamento</Label>
+                  <Input value={aberto.form.modelo ?? ""} onChange={(e) => set("modelo", e.target.value)} placeholder="Ex.: J-R12" />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <Label>Máquina: marca (se o catálogo é de uma máquina)</Label>
+                  <Label>Tipo de máquina</Label>
+                  <Input value={aberto.form.maquina_tipo ?? ""} onChange={(e) => set("maquina_tipo", e.target.value)} placeholder="Ex.: Máquina pesada" />
+                </div>
+                <div className="space-y-1">
+                  <Label>Máquina: marca</Label>
                   <Input value={aberto.form.maquina_marca ?? ""} onChange={(e) => set("maquina_marca", e.target.value)} placeholder="Ex.: Caterpillar" />
                 </div>
                 <div className="space-y-1">

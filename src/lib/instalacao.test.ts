@@ -129,3 +129,52 @@ describe("Instalação — busca com sugestões", () => {
     assert.deepEqual(termosBusca("Caterpillar 320-D"), ["caterpillar", "320", "d"]);
   });
 });
+
+import { arvorePastas, catalogoDaPastaDrive, linkPastaDrive } from "./instalacao";
+
+describe("Instalação — catálogos do Google Drive", () => {
+  test("pasta de modelo vira catálogo da máquina, tirando a marca repetida do nome", () => {
+    const c = catalogoDaPastaDrive(["Maquina", "CAT", "Cat 320"], false)!;
+    assert.equal(c.tipo, "veiculo");
+    assert.equal(c.maquina_tipo, "Máquina pesada");
+    assert.equal(c.maquina_marca, "CAT");
+    assert.equal(c.maquina_modelo, "320");
+    assert.equal(c.titulo, "CAT 320");
+    assert.equal(catalogoDaPastaDrive(["Caminhão", "Volvo", "FH460"], false)!.maquina_tipo, "Caminhão");
+  });
+  test("marca sem modelos vira catálogo; marca com modelos não; subpasta do modelo não", () => {
+    assert.equal(catalogoDaPastaDrive(["Caminhão", "Foton"], false)!.titulo, "Foton");
+    assert.equal(catalogoDaPastaDrive(["Caminhão", "Volvo"], true), null);
+    assert.equal(catalogoDaPastaDrive(["Caminhão", "Volvo", "FH460", "2020"], false), null);
+    assert.equal(catalogoDaPastaDrive(["Caminhão"], true), null);
+  });
+  test("Nova pasta e Teste ficam de fora; Empresa e Dicas entram", () => {
+    assert.equal(catalogoDaPastaDrive(["Carro", "Caoa", "Nova pasta"], false), null);
+    assert.equal(catalogoDaPastaDrive(["Carro", "Teste"], false), null);
+    assert.equal(catalogoDaPastaDrive(["Empresa", "Creare"], false)!.titulo, "Empresa Creare");
+    assert.equal(catalogoDaPastaDrive(["Dicas"], false)!.titulo, "Dicas");
+    assert.equal(catalogoDaPastaDrive(["Telemetria"], false)!.tipo, "telemetria");
+  });
+  test("árvore de pastas monta o caminho a partir da raiz", () => {
+    const arv = arvorePastas([
+      { id: "m", parentId: "R", nome: "Maquina" },
+      { id: "cat", parentId: "m", nome: "CAT" },
+      { id: "320", parentId: "cat", nome: "Cat 320" },
+      { id: "solta", parentId: "X", nome: "Outra" },
+    ], "R");
+    const c320 = arv.find((a) => a.id === "320")!;
+    assert.deepEqual(c320.partes, ["Maquina", "CAT", "Cat 320"]);
+    assert.equal(c320.temSubpastas, false);
+    assert.equal(arv.find((a) => a.id === "cat")!.temSubpastas, true);
+    assert.equal(arv.some((a) => a.id === "solta"), false);
+    assert.equal(linkPastaDrive("abc"), "https://drive.google.com/drive/folders/abc");
+  });
+  test("busca por Caterpillar 320 acha a pasta CAT / 320 (CAT = Caterpillar)", () => {
+    const itens = [{ marca: "CAT", modelo: "320" }, { marca: "CAT", modelo: "313" }, { marca: "Volvo", modelo: "FH460" }];
+    const r = buscarComSugestoes(itens, "Caterpillar 320", (i) => ({ marca: i.marca, modelo: i.modelo }));
+    assert.deepEqual(r.exatos.map((i) => i.modelo), ["320"]);
+    const r2 = buscarComSugestoes(itens, "Caterpillar 315", (i) => ({ marca: i.marca, modelo: i.modelo }));
+    assert.equal(r2.sugestoes[0].item.modelo, "313");
+    assert.equal(r2.sugestoes[0].item.marca, "CAT");
+  });
+});
