@@ -27,7 +27,7 @@ export const integracaoTesteInstalacao = createServerFn({ method: "POST" })
 export const salvarCredenciaisTesteInstalacao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({
-    plataforma: z.enum(["systemsat", "yuv"]),
+    plataforma: z.enum(["systemsat", "yuv", "movias"]),
     apagar: z.boolean().default(false),
     usuario: z.string().trim().max(300).default(""),
     senha: z.string().trim().max(500).default(""),
@@ -43,7 +43,9 @@ export const salvarCredenciaisTesteInstalacao = createServerFn({ method: "POST" 
     const db = await adminDb();
     const pares: [string, string][] = data.plataforma === "systemsat"
       ? [["SYSTEMSAT_USUARIO", data.usuario], ["SYSTEMSAT_SENHA", data.senha], ["SYSTEMSAT_HASH_AUTH", data.hashAuth], ["SYSTEMSAT_HASH_CODE", data.hashCode], ["SYSTEMSAT_URL", data.url]]
-      : [["YUV_TOKEN", data.token]];
+      : data.plataforma === "movias"
+        ? [["MOVIAS_USUARIO", data.usuario], ["MOVIAS_SENHA", data.senha]]
+        : [["YUV_TOKEN", data.token]];
     if (data.apagar) {
       const { error } = await db.from("integracoes_segredos").delete().in("chave", pares.map(([k]) => k));
       if (error) throw new Error(`Não foi possível apagar (${error.message}).`);
@@ -56,4 +58,37 @@ export const salvarCredenciaisTesteInstalacao = createServerFn({ method: "POST" 
     const { limparCacheTesteInstalacao, statusTesteInstalacao } = await import("@/lib/teste-instalacao.server");
     limparCacheTesteInstalacao();
     return statusTesteInstalacao();
+  });
+
+async function equipeAtiva(context: any) {
+  const { data } = await context.supabase.from("profiles").select("is_active").eq("user_id", context.userId).maybeSingle();
+  if (data && data.is_active === false) throw new Error("Usuário inativo.");
+}
+
+/** Situação do teste de instalação na conversa (botão no topo do chat da Central). */
+export const testeInstalacaoDaConversaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ chatId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await equipeAtiva(context);
+    const db = await adminDb();
+    const { data: chat } = await db.from("zapi_chats").select("teste_instalacao_ativo, teste_instalacao_em, channel_id").eq("id", data.chatId).maybeSingle();
+    if (!chat) return { disponivel: false, ativo: false, em: null as string | null };
+    const { data: canal } = await db.from("channels").select("empresa").eq("id", chat.channel_id).maybeSingle();
+    return { disponivel: !String(canal?.empresa ?? "").trim(), ativo: chat.teste_instalacao_ativo === true, em: (chat.teste_instalacao_em ?? null) as string | null };
+  });
+
+/** Liga/desliga o teste de instalação na conversa. Qualquer pessoa ativa da equipe com acesso à conversa. */
+export const definirTesteInstalacaoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ chatId: z.string().uuid(), ativo: z.boolean() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await equipeAtiva(context);
+    const { supabase, userId } = context as any;
+    // Só quem enxerga a conversa (RLS da Central) pode ligar.
+    const { data: visivel } = await supabase.from("zapi_chats").select("id").eq("id", data.chatId).maybeSingle();
+    if (!visivel) throw new Error("Conversa não encontrada.");
+    const { definirTesteNaConversa } = await import("@/lib/teste-instalacao.server");
+    await definirTesteNaConversa(data.chatId, data.ativo, userId);
+    return { ok: true };
   });

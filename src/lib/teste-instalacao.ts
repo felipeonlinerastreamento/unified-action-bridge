@@ -159,7 +159,7 @@ export function compararCan(esperado: string[], recebido: string[]): { ok: strin
 // ------------------------------------------------------------------ resposta
 
 export type LeituraRastreador = {
-  plataforma: "Systemsat" | "YUV";
+  plataforma: "Systemsat" | "YUV" | "Movias";
   /** Hora da última posição/comunicação (ISO). */
   ultimaEm: string | null;
   online: boolean | null;
@@ -264,9 +264,10 @@ export function notaSemAcesso(faltando: string[]): string {
 }
 
 /** Plataforma do rastreador pelo cadastro do GSystem ("Foco Na Via" é a YUV). */
-export function plataformaDoCadastro(p: string | null | undefined): "systemsat" | "yuv" | null {
+export function plataformaDoCadastro(p: string | null | undefined): "systemsat" | "yuv" | "movias" | null {
   const n = semAcento(String(p ?? ""));
   if (/systemsat|ssx/.test(n)) return "systemsat";
+  if (/movias/.test(n)) return "movias";
   if (/yuv|juve|foco\s*na\s*via/.test(n)) return "yuv";
   return null;
 }
@@ -282,4 +283,24 @@ export function variantesId(id: string): string[] {
 /** Modelos de câmera conhecidos (para achar a câmera da placa no GSystem). */
 export function ehCamera(modelo: string | null | undefined): boolean {
   return /(^|[^a-z])(jc4\d\d|jc181|g40|dashcam|c[aâ]mera|mdvr|ad\s?plus)/i.test(String(modelo ?? ""));
+}
+
+/** Data da Movias ("dd/mm/aaaa hh:mm:ss", em UTC) → ISO; null quando não reconhece. */
+export function dataMovias(v: unknown): string | null {
+  const m = String(v ?? "").trim().match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5], +m[6])).toISOString();
+}
+
+/** Itens de /ws/v1/tracking/receiver da Movias que são do equipamento (série) ou da placa. */
+export function eventosMoviasDoEquipamento(itens: Record<string, any>[], serie: string | null, placa: string | null): Record<string, any>[] {
+  const series = new Set(variantesId(serie ?? "").map((x) => x.replace(/[^0-9A-Z]/g, "")));
+  const alvo = String(placa ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return itens.filter((i) => {
+    const s = String(i?.device?.serial ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+    const sSem = s.replace(/^0+(?=\d)/, "");
+    if (s && (series.has(s) || series.has(sSem))) return true;
+    const p = String(i?.licensePlate ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    return !!alvo && !!p && p.includes(alvo);
+  });
 }

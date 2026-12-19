@@ -6,10 +6,10 @@
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
-  achatar, acharToken, dicionarioTelemetrias, maiorLista, nomearTelemetrias, ultimaPosicao,
+  achatar, acharToken, dicionarioTelemetrias, ignicaoDe, maiorLista, nomearTelemetrias, ultimaPosicao,
 } from "@/lib/systemsat";
 import {
-  ASSINATURA_TESTE, conversaDeTecnico, decidirTeste, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
+  ASSINATURA_TESTE, dataMovias, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
   plataformaDoCadastro, variantesId, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
@@ -18,11 +18,13 @@ const db: any = supabaseAdmin;
 
 export const CHAVES_TESTE_INSTALACAO = [
   "SYSTEMSAT_USUARIO", "SYSTEMSAT_SENHA", "SYSTEMSAT_HASH_AUTH", "SYSTEMSAT_HASH_CODE", "SYSTEMSAT_URL", "YUV_TOKEN",
+  "MOVIAS_USUARIO", "MOVIAS_SENHA",
 ] as const;
 
 export type ConfigTeste = {
   systemsat: { url: string; usuario: string; senha: string; hashAuth: string; hashCode: string | null } | null;
   yuvToken: string | null;
+  movias: { usuario: string; senha: string } | null;
   origem: "ambiente" | "integracoes" | "nenhuma";
 };
 
@@ -32,6 +34,7 @@ export function limparCacheTesteInstalacao() {
   cacheCfg = null;
   tokenSsx = null;
   dicSsx = null;
+  tokenMovias = null;
 }
 
 export async function configTesteInstalacao(): Promise<ConfigTeste> {
@@ -53,6 +56,7 @@ export async function configTesteInstalacao(): Promise<ConfigTeste> {
       }
       : null,
     yuvToken: v.YUV_TOKEN || null,
+    movias: v.MOVIAS_USUARIO && v.MOVIAS_SENHA ? { usuario: v.MOVIAS_USUARIO, senha: v.MOVIAS_SENHA } : null,
     origem,
   };
   cacheCfg = { em: Date.now(), cfg };
@@ -199,6 +203,49 @@ async function yuvDaPlaca(token: string, placa: string | null, imei: string | nu
   return achados;
 }
 
+// ------------------------------------------------------------------ Movias
+
+let tokenMovias: { valor: string; em: number } | null = null;
+
+async function loginMovias(c: NonNullable<ConfigTeste["movias"]>): Promise<string> {
+  if (tokenMovias && Date.now() - tokenMovias.em < 30 * 60_000) return tokenMovias.valor;
+  const { moviasLogin } = await import("@/lib/ge/api-sync.server");
+  try {
+    const t = await moviasLogin("https://www.movias.com.br", c.usuario, c.senha);
+    tokenMovias = { valor: t, em: Date.now() };
+    return t;
+  } catch (e) {
+    throw new Error(/401/.test(String(e)) ? "a Movias recusou o usuário e a senha da API" : "não consegui entrar na API da Movias");
+  }
+}
+
+/** Último evento do equipamento na lista de eventos recebidos pela conta da Movias. */
+async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | null, placa: string | null): Promise<LeituraRastreador> {
+  const tok = await loginMovias(c);
+  const r = await comTempo(fetch("https://www.movias.com.br:8443/ws/v1/tracking/receiver", { headers: { Authorization: `Bearer ${tok}` } }), 30_000, "A Movias");
+  if (r.status === 401) { tokenMovias = null; throw new Error("a Movias recusou o acesso; tenta de novo em 1 minuto"); }
+  if (!r.ok) throw new Error(`a Movias respondeu com erro ${r.status}`);
+  const lista = await r.json().catch(() => null);
+  const itens = eventosMoviasDoEquipamento(Array.isArray(lista) ? lista : [], serie, placa);
+  if (!itens.length) throw new Error("a Movias não trouxe evento recente desse equipamento");
+  let ultimo: Record<string, any> | null = null;
+  let ultimoEm = 0;
+  for (const i of itens) {
+    const em = Date.parse(dataMovias(i.dhTracking) ?? "") || 0;
+    if (!ultimo || em >= ultimoEm) { ultimo = i; ultimoEm = em; }
+  }
+  const plano = achatar(ultimo);
+  const camposCan = [...plano.keys()].filter((k) => /telemetr|\bcan\b|canbus|obd/i.test(k) && plano.get(k) !== null && plano.get(k) !== "");
+  return {
+    plataforma: "Movias",
+    ultimaEm: ultimoEm ? new Date(ultimoEm).toISOString() : null,
+    online: null,
+    ignicao: ignicaoDe(plano),
+    can: camposCan.length ? informacoesDosCampos(camposCan) : null,
+    camposCan: camposCan.length,
+  };
+}
+
 // ------------------------------------------------------------------ GSystem e menu Instalação
 
 type EquipGsystem = { serie: string; modelo: string | null; plataforma: string | null; status: string | null };
@@ -288,7 +335,11 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     if (!d) throw new Error("não achei o equipamento na YUV");
     return { plataforma: "YUV", ultimaEm: d.ultimaEm, online: d.online, ignicao: null, can: null, camposCan: 0 };
   };
-  const ordem = plataforma === "yuv" ? [lerYuv, lerSsx] : plataforma === "systemsat" ? [lerSsx, lerYuv] : [lerSsx, lerYuv];
+  const lerMov = async (): Promise<LeituraRastreador> => {
+    if (!cfg.movias) { faltaAcesso.push("o usuário e a senha da API da Movias"); throw new Error("o Gestão ainda não tem o acesso da API da Movias"); }
+    return lerMovias(cfg.movias, principal?.serie ?? p.equipamento, p.placa);
+  };
+  const ordem = plataforma === "yuv" ? [lerYuv, lerSsx] : plataforma === "movias" ? [lerMov] : plataforma === "systemsat" ? [lerSsx, lerYuv] : [lerSsx, lerYuv, lerMov];
   const erros: string[] = [];
   for (const ler of ordem) {
     try { resultado.rastreador = await ler(); break; }
@@ -316,28 +367,20 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
 const ESPERA_ENTRE_TESTES_MS = 60_000;
 
 /**
- * Entrada do webhook (canal da Online, mensagem recebida). Não faz nada fora de conversa de técnico/grupo,
+ * Entrada do webhook (canal da Online, mensagem recebida). Não faz nada em conversa sem o teste ligado,
  * sem pedido de teste ou dentro do intervalo entre testes da mesma conversa.
  */
 export async function processarTesteInstalacao(params: {
-  chatId: string; texto: string; ehGrupo: boolean; nomeContato: string | null; messageId?: string | null;
+  chatId: string; texto: string; ehGrupo?: boolean; nomeContato?: string | null; messageId?: string | null;
 }): Promise<boolean> {
   const { chatId, texto } = params;
   if (!texto?.trim() || texto.includes(ASSINATURA_TESTE)) return false;
   // Atalho barato: só segue quando o texto tem cara de pedido de teste.
   if (!/teste|testar|igni|libera|placa|\bid\b|imei|valid/i.test(texto)) return false;
 
-  const { data: chat } = await db.from("zapi_chats").select("id, phone, channel_id, contact_name, bot_state").eq("id", chatId).maybeSingle();
-  if (!chat) return false;
-  let telefoneDeTecnico = false;
-  if (!params.ehGrupo) {
-    const fim = String(chat.phone ?? "").replace(/\D/g, "").slice(-8);
-    if (fim.length === 8) {
-      const { data: t } = await db.from("chat_technicians").select("phone").or(`phone.ilike.%${fim},contact_phone.ilike.%${fim}`).limit(1);
-      telefoneDeTecnico = !!(t ?? []).length;
-    }
-  }
-  if (!conversaDeTecnico(params.nomeContato ?? chat.contact_name, params.ehGrupo, telefoneDeTecnico)) return false;
+  // Só nas conversas em que alguém da equipe ligou o teste (botão "Teste de instalação" na Central).
+  const { data: chat } = await db.from("zapi_chats").select("id, phone, channel_id, contact_name, bot_state, teste_instalacao_ativo").eq("id", chatId).maybeSingle();
+  if (!chat || chat.teste_instalacao_ativo !== true) return false;
 
   const { data: antes } = await db.from("zapi_messages").select("text, transcricao, from_me, is_whisper, created_at")
     .eq("chat_id", chatId).eq("from_me", false).gte("created_at", new Date(Date.now() - 3 * 3_600_000).toISOString())
@@ -385,9 +428,11 @@ export async function processarTesteInstalacao(params: {
 /** Status para Configurações › Integrações (sem revelar segredos). */
 export async function statusTesteInstalacao() {
   const cfg = await configTesteInstalacao();
-  const out: { systemsat: { configurado: boolean; ok: boolean | null; erro: string | null }; yuv: { configurado: boolean; ok: boolean | null; erro: string | null }; origem: string } = {
+  type St = { configurado: boolean; ok: boolean | null; erro: string | null };
+  const out: { systemsat: St; yuv: St; movias: St; origem: string } = {
     systemsat: { configurado: !!cfg.systemsat, ok: null, erro: null },
     yuv: { configurado: !!cfg.yuvToken, ok: null, erro: null },
+    movias: { configurado: !!cfg.movias, ok: null, erro: null },
     origem: cfg.origem,
   };
   if (cfg.systemsat) {
@@ -398,5 +443,34 @@ export async function statusTesteInstalacao() {
     try { await dispositivosYuv(cfg.yuvToken, "A"); out.yuv.ok = true; }
     catch (e) { out.yuv.ok = false; out.yuv.erro = e instanceof Error ? e.message : String(e); }
   }
+  if (cfg.movias) {
+    try { await loginMovias(cfg.movias); out.movias.ok = true; }
+    catch (e) { out.movias.ok = false; out.movias.erro = e instanceof Error ? e.message : String(e); }
+  }
   return out;
+}
+
+/** Liga/desliga o teste na conversa (só canal da Online) e deixa uma nota interna para a equipe. */
+export async function definirTesteNaConversa(chatId: string, ativo: boolean, userId: string): Promise<void> {
+  const { data: chat } = await db.from("zapi_chats").select("id, channel_id, teste_instalacao_ativo").eq("id", chatId).maybeSingle();
+  if (!chat) throw new Error("Conversa não encontrada.");
+  const { data: canal } = await db.from("channels").select("empresa").eq("id", chat.channel_id).maybeSingle();
+  if (String(canal?.empresa ?? "").trim()) throw new Error("O teste de instalação só roda no WhatsApp da Online.");
+  if (chat.teste_instalacao_ativo === ativo) return;
+  const { error } = await db.from("zapi_chats").update({
+    teste_instalacao_ativo: ativo,
+    teste_instalacao_por: ativo ? userId : null,
+    teste_instalacao_em: ativo ? new Date().toISOString() : null,
+  }).eq("id", chatId);
+  if (error) throw new Error(error.message.includes("teste_instalacao") ? "Falta aplicar a migração 0166 no banco." : error.message);
+  const { data: perfil } = await db.from("profiles").select("full_name").eq("user_id", userId).maybeSingle();
+  const quem = String(perfil?.full_name ?? "").trim().split(/\s+/)[0] || "Alguém da equipe";
+  const cfg = await configTesteInstalacao();
+  const aviso = ativo && !cfg.systemsat && !cfg.yuvToken && !cfg.movias ? " Ainda faltam os acessos da Systemsat, da YUV e da Movias em Configurações › Integrações; até lá ele não responde ao técnico." : "";
+  await db.from("zapi_messages").insert({
+    chat_id: chatId, from_me: true, is_whisper: true, status: "sent",
+    text: ativo
+      ? `${quem} ligou o teste automático de instalação nesta conversa: quando o técnico mandar placa e ID com "iniciar teste" ou "ignição ligada", o robô confere a plataforma e responde.${aviso}`
+      : `${quem} desligou o teste automático de instalação nesta conversa.`,
+  });
 }

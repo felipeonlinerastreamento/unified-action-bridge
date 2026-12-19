@@ -31,21 +31,23 @@ function Cartao({ admin }: { admin: boolean }) {
   const status = useServerFn(integracaoTesteInstalacao);
   const salvar = useServerFn(salvarCredenciaisTesteInstalacao);
   const q = useQuery({ queryKey: ["teste-instalacao-integracao"], queryFn: () => status(), retry: false });
-  const s = q.data as { systemsat: Status; yuv: Status; origem: string } | undefined;
+  const s = q.data as { systemsat: Status; yuv: Status; movias: Status; origem: string } | undefined;
   const [ssx, setSsx] = useState({ usuario: "", senha: "", hashAuth: "", hashCode: "", url: "" });
   const [token, setToken] = useState("");
+  const [mov, setMov] = useState({ usuario: "", senha: "" });
   const [salvando, setSalvando] = useState<string | null>(null);
 
-  const doSalvar = async (plataforma: "systemsat" | "yuv", apagar = false) => {
+  const doSalvar = async (plataforma: "systemsat" | "yuv" | "movias", apagar = false) => {
     setSalvando(plataforma);
     try {
-      const r: any = await salvar({ data: plataforma === "systemsat" ? { plataforma, apagar, ...ssx } : { plataforma, apagar, token } });
+      const r: any = await salvar({ data: plataforma === "systemsat" ? { plataforma, apagar, ...ssx } : plataforma === "movias" ? { plataforma, apagar, ...mov } : { plataforma, apagar, token } });
       const st: Status = r?.[plataforma];
       if (apagar) toast.success("Credenciais removidas.");
       else if (st?.ok) toast.success("Conectado.");
       else toast.error(`Salvo, mas a plataforma recusou: ${st?.erro ?? "sem resposta"}`);
       setSsx({ usuario: "", senha: "", hashAuth: "", hashCode: "", url: "" });
       setToken("");
+      setMov({ usuario: "", senha: "" });
       q.refetch();
     } catch (e: any) { toast.error(e?.message ?? "Falha ao salvar."); }
     finally { setSalvando(null); }
@@ -59,8 +61,8 @@ function Cartao({ admin }: { admin: boolean }) {
           {q.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
         </CardTitle>
         <CardDescription>
-          Quando o técnico manda a placa e o ID do equipamento ("iniciar teste", "ignição ligada") num grupo ou conversa de técnico no
-          WhatsApp da Online, o robô lê a última posição na plataforma, confere ignição, o que sobe da CAN (comparando com a instalação
+          Nas conversas do WhatsApp da Online em que alguém ligou "Teste de instalação" (botão no topo da conversa na Central), quando o
+          técnico manda a placa e o ID do equipamento ("iniciar teste", "ignição ligada"), o robô lê a última posição na plataforma, confere ignição, o que sobe da CAN (comparando com a instalação
           registrada em Aplicações › Instalação para a placa ou o modelo) e se a câmera está online, e responde ao técnico. Sem acesso às
           plataformas ele não responde e deixa só uma nota interna na conversa.
         </CardDescription>
@@ -71,6 +73,7 @@ function Cartao({ admin }: { admin: boolean }) {
           <div className="space-y-1">
             <div className="flex items-center gap-2">Systemsat <Selo s={s.systemsat} />{s.systemsat.erro && <span className="text-destructive">{s.systemsat.erro}</span>}</div>
             <div className="flex items-center gap-2">YUV <Selo s={s.yuv} />{s.yuv.erro && <span className="text-destructive">{s.yuv.erro}</span>}</div>
+            <div className="flex items-center gap-2">Movias <Selo s={s.movias} />{s.movias?.erro && <span className="text-destructive">{s.movias.erro}</span>}</div>
             {s.origem === "ambiente" && <div className="text-xs text-muted-foreground">Variáveis do servidor têm prioridade sobre o que for salvo aqui.</div>}
           </div>
         )}
@@ -102,6 +105,20 @@ function Cartao({ admin }: { admin: boolean }) {
                   {salvando === "yuv" && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar e testar
                 </Button>
                 {s?.yuv.configurado && <Button size="sm" variant="ghost" onClick={() => doSalvar("yuv", true)} disabled={!!salvando}>Remover</Button>}
+              </div>
+            </div>
+            <div className="rounded-md border p-3 space-y-2">
+              <div className="font-medium flex items-center gap-1"><KeyRound className="h-4 w-4" />Movias (telemetria)</div>
+              <p className="text-xs text-muted-foreground">Usuário e senha da API da Movias. O teste usa o evento mais recente do equipamento na lista de eventos recebidos pela conta.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div><Label>Usuário</Label><Input value={mov.usuario} onChange={(e) => setMov({ ...mov, usuario: e.target.value })} autoComplete="off" /></div>
+                <div><Label>Senha</Label><Input type="password" value={mov.senha} onChange={(e) => setMov({ ...mov, senha: e.target.value })} autoComplete="new-password" /></div>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => doSalvar("movias")} disabled={!!salvando || !(mov.usuario || mov.senha)}>
+                  {salvando === "movias" && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar e testar
+                </Button>
+                {s?.movias?.configurado && <Button size="sm" variant="ghost" onClick={() => doSalvar("movias", true)} disabled={!!salvando}>Remover</Button>}
               </div>
             </div>
           </div>

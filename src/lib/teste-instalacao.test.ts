@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  compararCan, conversaDeTecnico, decidirTeste, ehCamera, haQuanto, idsDoTexto, informacoesDosCampos, lerPedido,
+  compararCan, conversaDeTecnico, dataMovias, eventosMoviasDoEquipamento, decidirTeste, ehCamera, haQuanto, idsDoTexto, informacoesDosCampos, lerPedido,
   montarResposta, placaDoTexto, plataformaDoCadastro, variantesId, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { ultimaPosicao, nomearTelemetrias, dicionarioTelemetrias, acharToken, maiorLista } from "@/lib/systemsat";
@@ -128,7 +128,8 @@ describe("apoio", () => {
   test("plataforma do cadastro do GSystem", () => {
     expect(plataformaDoCadastro("Systemsat")).toBe("systemsat");
     expect(plataformaDoCadastro("Foco Na Via")).toBe("yuv");
-    expect(plataformaDoCadastro("Movias")).toBe(null);
+    expect(plataformaDoCadastro("Movias")).toBe("movias");
+    expect(plataformaDoCadastro("Fulltrack")).toBe(null);
   });
   test("ID com e sem zero à esquerda", () => {
     expect(variantesId("093126")).toEqual(["093126", "93126"]);
@@ -159,5 +160,23 @@ describe("systemsat", () => {
   test("token e lista", () => {
     expect(acharToken({ data: { accessToken: "x".repeat(30) } })).toBe("x".repeat(30));
     expect(maiorLista({ Data: { Items: [{ a: 1 }, { a: 2 }] } }).length).toBe(2);
+  });
+});
+
+describe("movias", () => {
+  test("data em UTC", () => {
+    expect(dataMovias("19/12/2026 17:59:00")).toBe("2026-12-19T17:59:00.000Z");
+    expect(dataMovias("ontem")).toBe(null);
+  });
+  test("eventos do equipamento pela série (com zero à esquerda) ou pela placa", () => {
+    const itens = [
+      { device: { serial: "93126" }, licensePlate: "XXX0000", dhTracking: "19/12/2026 17:00:00" },
+      { device: { serial: "11111" }, licensePlate: "OPR-2G64", dhTracking: "19/12/2026 17:01:00" },
+      { device: { serial: "22222" }, licensePlate: "ABC1234", dhTracking: "19/12/2026 17:02:00" },
+    ];
+    expect(eventosMoviasDoEquipamento(itens, "093126", null).length).toBe(1);
+    expect(eventosMoviasDoEquipamento(itens, null, "OPR2G64").length).toBe(1);
+    expect(eventosMoviasDoEquipamento(itens, "093126", "OPR2G64").length).toBe(2);
+    expect(eventosMoviasDoEquipamento(itens, "99999", "ZZZ9999").length).toBe(0);
   });
 });
