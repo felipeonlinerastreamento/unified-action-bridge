@@ -40,6 +40,7 @@ export async function aprenderComConversas(dias: number, limite: number) {
     if (temConteudoParaAuditar(lista)) {
       const { data: existentes } = await db.from("bot_aprendizado_sugestoes").select("pacote, intencao").order("ocorrencias", { ascending: false }).limit(150);
       const ia = await iaChat({
+        recurso: "robo_aprendizado",
         nivel: "rapido", json: true, maxTokens: 2500,
         mensagens: [{ role: "system", content: promptAprendizado(existentes ?? [], padraoEscrita) }, { role: "user", content: montarTranscricao(lista) }],
       });
@@ -143,6 +144,7 @@ export const reescreverNoPadraoFn = createServerFn({ method: "POST" })
     for (let i = 0; i < textos.length; i += 15) {
       const bloco = textos.slice(i, i + 15);
       const ia = await iaChat({
+        recurso: "robo_aprendizado",
         nivel: "rapido", json: true, maxTokens: 4000,
         mensagens: [
           { role: "system", content: promptReescrita(cfg?.padrao_escrita) },

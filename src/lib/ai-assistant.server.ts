@@ -4,6 +4,8 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildAiGuidelines } from "@/lib/ai-guidelines";
 import { modeloAnthropic, motivoErroIa } from "@/lib/ia-anthropic";
+import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
+import { ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 
 function json(status: number, obj: unknown) {
   return new Response(JSON.stringify(obj), { status, headers: { "Content-Type": "application/json" } });
@@ -78,6 +80,7 @@ export async function atenderAssistenteIa(request: Request): Promise<Response> {
       .limit(1);
     const cfg = configRows?.[0] as any;
     if (cfg && cfg.is_enabled === false) return json(403, { error: "Assistente IA está desativado nas configurações." });
+    if (await iaBloqueadaPeloLimite()) return json(429, { error: ERRO_LIMITE_IA });
     const knowledgeBase = cfg?.system_prompt || "";
 
     const { data: knowledgeDocs } = await supabaseAdmin.from("ai_knowledge_docs").select("file_name").limit(20);
@@ -155,17 +158,15 @@ ${previousTicketsContext}`;
     const modelo = modeloAnthropic("rapido", process.env);
     const uso: Uso = { entrada: 0, saida: 0 };
     const registrar = () => {
-      const custo = uso.entrada * (1 / 1_000_000) + uso.saida * (5 / 1_000_000);
-      void supabaseAdmin.from("ai_usage_logs").insert({
-        user_id: callerUserId,
-        feature: feature || mode || "chat",
-        model: modelo,
-        input_tokens: uso.entrada,
-        output_tokens: uso.saida,
-        total_tokens: uso.entrada + uso.saida,
-        estimated_cost_usd: custo,
+      void registrarUsoIa({
+        userId: callerUserId,
+        recurso: feature || mode || "chat",
+        modelo,
+        provedor: "anthropic",
+        entrada: uso.entrada,
+        saida: uso.saida,
         metadata: { contact_phone: contactPhone || null },
-      } as any).then(({ error }) => { if (error) console.error("[ai-assistant] uso:", error.message); });
+      });
     };
     const resp = await chamarAnthropicStream(apiKey, modelo, messages, uso, registrar);
     if (!resp.ok) {

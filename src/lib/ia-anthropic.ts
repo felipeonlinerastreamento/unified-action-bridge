@@ -29,6 +29,8 @@ export type IaPedido = {
   maxTokens?: number;
   /** Modelo usado no gateway do Lovable enquanto ele for o provedor. */
   modeloLovable?: string;
+  /** Quem chamou (feature em ai_usage_logs), para o relatório de custos. */
+  recurso?: string;
 };
 
 export type IaResposta = {

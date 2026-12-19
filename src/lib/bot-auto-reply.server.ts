@@ -364,6 +364,7 @@ export async function classifyWithAI(
       )
       .join("\n");
     const ia = await iaChat({
+      recurso: "robo_catalogo",
         nivel: "rapido",
         modeloLovable: "google/gemini-2.5-flash",
         mensagens: [

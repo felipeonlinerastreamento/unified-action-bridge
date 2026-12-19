@@ -69,6 +69,7 @@ async function analisar(texto: string): Promise<{ resumo: string; pendencias: Pe
   if (!iaConfigurada()) return { resumo: texto.slice(0, 1500), pendencias: [], emails: [], erro: "IA não configurada: resumo é o início do documento." };
   try {
     const resposta = await iaTexto({
+      recurso: "posvenda_reunioes",
       nivel: "rapido",
       modeloLovable: "google/gemini-2.5-flash",
       instrucoes: INSTRUCOES_IA_REUNIAO,

@@ -63,6 +63,7 @@ export const gerarAnaliseGamificacao = createServerFn({ method: "POST" })
     try {
       const { iaTexto } = await import("@/lib/ia.server");
       content += await iaTexto({
+        recurso: "gamificacao",
         nivel: "forte",
         modeloLovable: "openai/gpt-6-astra",
         instrucoes:

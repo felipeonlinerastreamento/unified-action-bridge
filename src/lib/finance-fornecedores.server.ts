@@ -126,6 +126,7 @@ async function lerComIA(base64: string, mime: string, nome: string, categorias: 
   const { limparJson } = await import("@/lib/ia-anthropic");
   const { promptLeitura, normalizarLeitura } = await import("@/lib/finance.functions");
   const r = await iaChat({
+    recurso: "financeiro_email",
     nivel: "rapido",
     modeloLovable: "google/gemini-2.5-flash",
     json: true,

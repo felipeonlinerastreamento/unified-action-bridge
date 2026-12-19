@@ -27,6 +27,7 @@ export const gerarResumoAtendimento = createServerFn({ method: "POST" })
     try {
       const { iaTexto } = await import("@/lib/ia.server");
       summary += await iaTexto({
+        recurso: "resumo_ia",
         nivel: "forte",
         modeloLovable: "openai/gpt-6-astra",
         instrucoes:

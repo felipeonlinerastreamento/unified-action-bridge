@@ -93,6 +93,7 @@ export const lerComprovanteUpload = createServerFn({ method: "POST" })
     if (iaConfigurada()) {
       const { limparJson } = await import("@/lib/ia-anthropic");
       const r = await iaChat({
+        recurso: "financeiro_comprovante",
         nivel: "rapido",
         modeloLovable: "google/gemini-2.5-flash",
         json: true,

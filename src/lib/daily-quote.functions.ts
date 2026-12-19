@@ -30,6 +30,7 @@ async function generateWithAI(seed: string): Promise<{ content: string; author: 
   if (!iaConfigurada()) return null;
   try {
     const ia = await iaChat({
+      recurso: "frase_do_dia",
         nivel: "rapido",
         modeloLovable: "google/gemini-2.5-flash",
         temperatura: 1.1,

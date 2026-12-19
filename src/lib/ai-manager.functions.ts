@@ -324,6 +324,7 @@ async function callLovableAi(systemPrompt: string, userPrompt: string): Promise<
   if (!iaConfigurada()) return null;
   try {
     const ia = await iaChat({
+      recurso: "gestor_ia",
       nivel: "forte",
       modeloLovable: "google/gemini-2.5-pro",
       temperatura: 0.4,

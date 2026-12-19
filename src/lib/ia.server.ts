@@ -14,6 +14,9 @@ import {
   type IaResposta,
 } from "@/lib/ia-anthropic";
 
+import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
+import { ERRO_LIMITE_IA } from "@/lib/custos-sistema";
+
 export type { IaPedido, IaResposta, IaMensagem } from "@/lib/ia-anthropic";
 
 const LOVABLE_URL = "https://ai.gateway.lovable.dev/v1/chat/completions";
@@ -26,12 +29,23 @@ export function iaConfigurada(): boolean {
 
 export async function iaChat(pedido: IaPedido): Promise<IaResposta> {
   const provedor = escolherProvedor(process.env);
-  if (provedor === "anthropic") return chamarAnthropic(pedido);
-  if (provedor === "lovable") return chamarLovable(pedido);
+  if (provedor && (await iaBloqueadaPeloLimite())) {
+    return { ok: false, status: 429, texto: "", modelo: "", provedor, entrada: 0, saida: 0, erro: ERRO_LIMITE_IA };
+  }
+  if (provedor === "anthropic") return registrar(pedido, await chamarAnthropic(pedido));
+  if (provedor === "lovable") return registrar(pedido, await chamarLovable(pedido));
   return {
     ok: false, status: 0, texto: "", modelo: "", provedor: "anthropic", entrada: 0, saida: 0,
     erro: "IA não configurada no servidor (ANTHROPIC_API_KEY).",
   };
+}
+
+/** Grava o uso de toda resposta com tokens (inclusive as que vieram com erro depois de cobradas). */
+function registrar(pedido: IaPedido, r: IaResposta): IaResposta {
+  if (r.entrada > 0 || r.saida > 0) {
+    void registrarUsoIa({ recurso: pedido.recurso, modelo: r.modelo, provedor: r.provedor, entrada: r.entrada, saida: r.saida });
+  }
+  return r;
 }
 
 async function chamarAnthropic(pedido: IaPedido): Promise<IaResposta> {
@@ -97,11 +111,13 @@ async function chamarLovable(pedido: IaPedido): Promise<IaResposta> {
 export async function iaTexto(p: {
   nivel: IaPedido["nivel"];
   modeloLovable?: string;
+  recurso?: string;
   instrucoes: string;
   entrada: string;
   maxTokens?: number;
 }): Promise<string> {
   if (escolherProvedor(process.env) === "lovable" && p.modeloLovable) {
+    if (await iaBloqueadaPeloLimite()) throw new Error(ERRO_LIMITE_IA);
     // Mantém exatamente a chamada antiga enquanto o sistema roda no Lovable.
     const { generateResponse } = await import("@lovable.dev/ai-gateway");
     const resp: any = await generateResponse({ model: p.modeloLovable as any, instructions: p.instrucoes, input: p.entrada });
@@ -110,11 +126,17 @@ export async function iaTexto(p: {
       if (item.type !== "message") continue;
       for (const c of item.content) if (c.type === "output_text") texto += c.text;
     }
+    const uso = resp?.usage ?? {};
+    void registrarUsoIa({
+      recurso: p.recurso, modelo: p.modeloLovable, provedor: "lovable",
+      entrada: Number(uso.input_tokens ?? uso.prompt_tokens ?? 0), saida: Number(uso.output_tokens ?? uso.completion_tokens ?? 0),
+    });
     return texto;
   }
   const r = await iaChat({
     nivel: p.nivel,
     modeloLovable: p.modeloLovable,
+    recurso: p.recurso,
     maxTokens: p.maxTokens,
     mensagens: [
       { role: "system", content: p.instrucoes },
@@ -140,8 +162,11 @@ export async function iaComFerramentas(corpo: {
   tools: any[];
   toolChoice?: any;
   maxTokens?: number;
+  recurso?: string;
 }): Promise<{ ok: boolean; json: any; erro?: string }> {
   if (!iaFerramentasDisponivel()) return { ok: false, json: null, erro: "ANTHROPIC_API_KEY não configurada" };
+  if (await iaBloqueadaPeloLimite()) return { ok: false, json: null, erro: ERRO_LIMITE_IA };
+  const modelo = modeloAnthropic(corpo.nivel, process.env);
   try {
     const res = await fetch(ANTHROPIC_URL, {
       method: "POST",
@@ -151,7 +176,7 @@ export async function iaComFerramentas(corpo: {
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: modeloAnthropic(corpo.nivel, process.env),
+        model: modelo,
         max_tokens: corpo.maxTokens ?? 1500,
         system: corpo.system,
         messages: corpo.messages,
@@ -161,6 +186,10 @@ export async function iaComFerramentas(corpo: {
     });
     const json: any = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, json, erro: json?.error?.message || `Erro ${res.status} na IA` };
+    void registrarUsoIa({
+      recurso: corpo.recurso, modelo, provedor: "anthropic",
+      entrada: Number(json?.usage?.input_tokens ?? 0), saida: Number(json?.usage?.output_tokens ?? 0),
+    });
     return { ok: true, json };
   } catch (e) {
     return { ok: false, json: null, erro: e instanceof Error ? e.message : String(e) };
