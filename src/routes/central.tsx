@@ -2,6 +2,7 @@ import { categoriaTravaAResolver } from "@/lib/technical-service-cycle";
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
+import { BotaoTesteInstalacao } from "@/components/robo/botao-teste-instalacao";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { detectarOportunidadeChat } from "@/lib/ia-oportunidades.functions";
 import { lancarOportunidadeFinalizacao } from "@/lib/oportunidade-finalizacao.functions";
@@ -4086,6 +4087,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           </Button>
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
+                        {selectedChatId && !ehOutraEmpresa && <BotaoTesteInstalacao chatId={selectedChatId} />}
                         {selectedChatId && !ehOutraEmpresa && (
                           <MenuAcoesEquipamento
                             chatId={selectedChatId}

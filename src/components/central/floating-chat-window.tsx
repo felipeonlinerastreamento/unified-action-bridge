@@ -21,6 +21,7 @@ import { TypingIndicator } from "./typing-indicator";
 import { MessageMediaContent } from "./message-media";
 import { EmojiPickerButton } from "./emoji-picker-button";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
+import { BotaoTesteInstalacao } from "@/components/robo/botao-teste-instalacao";
 
 interface Props {
   state: FloatingChatState;
@@ -427,6 +428,7 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar, camada }
       {!outraEmpresa && (
         <div className="flex items-center justify-end gap-1 border-b bg-muted/20 px-2 py-1 empty:hidden">
           <BotaoRoboConversa chatId={chatId} />
+          <BotaoTesteInstalacao chatId={chatId} />
         </div>
       )}
       {/* Messages */}
