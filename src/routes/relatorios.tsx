@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -38,6 +38,8 @@ import { PerdidosReportTab } from "@/components/relatorios/perdidos-tab";
 import { ErrorsReportTab } from "@/components/relatorios/errors-report-tab";
 import { PurchaseReportTab } from "@/components/relatorios/purchase-report-tab";
 import { JourneyIdleTab } from "@/components/relatorios/journey-idle-tab";
+import { CustosSistemaTab } from "@/components/relatorios/custos-sistema-tab";
+import { useFinanceAccess } from "@/components/financeiro/use-fin";
 import { PresenceSessionsTab } from "@/components/relatorios/presence-sessions-tab";
 import { AiSummaryTab } from "@/components/relatorios/ai-summary-tab";
 import { TicketsReportTab } from "@/components/relatorios/tickets-report-tab";
@@ -73,6 +75,12 @@ function RelatoriosPage() {
   const [dateTo, setDateTo] = useState(defaults.to);
   const [period, setPeriod] = useState("30d");
   const [activeTab, setActiveTab] = useState("resumo");
+  const { canAccess: podeVerCustos } = useFinanceAccess();
+  // Link de notificação (ex.: /relatorios?tab=custos) abre direto na aba.
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab) setActiveTab(tab);
+  }, []);
   const [plateFilter, setPlateFilter] = useState("");
   const [protocolFilter, setProtocolFilter] = useState("");
   const [operatorFilter, setOperatorFilter] = useState("");
@@ -444,6 +452,11 @@ function RelatoriosPage() {
               {canSeeErrors && (
                 <TabsTrigger value="erros" className="gap-1 text-xs">
                   <AlertTriangle className="h-3.5 w-3.5" /> Erros & Valores
+                </TabsTrigger>
+              )}
+              {podeVerCustos && (
+                <TabsTrigger value="custos" className="gap-1 text-xs">
+                  <TrendingUp className="h-3.5 w-3.5" /> Custos do sistema
                 </TabsTrigger>
               )}
               {canSeeErrors && (
@@ -890,6 +903,12 @@ function RelatoriosPage() {
             {canSeeErrors && (
               <TabsContent value="erros" className="space-y-4">
                 <ErrorsReportTab dateFrom={dateFrom} dateTo={dateTo} />
+              </TabsContent>
+            )}
+
+            {podeVerCustos && (
+              <TabsContent value="custos" className="space-y-4">
+                <CustosSistemaTab />
               </TabsContent>
             )}
 

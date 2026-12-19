@@ -497,6 +497,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
   for (let rodada = 0; rodada < RODADAS_MAX; rodada++) {
     const ultima = rodada === RODADAS_MAX - 1;
     const r = await iaComFerramentas({
+      recurso: "robo_agente",
       nivel: "forte",
       system,
       messages: conversa,

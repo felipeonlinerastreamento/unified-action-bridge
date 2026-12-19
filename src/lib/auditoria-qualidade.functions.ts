@@ -58,6 +58,7 @@ export const auditarConversasFn = createServerFn({ method: "POST" })
         .order("created_at", { ascending: true }).limit(300);
       if (!temConteudoParaAuditar(msgs ?? [])) { resultado.semConteudo++; continue; }
       const ia = await iaChat({
+        recurso: "auditoria_qualidade",
         nivel: "rapido",
         json: true,
         maxTokens: 900,

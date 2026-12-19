@@ -356,6 +356,7 @@ export async function processIncomingForBot(params: ProcessParams): Promise<bool
         const systemMsg = node.system_prompt || "Você é um assistente útil.";
         const { iaChat } = await import("@/lib/ia.server");
         const ia = await iaChat({
+          recurso: "zapi_bot",
           nivel: "forte",
           modeloLovable: "google/gemini-2.5-pro",
           mensagens: [

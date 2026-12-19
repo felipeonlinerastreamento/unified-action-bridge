@@ -337,6 +337,7 @@ ${buildAiGuidelines(cfg)}
 ## Base de conhecimento da empresa
 ${cfg?.system_prompt || "(vazia)"}`;
       const ia = await iaChat({
+        recurso: "gamificacao",
         nivel: "rapido",
         maxTokens: 2000,
         mensagens: [

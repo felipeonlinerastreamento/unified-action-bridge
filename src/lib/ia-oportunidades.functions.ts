@@ -34,6 +34,7 @@ export const detectarOportunidadeChat = createServerFn({ method: "POST" })
     try {
       const { iaTexto } = await import("@/lib/ia.server");
       texto += await iaTexto({
+        recurso: "oportunidades_ia",
         nivel: "forte",
         modeloLovable: "openai/gpt-6-astra",
         instrucoes: INSTRUCOES_IA,
