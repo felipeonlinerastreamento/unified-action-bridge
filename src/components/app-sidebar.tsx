@@ -1,6 +1,6 @@
 import logoPin from "@/assets/logo-online-pin.png";
 import logoFull from "@/assets/logo-online-horizontal.png";
-import { Wallet, WifiOff, Briefcase, Gauge, ClipboardCheck, MessageSquareText } from "lucide-react";
+import { Wallet, WifiOff, Briefcase, Gauge, ClipboardCheck, MessageSquareText, Cable } from "lucide-react";
 import { useFinanceAccess } from "@/components/financeiro/use-fin";
 import { Online360MenuItem } from "@/components/online360-menu-item";
 import {
@@ -147,8 +147,9 @@ export function AppSidebar() {
   const showGamificacao = canSeeGamification({ isAdmin });
   const showReconnect = canSeeUrl("/reconnect");
   const showConfigurador = canSeeUrl("/configurador");
+  const showInstalacao = canSeeUrl("/instalacao");
   const showOnline360 = canSeeMenu("online360");
-  const showApps = showGamificacao || showOnline360 || showPainelTv || showAssistente || showAgenda || showReconnect || showConfigurador;
+  const showApps = showGamificacao || showOnline360 || showPainelTv || showAssistente || showAgenda || showReconnect || showConfigurador || showInstalacao;
   const isAppsActive = isApplicationPath(location.pathname);
   const [appsOpen, setAppsOpen] = useState(isAppsActive);
   const [agendaOpen, setAgendaOpen] = useState(isAgendaActive);
@@ -188,6 +189,7 @@ export function AppSidebar() {
     { show: showAssistente, title: "Assistente IA", url: "/assistente-ia", icon: Bot },
     { show: showReconnect, title: "Reconnect", url: "/reconnect", icon: WifiOff },
     { show: showConfigurador, title: "Configurador", url: "/configurador", icon: MessageSquareText },
+    { show: showInstalacao, title: "Instalação", url: "/instalacao", icon: Cable },
   ];
 
 

@@ -32,6 +32,7 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as PainelTvRouteImport } from './routes/painel-tv'
 import { Route as ReconnectRouteImport } from './routes/reconnect'
 import { Route as ConfiguradorRouteImport } from './routes/configurador'
+import { Route as InstalacaoRouteImport } from './routes/instalacao'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as RhRouteImport } from './routes/rh'
@@ -233,6 +234,11 @@ const ReconnectRoute = ReconnectRouteImport.update({
 const ConfiguradorRoute = ConfiguradorRouteImport.update({
   id: '/configurador',
   path: '/configurador',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InstalacaoRoute = InstalacaoRouteImport.update({
+  id: '/instalacao',
+  path: '/instalacao',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
@@ -734,6 +740,7 @@ export interface FileRoutesByFullPath {
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
+  '/instalacao': typeof InstalacaoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -842,6 +849,7 @@ export interface FileRoutesByTo {
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
+  '/instalacao': typeof InstalacaoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -955,6 +963,7 @@ export interface FileRoutesById {
   '/painel-tv': typeof PainelTvRoute
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
+  '/instalacao': typeof InstalacaoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -1069,6 +1078,7 @@ export interface FileRouteTypes {
     | '/painel-tv'
     | '/reconnect'
     | '/configurador'
+    | '/instalacao'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1177,6 +1187,7 @@ export interface FileRouteTypes {
     | '/painel-tv'
     | '/reconnect'
     | '/configurador'
+    | '/instalacao'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1289,6 +1300,7 @@ export interface FileRouteTypes {
     | '/painel-tv'
     | '/reconnect'
     | '/configurador'
+    | '/instalacao'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1402,6 +1414,7 @@ export interface RootRouteChildren {
   PainelTvRoute: typeof PainelTvRoute
   ReconnectRoute: typeof ReconnectRoute
   ConfiguradorRoute: typeof ConfiguradorRoute
+  InstalacaoRoute: typeof InstalacaoRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   RelatoriosRoute: typeof RelatoriosRoute
   RhRoute: typeof RhRoute
@@ -1602,6 +1615,13 @@ declare module '@tanstack/react-router' {
       path: '/configurador'
       fullPath: '/configurador'
       preLoaderRoute: typeof ConfiguradorRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/instalacao': {
+      id: '/instalacao'
+      path: '/instalacao'
+      fullPath: '/instalacao'
+      preLoaderRoute: typeof InstalacaoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/redefinir-senha': {
@@ -2381,6 +2401,7 @@ const rootRouteChildren: RootRouteChildren = {
   PainelTvRoute: PainelTvRoute,
   ReconnectRoute: ReconnectRoute,
   ConfiguradorRoute: ConfiguradorRoute,
+  InstalacaoRoute: InstalacaoRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   RelatoriosRoute: RelatoriosRoute,
   RhRoute: RhRoute,

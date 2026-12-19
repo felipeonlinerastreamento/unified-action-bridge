@@ -27,6 +27,12 @@ describe("Grupo Aplicações", () => {
     for (const slug of ["painel-tv", "assistente-ia"]) assert.equal(section(slug), "apps");
     assert.equal(section("gamificacao"), "config");
   });
+  test("Instalação fica em Aplicações, com permissão própria e fora dos menus padrão de operador", () => {
+    assert.equal(section("instalacao"), "apps");
+    assert.equal(URL_TO_MENU_SLUG["/instalacao"], "instalacao");
+    assert.equal(isApplicationPath("/instalacao"), true);
+    assert.equal(DEFAULT_OPERATOR_MENUS.includes("instalacao"), false);
+  });
   test("Agenda continua com permissão por submenu dentro de Aplicações", () => {
     assert.equal(section("agenda.mapa"), "agenda");
   });
