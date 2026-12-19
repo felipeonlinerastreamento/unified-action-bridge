@@ -1448,6 +1448,21 @@ async function processWebhookPayload({
               }
             }
 
+            // Teste de instalação pelo robô: técnico/grupo manda placa + ID ("iniciar teste", "ignição
+            // ligada") e o servidor confere a plataforma e responde. Só no canal da Online; roda em segundo
+            // plano para não atrasar o webhook.
+            if (!p.fromMe && text && !SEM_AUTOMACOES) {
+              void import("@/lib/teste-instalacao.server")
+                .then(({ processarTesteInstalacao }) => processarTesteInstalacao({
+                  chatId,
+                  texto: textoParaRobo || text,
+                  ehGrupo: isGroupMessage,
+                  nomeContato: incomingContactName,
+                  messageId: p.messageId || null,
+                }))
+                .catch((tiErr) => console.warn("[zapi-webhook] teste de instalação:", tiErr));
+            }
+
             // Automação "Sem comunicação" — inbound + outbound
             if (text && !SEM_AUTOMACOES) {
               try {
