@@ -87,6 +87,9 @@ export type CatalogoInstalacao = {
   descricao?: string | null;
   link?: string | null;
   ativo: boolean;
+  /** Quando o catálogo é de uma máquina (ex.: Caterpillar 320), migração 0164. */
+  maquina_marca?: string | null;
+  maquina_modelo?: string | null;
 };
 
 const vazio = (s: string | null | undefined) => !s || !s.trim();
@@ -166,4 +169,79 @@ export function tamanhoTexto(bytes: number | null | undefined): string {
 /** Data de hoje em Brasília (aaaa-mm-dd). */
 export function hojeSaoPaulo(agora = new Date()): string {
   return agora.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Busca com sugestões: quando não há o modelo exato (ex.: "Caterpillar 320"), mostra os mais próximos
+// (mesma marca e número de modelo mais perto: 313, 330, 200…).
+
+export type CamposBusca = { marca?: string | null; modelo?: string | null; outros?: (string | null | undefined)[] };
+export type Sugestao<T> = { item: T; motivo: string; pontos: number };
+
+function normalizar(s: string | null | undefined): string {
+  return (s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+/** Palavras e números da busca ("Caterpillar 320D" → ["caterpillar", "320d"]). */
+export function termosBusca(s: string): string[] {
+  return normalizar(s).split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+/** Números de um modelo ("320D", "CAT 313 F" → [320], [313]). */
+function numeros(s: string | null | undefined): number[] {
+  return (normalizar(s).match(/\d+/g) ?? []).map(Number).filter((n) => Number.isFinite(n));
+}
+
+function textoCompleto(c: CamposBusca): string {
+  return [c.marca, c.modelo, ...(c.outros ?? [])].map(normalizar).join(" ");
+}
+
+/** Todas as palavras da busca aparecem no item (sem diferenciar acento, hífen ou espaço). */
+export function casaExato(c: CamposBusca, consulta: string): boolean {
+  const termos = termosBusca(consulta);
+  if (!termos.length) return true;
+  const texto = textoCompleto(c);
+  const compacto = texto.replace(/[^a-z0-9]/g, "");
+  return termos.every((t) => texto.includes(t) || compacto.includes(t));
+}
+
+/**
+ * Itens que batem com a busca; se nenhum bater, até `max` sugestões dos mais próximos:
+ * mesma marca primeiro, e entre eles o número de modelo mais perto do buscado.
+ */
+export function buscarComSugestoes<T>(itens: T[], consulta: string, campos: (t: T) => CamposBusca, max = 5): { exatos: T[]; sugestoes: Sugestao<T>[] } {
+  const termos = termosBusca(consulta);
+  if (!termos.length) return { exatos: itens, sugestoes: [] };
+  const exatos = itens.filter((t) => casaExato(campos(t), consulta));
+  if (exatos.length) return { exatos, sugestoes: [] };
+
+  const palavras = termos.filter((t) => !/^\d/.test(t) && t.length >= 2);
+  const nums = numeros(consulta);
+  const pontuadas: Sugestao<T>[] = [];
+  for (const item of itens) {
+    const c = campos(item);
+    const marca = normalizar(c.marca);
+    const texto = textoCompleto(c);
+    const palavrasItem = texto.split(/[^a-z0-9]+/).filter(Boolean);
+    const mesmaMarca = !!marca && palavras.some((p) => marca.includes(p) || (p.length >= 3 && marca.startsWith(p.slice(0, 3)) && p.startsWith(marca.slice(0, 3))));
+    let pontos = mesmaMarca ? 100 : 0;
+    // Palavras parecidas fora da marca (ex.: "escavadeira", prefixo de 4 letras).
+    for (const p of palavras) {
+      if (mesmaMarca && marca.includes(p)) continue;
+      if (palavrasItem.some((w) => w.length >= 4 && p.length >= 4 && (w.startsWith(p.slice(0, 4)) || p.startsWith(w.slice(0, 4))))) pontos += 15;
+    }
+    let dif: number | null = null;
+    const numsItem = [...numeros(c.modelo), ...(c.outros ?? []).flatMap(numeros)];
+    if (nums.length && numsItem.length) {
+      dif = Math.min(...nums.flatMap((a) => numsItem.map((b) => Math.abs(a - b))));
+      pontos += 50 / (1 + dif / 10);
+    }
+    if (pontos < 15) continue;
+    const motivo = mesmaMarca
+      ? dif !== null && dif <= 50 ? "Mesma marca, modelo próximo" : "Mesma marca"
+      : dif !== null && dif <= 50 ? "Modelo com número próximo" : "Nome parecido";
+    pontuadas.push({ item, motivo, pontos });
+  }
+  pontuadas.sort((a, b) => b.pontos - a.pontos);
+  return { exatos: [], sugestoes: pontuadas.slice(0, max) };
 }

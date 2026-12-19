@@ -87,3 +87,45 @@ describe("Instalação — catálogo do equipamento e arquivos", () => {
     assert.equal(caminhoAnexo("catalogos", "x", "../../a.pdf", 1), "catalogos/x/1-a.pdf");
   });
 });
+
+import { buscarComSugestoes, casaExato, termosBusca } from "./instalacao";
+
+describe("Instalação — busca com sugestões", () => {
+  const itens = [
+    { id: "a", marca: "Caterpillar", modelo: "313" },
+    { id: "b", marca: "Caterpillar", modelo: "200" },
+    { id: "c", marca: "Caterpillar", modelo: "330D" },
+    { id: "d", marca: "Volvo", modelo: "EC220" },
+    { id: "e", marca: "Komatsu", modelo: "PC200" },
+  ];
+  const campos = (i: (typeof itens)[number]) => ({ marca: i.marca, modelo: i.modelo });
+
+  test("acha o exato sem diferenciar maiúscula, acento ou espaço", () => {
+    assert.equal(casaExato({ marca: "Caterpillar", modelo: "330D" }, "caterpillar 330d"), true);
+    assert.equal(casaExato({ marca: null, modelo: "J-R12", outros: ["Instalação"] }, "jr12"), true);
+    assert.deepEqual(buscarComSugestoes(itens, "Caterpillar 313", campos).exatos.map((i) => i.id), ["a"]);
+  });
+  test("Caterpillar 320 sem catálogo: sugere Caterpillar, do número mais perto ao mais longe", () => {
+    const r = buscarComSugestoes(itens, "Caterpillar 320", campos);
+    assert.equal(r.exatos.length, 0);
+    assert.deepEqual(r.sugestoes.map((s) => s.item.id).slice(0, 3), ["a", "c", "b"]);
+    assert.equal(r.sugestoes[0].motivo, "Mesma marca, modelo próximo");
+  });
+  test("marca escrita curta ou com erro pequeno ainda acha a marca", () => {
+    const r = buscarComSugestoes(itens, "Caterpilar 320", campos);
+    assert.equal(r.sugestoes[0].item.id, "a");
+  });
+  test("só o número: sugere modelos de número próximo de qualquer marca", () => {
+    const r = buscarComSugestoes(itens, "215", campos);
+    assert.equal(r.exatos.length, 0);
+    assert.equal(r.sugestoes[0].item.id, "d"); // EC220 é o número mais perto de 215
+    assert.ok(r.sugestoes.every((s) => s.motivo === "Modelo com número próximo"));
+  });
+  test("busca vazia mostra tudo; nada parecido não sugere", () => {
+    assert.equal(buscarComSugestoes(itens, "  ", campos).exatos.length, 5);
+    assert.equal(buscarComSugestoes(itens, "Scania", campos).sugestoes.length, 0);
+  });
+  test("termos da busca", () => {
+    assert.deepEqual(termosBusca("Caterpillar 320-D"), ["caterpillar", "320", "d"]);
+  });
+});
