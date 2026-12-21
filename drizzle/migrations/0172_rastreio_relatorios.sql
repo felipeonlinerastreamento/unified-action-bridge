@@ -1,4 +1,4 @@
--- 0171 — Rastreamento (Systemsat e YUV): testes do técnico e foto diária da frota para Relatórios › Rastreamento.
+-- 0172 — Rastreamento (Systemsat e YUV): testes do técnico e foto diária da frota para Relatórios › Rastreamento.
 -- As credenciais são as do teste de instalação (SYSTEMSAT_*, YUV_TOKEN em Configurações › Integrações).
 -- Aqui ficam só os registros que os relatórios leem:
 --   rastreio_testes: cada consulta de teste do técnico (finalização da Central ou robô);

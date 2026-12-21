@@ -4,7 +4,7 @@
  * máscara de dados e trilha de auditoria.
  */
 
-export type StatusContrato = "rascunho" | "enviado" | "assinado" | "cancelado";
+export type StatusContrato = "rascunho" | "enviado" | "assinado" | "cancelado" | "nao_assinado"; // nao_assinado: trazido do GSystem sem sinal de assinatura
 export type SituacaoContrato = StatusContrato | "vigente" | "vencendo" | "encerrado";
 
 export type Veiculo = { placa: string; chassi?: string; renavam?: string; marca?: string; modelo?: string; ano?: string };
@@ -51,7 +51,7 @@ export const PLANOS = [
 ] as const;
 
 export const STATUS_LABEL: Record<SituacaoContrato, string> = {
-  rascunho: "Rascunho", enviado: "Aguardando assinatura", assinado: "Assinado", cancelado: "Cancelado",
+  rascunho: "Rascunho", enviado: "Aguardando assinatura", assinado: "Assinado", cancelado: "Cancelado", nao_assinado: "Sem assinatura",
   vigente: "Vigente", vencendo: "Vencendo", encerrado: "Encerrado",
 };
 
@@ -242,6 +242,9 @@ export const EVENTO_LABEL: Record<string, string> = {
   cancelado: "Contrato cancelado",
   recusado: "Recusado pelo signatário",
   importado: "Importado do Autentique",
+  importado_gsystem: "Importado do GSystem",
+  marcado_assinado: "Marcado como assinado",
+  marcado_nao_assinado: "Marcado como sem assinatura",
   ajustado: "Dados do contrato completados",
   pasta: "Pasta alterada",
   categoria: "Categoria alterada",

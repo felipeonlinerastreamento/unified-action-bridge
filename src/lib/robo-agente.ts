@@ -93,6 +93,8 @@ export type EstadoAgente = {
   deslocamento?: {
     endereco: string; lat: number; lng: number; distanciaIdaKm: number; estimada: boolean;
     cobra: boolean; kmCobrados: number; valor: number | null;
+    /** Acima do limite da região de BH: o robô não informa valor (21/12). */
+    foraDaRegiao?: boolean;
   } | null;
 };
 
@@ -170,6 +172,7 @@ export function soConfirmacao(texto: string): boolean {
   return CONFIRMACOES.has(n);
 }
 
+const VOTOS = /\b(feliz natal|boas festas|feliz ano novo|prospero ano( novo)?|otimo natal|bom natal|boas ferias|bom fim de semana|otima semana|boa semana)\b/;
 const PEDIDO_NO_MEIO = /\b(mas|porem|so que|e o|e a|e os|e as|preciso|precisa|precisamos|quando|como|onde|qual|quais|pode|poderia|consegue|conseguem|falta|faltou|ainda nao|nao chegou|nao funcion|nao esta|problema|erro|boleto|nota|placa)\b/;
 
 /**
@@ -181,7 +184,9 @@ export function ehAgradecimento(texto: string): boolean {
   if (!bruto || bruto.includes("?")) return false;
   const n = normalizarConfirmacao(bruto);
   if (!/\b(obrigad[oa]s?|obg|brigad[oa]|valeu|vlw|agradec\w*|grat[oa]|gratidao)\b/.test(n)) return false;
-  if (n.split(" ").length > 14) return false;
+  // Votos de fim de ano alongam a frase sem trazer pedido (21/12).
+  const limite = VOTOS.test(n) ? 30 : 14;
+  if (n.split(" ").length > limite) return false;
   return !PEDIDO_NO_MEIO.test(n);
 }
 
@@ -198,10 +203,24 @@ export function fechamentoDoCliente(mensagens: MensagemConversa[]): "agradeceu" 
   if (!doCliente.length) return null;
   const soTexto = (m: MensagemConversa) => !m.media_type || m.media_type === "text";
   const textos = doCliente.map((m) => (soTexto(m) ? String(m.text ?? "") : null));
-  if (textos.some((t) => t === null || !(soConfirmacao(t) || ehAgradecimento(t)))) return null;
+  const encerrando = i >= 0 && perguntaDeEncerramento(String(lista[i].text ?? ""));
+  if (textos.some((t) => t === null || !(soConfirmacao(t) || ehAgradecimento(t) || (encerrando && soNadaMais(t))))) return null;
   const nossa = i >= 0 ? String(lista[i].text ?? "").trim() : "";
-  if (nossa.endsWith("?")) return null;
+  if (nossa.endsWith("?") && !perguntaDeEncerramento(nossa)) return null;
   return textos.some((t) => ehAgradecimento(t as string)) ? "agradeceu" : "confirmou";
+}
+
+/** "Algo mais?", "Ajudo em algo mais?": pergunta de encerramento (a resposta "não, obrigada" fecha a conversa). */
+export function perguntaDeEncerramento(texto: string): boolean {
+  const n = normalizarConfirmacao(String(texto ?? ""));
+  return /\b(algo mais|em algo mais|mais alguma coisa|mais alguma duvida|alguma outra (coisa|duvida)|posso ajudar em mais)\b/.test(n) && String(texto ?? "").trim().endsWith("?");
+}
+
+/** Resposta a "algo mais?" sem pedido novo: "somente", "só isso", "não, obrigada", "tudo certo". */
+export function soNadaMais(texto: string | null): boolean {
+  const n = normalizarConfirmacao(String(texto ?? ""));
+  if (!n || n.split(" ").length > 8 || PEDIDO_NO_MEIO.test(n.replace(/^nao\b/, ""))) return false;
+  return /^(somente|so isso|somente isso|apenas isso|nao|no momento nao|por enquanto nao|nada|tudo certo|e so|era so|so)\b/.test(n);
 }
 
 /** O robô fica quieto ou só agradece de volta: o cliente confirmou ou agradeceu, sem pedido novo. */
@@ -241,7 +260,10 @@ export function ajustarMaiusculas(texto: string): string {
 
 // ---------- "É robô?": responde sem negar e oferece um atendente ----------
 
-const SOBRE_ROBO = /\b(robo|robozinho|bot|chatbot|maquina|inteligencia artificial|automatico|automatica|virtual|gravacao)\b/;
+const SOBRE_ROBO = /\b(robo|robozinho|bot|chatbot|inteligencia artificial)\b/;
+// "Máquina", "automático", "virtual" e "gravação" aparecem em perguntas sobre o equipamento ("é o aparelho,
+// a alimentação da máquina?"): só contam quando a pergunta é sobre quem responde (21/12).
+const SOBRE_ROBO_FRACO = /\b(e|eh|voce e|vc e|isso e|e isso|aqui e|to falando com|estou falando com|falando com|sera que e|e uma|e um|eh uma|eh um) (um |uma |o |a )?(maquina|resposta automatica|mensagem automatica|atendimento automatico|atendimento virtual|gravacao|virtual|automatico|automatica)\b/;
 const SOBRE_PESSOA = /\b(pessoa|humano|humana|gente|atendente) (de verdade|real|mesmo)\b|\b(e|eh|voce e|vc e|e voce|sera que e|to falando com|estou falando com|falando com) (uma |um )?(pessoa|humano|humana)\b/;
 const PEDE_ATENDENTE = /\b(quero|queria|prefiro|preciso|gostaria de|posso|pode|me passa|passa|transfere|transferir|chama|chamar)\b.*\b(atendente|pessoa|humano|humana|alguem da equipe|alguem de verdade|falar com alguem)\b/;
 const ACEITE = new Set([
@@ -256,6 +278,7 @@ export function perguntaSeERobo(texto: string): boolean {
   const n = normalizarConfirmacao(bruto);
   if (!n || n.split(" ").length > 20) return false;
   if (SOBRE_PESSOA.test(n)) return true;
+  if (SOBRE_ROBO_FRACO.test(n) && bruto.includes("?")) return true;
   if (!SOBRE_ROBO.test(n)) return false;
   return bruto.includes("?") || /^(e|eh|voce|vc|isso|aqui|to|estou|sera|ta|tem|quem)\b/.test(n);
 }
@@ -454,6 +477,9 @@ Como conduzir:
 - Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma ou duas opções; as 3 opções valem só para agendar com cliente.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
 - Cliente perguntando se um veículo está comunicando ou ligado agora: consulte situacao_do_veiculo (só responde placas da empresa do cliente).
+- Perguntas sobre produto, equipamento ou acessório (TAG, cartão ou crachá de motorista, câmera, bloqueio, sensor, telemetria, como o sistema funciona, o que está incluso): só responda se a resposta estiver nestas instruções, nas respostas aprovadas ou nas ferramentas. Se não estiver, não responda sim nem não: chame o operador com a pergunta do cliente.
+- Se foi a equipe que começou a conversa (ou a última mensagem da equipe propôs algo: agendar uma manutenção, um dia, um teste), a pergunta do cliente é sobre essa proposta. Responda com o que a equipe já disse (o serviço, a placa, o dia) e não pergunte de novo o que ele precisa. Se não souber explicar, chame o operador.
+- Se a equipe pediu um teste ao cliente (ligar o veículo, passar o crachá, mandar foto ou vídeo), quem conclui o diagnóstico é a equipe: não decida que vai haver manutenção; agradeça o retorno e chame o operador.
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
 - Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
@@ -993,6 +1019,8 @@ export function precisaRetomar(
   if (!desde || estado?.retomou_de === desde) return null;
   const minutos = Math.floor((agora.getTime() - Date.parse(desde)) / 60_000);
   if (minutos > DIAS_NOVO_ATENDIMENTO * 24 * 60) return null;
+  // A equipe está no meio de um processo: o robô não atravessa (21/12).
+  if (agendamentoEmAndamento(mensagens) || equipeEmTeste(mensagens, agora)) return null;
   const doOperador = Number(cfg.minutosOperador ?? 0) || 0;
   if (roboLigado && doOperador > 0 && pausadoPeloOperador(estado) && minutos >= doOperador) {
     return { regra: "operador", desde, minutos };
@@ -1081,14 +1109,79 @@ export function precisaCobrarCliente(
   estado: EstadoAgente | null | undefined,
   minutos: number,
   agora: Date = new Date(),
+  /** Textos automáticos que não são pergunta do robô (ex.: a mensagem de inatividade), 21/12. */
+  ignorar: string[] = [],
 ): string | null {
   if (!(minutos > 0) || estado?.pausado) return null;
   const ultima = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
   if (!ultima || !ultima.from_me || !ultima.is_bot_message) return null;
-  if (semAssinatura(String(ultima.text ?? "")).trim() === COBRANCA_TEXTO) return null;
+  const textoUltima = semAssinatura(String(ultima.text ?? "")).trim();
+  if (textoUltima === COBRANCA_TEXTO) return null;
+  if (ignorar.some((t) => String(t ?? "").trim() && String(t).trim() === textoUltima)) return null;
   if (!/\?[\s\p{Extended_Pictographic}\u{FE0F}]*$/u.test(semAssinatura(String(ultima.text ?? "")).trim())) return null;
   if (estado?.cobrou_de === ultima.created_at) return null;
   const passou = agora.getTime() - Date.parse(ultima.created_at);
   if (passou < minutos * 60_000 || passou > 2 * 3600_000) return null;
   return ultima.created_at;
+}
+
+
+// ---------- Correções de 21/12: processo da equipe em andamento, endereço ----------
+
+/** Mensagens automáticas do termo e do agendamento ("✅ Termo de Manutenção ACEITO", "montando sua programação"). */
+const AGENDAMENTO_EM_CURSO = /termo de (instala\w+|manuten\w+|retirada)\b.*\baceito\b|montando sua programa/;
+
+/**
+ * O cliente já aceitou o termo e o Agendamento está montando a programação: o robô não entra sozinho
+ * pedindo de novo endereço ou datas (vale no atendimento atual, até a equipe confirmar).
+ */
+export function agendamentoEmAndamento(mensagens: MensagemConversa[]): boolean {
+  return mensagens.some((m) => m.from_me && !m.is_whisper && AGENDAMENTO_EM_CURSO.test(normalizarConfirmacao(String(m.text ?? ""))));
+}
+
+const PEDIDO_DE_TESTE = /\b(lig(ue|ar|a|uem|arem)|passe|passar|passa|teste\w*|testar|validar|validando|verificando|reset\w*|ignicao|crach\w*|button|ibutton|leitora?|led\w*|desligue|desliga|desligar)\b/;
+
+/**
+ * A equipe está no meio de um teste técnico com o cliente (pediu para ligar o veículo, passar o crachá,
+ * está verificando): o robô não entra sozinho nas 3 horas seguintes à última fala da equipe.
+ */
+export function equipeEmTeste(mensagens: MensagemConversa[], agora: Date = new Date()): boolean {
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const ultimaEquipe = [...lista].reverse().find((m) => respostaRealDaEquipe(m));
+  if (!ultimaEquipe) return false;
+  if (agora.getTime() - Date.parse(ultimaEquipe.created_at) > 3 * 3600_000) return false;
+  const recentes = lista.filter((m) => respostaRealDaEquipe(m) && Date.parse(m.created_at) >= Date.parse(ultimaEquipe.created_at) - 3600_000);
+  return recentes.some((m) => PEDIDO_DE_TESTE.test(normalizarConfirmacao(String(m.text ?? ""))));
+}
+
+/** Endereço com rua (ou avenida etc.), número e bairro ou cidade: dá para seguir sem o mapa. */
+export function enderecoCompleto(endereco: string | null | undefined): boolean {
+  const n = normalizarConfirmacao(String(endereco ?? ""));
+  if (n.length < 15) return false;
+  const temLogradouro = /\b(rua|r|av|avenida|al|alameda|rod|rodovia|estrada|est|travessa|tv|praca|pc|br|mg|via|beco|largo)\b/.test(n);
+  const temNumero = /\b\d{1,5}\b/.test(n);
+  const partes = String(endereco ?? "").split(/[,\-–/\n]|\bB:/).map((x) => x.trim()).filter(Boolean);
+  return temLogradouro && temNumero && (partes.length >= 3 || /\b\d{5} ?\d{3}\b/.test(n));
+}
+
+/**
+ * Versões do endereço para o mapa, da original à mais limpa: sem complemento ("ap. 402", "sala 3",
+ * "bloco B"), sem rótulos ("B:", "nº", "CEP:") e com ", MG, Brasil" quando não diz o estado.
+ */
+export function variacoesEndereco(endereco: string): string[] {
+  const original = String(endereco ?? "").trim();
+  if (!original) return [];
+  const limpo = original
+    .replace(/\b(ap|apt|apto|apartamento|sala|sl|bloco|bl|casa|loja|lj|fundos|andar|conj|conjunto)\.?\s*[\w-]*\d[\w-]*/gi, " ")
+    .replace(/\bB\s*:/g, ", ")
+    .replace(/\bn[º°o]\.?\s*/gi, " ")
+    .replace(/\bCEP\s*:?/gi, " ")
+    .replace(/\s*[-–/]\s*/g, ", ")
+    .replace(/\s*,\s*(,\s*)+/g, ", ")
+    .replace(/\s+/g, " ")
+    .replace(/^[,\s]+|[,\s]+$/g, "");
+  const temUf = /\b(MG|SP|RJ|ES|BA|GO|DF|PR|SC|RS|MT|MS|PA|AM|MA|PI|CE|RN|PB|PE|AL|SE|TO|RO|AC|AP|RR|minas gerais)\b/i.test(limpo);
+  const cep = original.match(/\b\d{5}-?\d{3}\b/)?.[0];
+  const lista = [original, limpo, temUf ? null : `${limpo}, MG, Brasil`, cep ? `${cep}, Brasil` : null];
+  return [...new Set(lista.filter((x): x is string => !!x && x.length >= 5))];
 }

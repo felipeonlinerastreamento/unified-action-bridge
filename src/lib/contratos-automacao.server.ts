@@ -286,6 +286,16 @@ export async function pdfDoContrato(id: string): Promise<{ nome: string; base64:
     if (!res.ok) return { erro: `Autentique respondeu ${res.status}` };
     return { nome, base64: b64(new Uint8Array(await res.arrayBuffer())) };
   }
+  if (c.provedor === "gsystem") {
+    // Arquivo anexado no cliente do GSystem (só o armazenamento do GSystem é baixado).
+    const { urlPermitida } = await import("@/lib/contratos-gsystem.server");
+    const url = c.arquivo_assinado_url as string | null;
+    if (!url || !/\.pdf(\?|$)/i.test(url)) return { erro: "o arquivo do GSystem não é PDF" };
+    if (!urlPermitida(url)) return { erro: "endereço do arquivo fora do GSystem" };
+    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return { erro: `GSystem respondeu ${res.status}` };
+    return { nome, base64: b64(new Uint8Array(await res.arrayBuffer())) };
+  }
   if (!c.conteudo_html) return { erro: "rascunho sem texto" };
   const { gerarPdfContrato } = await import("@/lib/contrato-pdf.server");
   const pdf = await gerarPdfContrato({ html: c.conteudo_html, titulo: rotuloDocumento(c), rodape: `${rotuloDocumento(c)} — ${c.cliente_nome}${c.hash_sha256 ? ` — SHA-256 do texto ${String(c.hash_sha256).slice(0, 16)}…` : ""}` });
