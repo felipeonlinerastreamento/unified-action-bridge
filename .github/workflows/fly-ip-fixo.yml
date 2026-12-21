@@ -1,0 +1,38 @@
+# Reserva o IP fixo de saída (egress) do app do Gestão no Fly, para APIs que liberam por IP (Kore/Saitro, Claro Opera360).
+# Roda só por push na branch ops-ip-fixo; idempotente: se já houver IP de saída fixo, só mostra.
+name: IP fixo de saída do Gestão (Fly)
+on:
+  push:
+    branches: [ops-ip-fixo]
+    paths: [scripts/teste/fly-ip-fixo.txt, .github/workflows/fly-ip-fixo.yml]
+jobs:
+  ip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          export FLY_API_TOKEN="$(printf '%s' "$FLY_API_TOKEN" | tr -d '\r\n')"
+          APP=gestao-online
+          flyctl version
+          echo "===== IPs atuais"
+          flyctl ips list -a $APP || true
+          echo "===== Máquinas"
+          flyctl machine list -a $APP || true
+          if flyctl ips list -a $APP 2>/dev/null | grep -qi egress; then
+            echo "Já existe IP de saída fixo (app)."
+          else
+            echo "===== Reservando IP de saída fixo do app (região gru)"
+            if ! flyctl ips allocate-egress -a $APP -r gru --yes; then
+              echo "allocate-egress falhou; tentando por máquina"
+              for id in $(flyctl machine list -a $APP --json | jq -r '.[].id'); do
+                flyctl machine egress-ip allocate "$id" -a $APP --yes || true
+              done
+            fi
+          fi
+          echo "===== RESULTADO"
+          flyctl ips list -a $APP || true
+          for id in $(flyctl machine list -a $APP --json | jq -r '.[].id'); do
+            echo "máquina $id"; flyctl machine egress-ip list "$id" -a $APP 2>/dev/null || true
+          done
