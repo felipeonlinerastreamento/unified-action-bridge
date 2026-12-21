@@ -27,7 +27,7 @@ import {
 import {
   MessageSquare, Clock, Users, Building2, Package, TrendingUp,
   Loader2, Sparkles, BarChart3, PieChart as PieChartIcon, Activity, Bell, Trophy, PackageX, AlertTriangle, Wrench,
-  ServerCog,
+  ServerCog, Satellite,
 } from "lucide-react";
 import { OperatorPerformanceTab } from "@/components/relatorios/operator-performance-tab";
 import { RemindersTab } from "@/components/relatorios/reminders-tab";
@@ -44,6 +44,7 @@ import { TicketsReportTab } from "@/components/relatorios/tickets-report-tab";
 import { ServicesReportTab } from "@/components/relatorios/services-report-tab";
 import { CustomerRetentionTab } from "@/components/relatorios/customer-retention-tab";
 import { SystemHealthTab } from "@/components/relatorios/system-health-tab";
+import { RastreamentoTab } from "@/components/relatorios/rastreamento-tab";
 
 export const Route = createFileRoute("/relatorios")({
   component: RelatoriosPage,
@@ -408,6 +409,9 @@ function RelatoriosPage() {
               <TabsTrigger value="servicos" className="gap-1 text-xs">
                 <Wrench className="h-3.5 w-3.5" /> Serviços Técnicos
               </TabsTrigger>
+              <TabsTrigger value="rastreamento" className="gap-1 text-xs">
+                <Satellite className="h-3.5 w-3.5" /> Rastreamento
+              </TabsTrigger>
               <TabsTrigger value="retencao" className="gap-1 text-xs">
                 <Users className="h-3.5 w-3.5" /> Retenção de Clientes
               </TabsTrigger>
@@ -477,6 +481,11 @@ function RelatoriosPage() {
             {/* ========== SERVIÇOS TÉCNICOS ========== */}
             <TabsContent value="servicos" className="space-y-4">
               <ServicesReportTab dateFrom={dateFrom} dateTo={dateTo} />
+            </TabsContent>
+
+            {/* ========== RASTREAMENTO (Systemsat / YUV) ========== */}
+            <TabsContent value="rastreamento" className="space-y-4">
+              <RastreamentoTab dateFrom={dateFrom} dateTo={dateTo} />
             </TabsContent>
 
             {/* ========== RETENÇÃO DE CLIENTES ========== */}

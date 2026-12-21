@@ -175,6 +175,7 @@ import {
 import { TesteEquipamentoFields } from "@/components/atendimentos/teste-equipamento-fields";
 import { AvisoChamadosPlaca } from "@/components/atendimentos/aviso-chamados-placa";
 import { ProtocoloTesteCampo, type ProtocoloTeste, type ResultadoTeste } from "@/components/central/protocolo-teste-campo";
+import { ConsultaPlataformaTeste } from "@/components/central/consulta-plataforma-teste";
 import { recordTechTestResult } from "@/lib/technical-terms.functions";
 import { situacaoServicoDaConversa } from "@/lib/solicitacao-servico.functions";
 import { EnviarAoSeuInstalador } from "@/components/central/acoes-equipamento";
@@ -510,6 +511,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [siOferta, setSiOferta] = useState<{ prefill: TermPrefill; protocolo: string | null } | null>(null);
   const [siAberto, setSiAberto] = useState(false);
   const [teResultado, setTeResultado] = useState<ResultadoTeste>("");
+  // Resultado da consulta automática na plataforma (Systemsat/YUV), que entra nas notas do teste.
+  const [teConsultaTexto, setTeConsultaTexto] = useState<string | null>(null);
   const [showLiberacaoDialog, setShowLiberacaoDialog] = useState(false);
   const [liberacaoItems, setLiberacaoItems] = useState<LiberacaoLineItem[]>([]);
   const [liberacaoDate, setLiberacaoDate] = useState<string>("");
@@ -3345,6 +3348,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setTeData(EMPTY_TESTE_EQUIPAMENTO);
       setTeProtocolo(null);
       setTeResultado("");
+      setTeConsultaTexto(null);
       setLiberacaoItems([]);
       setLiberacaoDate("");
       setSkipClosingMessage(false);
@@ -6468,6 +6472,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                 if (!linkedTicketId && isTesteEquipamentoCategory(tipoLabel, teSettings)) {
                   notesToSend = buildTesteEquipamentoNotes(teData, notesToSend);
                   if (teProtocolo) notesToSend = `${notesToSend}\nProtocolo de abertura: #${teProtocolo.protocol_number}${teResultado ? ` (${teResultado === "concluido" ? "serviço concluído" : "teste parcial"})` : ""}`.trim();
+                  if (teConsultaTexto) notesToSend = `${notesToSend}\n${teConsultaTexto}`.trim();
                 }
                 // Várias placas num chamado só: todas vão na observação.
                 const abrirVarios = !linkedTicketId && variosChamados && placasFinalizar.length > 1;
@@ -6503,7 +6508,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         open={showTeDialog}
         onOpenChange={(open) => {
           setShowTeDialog(open);
-          if (!open) setTeData(EMPTY_TESTE_EQUIPAMENTO);
+          if (!open) { setTeData(EMPTY_TESTE_EQUIPAMENTO); setTeConsultaTexto(null); }
         }}
       >
         <DialogContent className="max-w-md">
@@ -6523,6 +6528,15 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               settings={teSettings}
             />
             <ProtocoloTesteCampo protocolo={teProtocolo} resultado={teResultado} onChange={(p, r) => { setTeProtocolo(p); setTeResultado(r); }} />
+            {showTeDialog && (
+              <ConsultaPlataformaTeste
+                placaInicial={String(teProtocolo?.plate || ticketPlate || "")}
+                tecnico={chatDetail?.contact?.name || chatDetail?.description || null}
+                ticketId={currentTicket?.id ?? null}
+                chatId={selectedChatId || null}
+                onTexto={setTeConsultaTexto}
+              />
+            )}
           </div>
           <div className="flex justify-end gap-2 mt-2">
             <Button variant="outline" onClick={() => setShowTeDialog(false)}>

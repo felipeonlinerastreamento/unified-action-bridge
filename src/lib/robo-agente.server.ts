@@ -17,6 +17,7 @@ import { iaComFerramentas, iaFerramentasDisponivel } from "@/lib/ia.server";
 import {
   FERRAMENTAS_AGENTE,
   FERRAMENTAS_FINAIS,
+  FERRAMENTAS_SEM_CLIENTE,
   clienteEsperandoResposta,
   esperaAgente,
   historicoComOrientacao,
@@ -43,6 +44,8 @@ import {
   type MensagemConversa,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
+import { chaveConsulta, dataHoraBR, linkMapa, textoAtraso, textoTeste, veredito, NOME_PLATAFORMA, VEREDITO_LABEL } from "@/lib/rastreio";
+import { chaveEmpresa } from "@/lib/reconnect";
 import {
   FERRAMENTAS_AGENDAMENTO,
   NOME_SERVICO,
@@ -328,8 +331,56 @@ async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promis
   return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
 }
 
-/** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
-async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado): Promise<unknown> {
+/** Teste do técnico pelo robô: só situação de comunicação (sem local), registrado para o relatório de testes. */
+async function testarEquipamentoRobo(entrada: any, chat: any): Promise<unknown> {
+  const consulta = String(entrada?.placa_ou_imei ?? "").trim();
+  if (chaveConsulta(consulta).length < 3) return { erro: "Peça ao técnico a placa ou o IMEI do equipamento." };
+  const { acharNaPlataforma, registrarTeste } = await import("@/lib/rastreio.server");
+  const r = await acharNaPlataforma(consulta);
+  if (!r.configuradas.length) return { erro: "Consulta às plataformas não configurada. Chame o operador." };
+  if (!r.posicao && r.erros.length === r.configuradas.length) return { erro: "Plataformas fora do ar agora. Chame o operador." };
+  const agora = new Date();
+  const v = veredito(r.posicao, agora);
+  const texto = textoTeste(consulta, r.posicao, agora, false);
+  await registrarTeste({ consulta, posicao: r.posicao, veredito: v.veredito, minutos: v.minutos, texto, origem: "robo", tecnico: chat?.contact_name ?? null, chatId: chat?.id ?? null });
+  const p = r.posicao;
+  return {
+    resultado: VEREDITO_LABEL[v.veredito],
+    comunicando: v.veredito === "comunicando",
+    ultima_comunicacao: p?.ultimaComunicacao ? `${textoAtraso(v.minutos)} (${dataHoraBR(p.ultimaComunicacao)})` : null,
+    ignicao: p?.ignicao == null ? null : p.ignicao ? "ligada" : "desligada",
+    placa: p?.placa || p?.identificador || null,
+    equipamento: p?.equipamento || null,
+    plataforma: p ? NOME_PLATAFORMA[p.plataforma] : null,
+  };
+}
+
+/** Situação de um veículo do cliente: a placa precisa ser da empresa (nome do cliente na plataforma ligado a ela). */
+async function situacaoDoVeiculo(entrada: any, cliente: NonNullable<ClienteIdentificado>): Promise<unknown> {
+  const placa = String(entrada?.placa ?? "").trim();
+  if (chaveConsulta(placa).length < 5) return { erro: "Peça a placa do veículo." };
+  const { acharNaPlataforma } = await import("@/lib/rastreio.server");
+  const r = await acharNaPlataforma(placa);
+  if (!r.posicao) return { erro: r.erros.length === r.configuradas.length && r.configuradas.length ? "Plataformas fora do ar agora. Chame o operador." : "Placa não encontrada na plataforma." };
+  const { data: emp } = await db.from("companies").select("name").eq("id", cliente.empresaId).maybeSingle();
+  const { data: rcs } = await db.from("rc_clients").select("name").eq("company_id", cliente.empresaId).limit(20);
+  const nomes = [emp?.name, ...((rcs ?? []) as any[]).map((x) => x.name)].filter(Boolean).map((n) => chaveEmpresa(String(n)));
+  if (!r.posicao.cliente.trim() || !nomes.includes(chaveEmpresa(r.posicao.cliente))) return { erro: "Essa placa não está no cadastro deste cliente. Confirme a placa; se o cliente insistir, chame o operador." };
+  const v = veredito(r.posicao);
+  const p = r.posicao;
+  return {
+    placa: p.placa || p.identificador,
+    situacao: VEREDITO_LABEL[v.veredito],
+    ultima_comunicacao: p.ultimaComunicacao ? `${textoAtraso(v.minutos)} (${dataHoraBR(p.ultimaComunicacao)})` : null,
+    ignicao: p.ignicao == null ? null : p.ignicao ? "ligada" : "desligada",
+    endereco: p.endereco,
+    mapa: linkMapa(p),
+  };
+}
+
+/** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado (exceto o teste do técnico). */
+async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado, chat?: any): Promise<unknown> {
+  if (nome === "testar_equipamento") return testarEquipamentoRobo(entrada, chat);
   if (!cliente) return { erro: "Cliente não identificado pelo telefone. Pergunte a empresa ou o CNPJ; sem isso não informe dados." };
   if (nome === "dados_do_cliente") {
     const { data: emp } = await db.from("companies").select("name, cnpj, contacts, plan_tier").eq("id", cliente.empresaId).maybeSingle();
@@ -353,6 +404,7 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
     const lista = ((data ?? []) as any[]).filter((v) => !placa || String(v.plate ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").includes(placa));
     return { levantamento: dia ?? null, placas: lista.map((v) => ({ placa: v.plate, dias_sem_comunicar: v.days_offline, ultima_comunicacao: v.last_communication, situacao: v.status })) };
   }
+  if (nome === "situacao_do_veiculo") return situacaoDoVeiculo(entrada, cliente);
   if (nome === "faturas_em_aberto") {
     if (!cliente.cnpj) return { erro: "Empresa sem CNPJ cadastrado." };
     const { data } = await db.from("fin_lancamentos")
@@ -379,7 +431,7 @@ type DecisaoFinal = DecisaoAgente | { acao: "agendar"; ficha: FichaAgendamento; 
 async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], cliente: ClienteIdentificado, estado: EstadoAgente, emp: ContextoEmpresa): Promise<DecisaoFinal> {
   const agendar = !!cfg.agendamento_ativo;
   // Outra empresa: só as ferramentas de agendamento e as finais (as consultas são de clientes da Online).
-  const base = FERRAMENTAS_AGENDA_BASE().filter((f) => !emp.outra || FERRAMENTAS_FINAIS.has(f.name));
+  const base = FERRAMENTAS_AGENDA_BASE().filter((f) => !emp.outra || FERRAMENTAS_FINAIS.has(f.name) || FERRAMENTAS_SEM_CLIENTE.has(f.name));
   const ferramentas: any[] = [...FERRAMENTAS_AGENDAMENTO.filter(() => agendar), ...base];
   const podeAgendar = !!cliente || !!emp.outra;
   let deslocamento = estado.deslocamento ?? null;
@@ -467,7 +519,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
               taxa: calc.cobra ? (calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) } : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." }) : "sem taxa de deslocamento",
             };
           } else saida = calc;
-        } else saida = await executarFerramenta(u.name, u.input, cliente);
+        } else saida = await executarFerramenta(u.name, u.input, cliente, chat);
       }
       catch (e) { saida = { erro: e instanceof Error ? e.message : String(e) }; }
       resultados.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(saida).slice(0, 8000) });

@@ -257,6 +257,8 @@ ${cliente}
 Como conduzir:
 - Leia a conversa inteira. Cumprimente só no início. Descubra o que o cliente precisa e peça só o dado que falta, um de cada vez quando possível.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
+- Técnico em campo pedindo teste do equipamento (instalação, manutenção, troca) com placa ou IMEI: consulte testar_equipamento e responda o resultado (comunicando ou não, há quanto tempo comunicou, ignição). Funciona mesmo sem cliente identificado; nunca informe localização nesse caso. Se não estiver comunicando, peça ao técnico para conferir alimentação, chip e antena e testar de novo em alguns minutos.
+- Cliente perguntando se um veículo está comunicando, se está ligado ou onde está: consulte situacao_do_veiculo (só responde placas da empresa do cliente).
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
 - Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
@@ -278,6 +280,16 @@ export const FERRAMENTAS_AGENTE = [
     name: "placas_sem_comunicacao",
     description: "Placas do cliente que estão sem comunicar (último levantamento), com dias sem comunicação.",
     input_schema: { type: "object", properties: { placa: { type: "string", description: "Filtrar por uma placa (opcional)." } }, required: [] },
+  },
+  {
+    name: "testar_equipamento",
+    description: "Teste do técnico: consulta a placa ou o IMEI na plataforma de rastreamento (Systemsat/YUV) e diz se está comunicando, há quanto tempo comunicou e a ignição. Não traz localização.",
+    input_schema: { type: "object", properties: { placa_ou_imei: { type: "string", description: "Placa (ex.: QXZ6E77) ou IMEI/número de série do rastreador." } }, required: ["placa_ou_imei"] },
+  },
+  {
+    name: "situacao_do_veiculo",
+    description: "Situação atual de um veículo do cliente identificado na plataforma de rastreamento: última comunicação, ignição e endereço/link do mapa. Só para placas da empresa do cliente.",
+    input_schema: { type: "object", properties: { placa: { type: "string", description: "Placa do veículo." } }, required: ["placa"] },
   },
   {
     name: "faturas_em_aberto",
@@ -315,6 +327,8 @@ export const FERRAMENTAS_AGENTE = [
 ] as const;
 
 export const FERRAMENTAS_FINAIS = new Set(["responder", "chamar_operador"]);
+/** Consultas que não dependem do cliente identificado (o técnico em campo não está cadastrado como cliente). */
+export const FERRAMENTAS_SEM_CLIENTE = new Set(["testar_equipamento"]);
 
 export type DecisaoAgente =
   | { acao: "responder"; texto: string }

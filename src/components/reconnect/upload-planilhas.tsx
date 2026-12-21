@@ -7,12 +7,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
+import { FileSpreadsheet, Loader2, Satellite, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { buildRowsFromMatrix, detectHeaderRow, detectarModelo, normalizarLinhas, normalizeClientKey, planImport, MAPEAMENTO_PADRAO, type Mapping, type ModeloPlanilha, type VehicleRow } from "@/lib/reconnect";
 import { useServerFn } from "@tanstack/react-start";
 import { atualizarRiscoReconnect } from "@/lib/reconnect.functions";
+import { buscarPlacasReconnect } from "@/lib/rastreio.functions";
+import type { Plataforma } from "@/lib/rastreio";
 import { logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate } from "./use-rc";
 
 type Arquivo = { name: string; headers: string[]; rows: Record<string, unknown>[]; linhaInicial: number; modelo: ModeloPlanilha };
@@ -49,6 +51,8 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
   const [maxDias, setMaxDias] = useState(2);
   const [importando, setImportando] = useState(false);
   const [drag, setDrag] = useState(false);
+  const buscarConexao = useServerFn(buscarPlacasReconnect);
+  const [buscando, setBuscando] = useState<Plataforma | null>(null);
   const faltando = arquivos.filter((a) => !a.modelo.mapping.plate || !a.modelo.mapping.client);
   const setMapArquivo = (i: number, k: keyof Mapping, v: string) =>
     setArquivos((xs) => xs.map((a, j) => (j === i ? { ...a, modelo: { ...a.modelo, mapping: { ...a.modelo.mapping, [k]: v } } } : a)));
@@ -67,6 +71,36 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
       if (inputRef.current) inputRef.current.value = "";
     }
   };
+
+  // Conexão com a plataforma (manual): as placas sem comunicar há 24 h ou mais entram como mais uma "planilha",
+  // já nas colunas padrão, e seguem a mesma importação (sessão do dia, recuperados, descarte).
+  const buscarDaPlataforma = async (plataforma: Plataforma) => {
+    setBuscando(plataforma);
+    try {
+      const r = await buscarConexao({ data: { plataforma } });
+      const rows = r.linhas.map((l) => ({ ...l, "Última comunicação": l["Última comunicação"] ? new Date(l["Última comunicação"]) : "" }));
+      const nome = `${r.nome} (${new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })})`;
+      setArquivos((xs) => [...xs.filter((a) => !a.name.startsWith(r.nome)), {
+        name: nome, headers: ["Placa", "Cliente", "Última comunicação", "Bateria", "Equipamento", "Situação"], rows, linhaInicial: 1,
+        modelo: { nome: `${r.nome} — ${r.total} unidade(s), ${r.comunicando} comunicando, ${r.inativos} inativa(s)`, mapping: MAPEAMENTO_PADRAO, situacao: "Situação" },
+      }]);
+      if (!rows.length) toast.info(`${r.nome}: nenhuma placa sem comunicar há 24 h ou mais.`);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Não foi possível consultar a plataforma.");
+    } finally {
+      setBuscando(null);
+    }
+  };
+  const BotoesConexao = ({ pequeno }: { pequeno?: boolean }) => (
+    <>
+      {(["yuv", "systemsat"] as Plataforma[]).map((p) => (
+        <Button key={p} variant={pequeno ? "ghost" : "outline"} size={pequeno ? "sm" : "default"} className={pequeno ? "h-6 text-xs" : ""} onClick={() => buscarDaPlataforma(p)} disabled={!!buscando}>
+          {buscando === p ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Satellite className="h-4 w-4 mr-1" />}
+          {pequeno ? "+ " : ""}Buscar da {p === "yuv" ? "YUV" : "Systemsat"}
+        </Button>
+      ))}
+    </>
+  );
 
   const importar = async () => {
     if (faltando.length) { toast.error(`Escolha as colunas de Placa e Cliente em: ${faltando.map((a) => a.name).join(", ")}`); return; }
@@ -149,10 +183,11 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
           <FileSpreadsheet className="h-8 w-8 text-muted-foreground" />
           <div className="flex-1 min-w-[220px] text-sm">
             <p className="font-medium">Arraste as planilhas aqui (.xlsx, .xls, .csv)</p>
-            <p className="text-xs text-muted-foreground">Pode enviar várias de uma vez. As colunas de placa, cliente, última comunicação e bateria são reconhecidas sozinhas.</p>
+            <p className="text-xs text-muted-foreground">Pode enviar várias de uma vez. As colunas de placa, cliente, última comunicação e bateria são reconhecidas sozinhas. Ou busque direto da YUV / Systemsat (placas sem comunicar há 24 h ou mais).</p>
           </div>
           <input ref={inputRef} type="file" multiple accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => adicionar(e.target.files)} />
           <Button onClick={() => inputRef.current?.click()} disabled={lendo}>{lendo ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />}Selecionar planilhas</Button>
+          <BotoesConexao />
         </CardContent>
       </Card>
 
@@ -185,7 +220,10 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
                 </div>
               </div>
             ))}
-            <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => inputRef.current?.click()}>+ Adicionar mais planilhas</Button>
+            <div className="flex flex-wrap gap-1">
+              <Button size="sm" variant="ghost" className="h-6 text-xs" onClick={() => inputRef.current?.click()}>+ Adicionar mais planilhas</Button>
+              <BotoesConexao pequeno />
+            </div>
           </div>
           <p className="text-[11px] text-muted-foreground">Cada planilha é lida pelo modelo do seu sistema. Placa é tirada de textos como "FIAT/STRADA TCA-8A29". Data em branco entra como <b>Sem comunicação</b>. Equipamento "Inativo" no relatório de equipamentos é ignorado.</p>
           <div className="flex items-center gap-2 text-sm rounded border p-2">
