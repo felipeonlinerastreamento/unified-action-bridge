@@ -7,6 +7,7 @@ import { z } from "zod";
 import { loadZapiChannel, zapiFetch, zapiGetStatus, zapiSendText, zapiSendMedia, zapiDeleteMessage, zapiSetCallRejectAuto, zapiSetCallRejectMessage } from "./zapi.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { mencoesDoTexto, rotuloDoContato, trocarMencoes } from "./mencoes";
+import { TEXTO_APAGADA, TEXTO_EXCLUIDA_SO_AQUI, erroAoApagarNoWhatsapp, motivoParaNaoApagar } from "./apagar-mensagem";
 
 // ------------ Status / chats list ------------
 
@@ -1091,19 +1092,19 @@ export const deleteMessage = createServerFn({ method: "POST" })
   .inputValidator(
     z.object({
       messageId: z.string().uuid(), // local zapi_messages.id
+      // "todos" = apaga no WhatsApp e aqui; "so_aqui" = só no Gestão (mensagens do robô).
+      modo: z.enum(["todos", "so_aqui"]).optional(),
     }).parse
   )
   .handler(async ({ data, context }) => {
+    const modo = data.modo ?? "todos";
     // Load the message + chat to get phone, channel and ownership info
     const { data: msg, error: msgErr } = await context.supabase
       .from("zapi_messages")
-      .select("id, chat_id, zapi_message_id, from_me, sent_by_user_id")
+      .select("id, chat_id, zapi_message_id, from_me, sent_by_user_id, is_bot_message, is_whisper, text")
       .eq("id", data.messageId)
       .single();
     if (msgErr || !msg) throw new Error("Mensagem não encontrada");
-    if (!msg.zapi_message_id) {
-      throw new Error("Não é possível excluir: mensagem ainda sem ID do WhatsApp");
-    }
 
     const { data: chat, error: chatErr } = await context.supabase
       .from("zapi_chats")
@@ -1112,10 +1113,10 @@ export const deleteMessage = createServerFn({ method: "POST" })
       .single();
     if (chatErr || !chat) throw new Error("Conversa não encontrada");
 
-    // Permission check: must be the author OR an admin
-    const isAuthor = !!context.userId && msg.sent_by_user_id === context.userId;
+    // Permissão: mensagens do robô, qualquer pessoa da equipe que vê a conversa;
+    // as demais, o autor ou um admin (regras em apagar-mensagem.ts).
     let isAdmin = false;
-    if (!isAuthor && context.userId) {
+    if (context.userId && !msg.is_bot_message && msg.sent_by_user_id !== context.userId) {
       const { data: roleRow } = await context.supabase
         .from("user_roles")
         .select("role")
@@ -1124,29 +1125,44 @@ export const deleteMessage = createServerFn({ method: "POST" })
         .maybeSingle();
       isAdmin = !!roleRow;
     }
-    if (!isAuthor && !isAdmin) {
-      throw new Error("Você só pode excluir mensagens enviadas por você");
+    const recusa = motivoParaNaoApagar(msg as any, { userId: context.userId ?? null, isAdmin }, modo);
+    if (recusa) throw new Error(recusa);
+
+    if (modo === "todos") {
+      const channel = await loadZapiChannel(supabaseAdmin, chat.channel_id);
+      try {
+        await zapiDeleteMessage(channel, {
+          messageId: msg.zapi_message_id as string,
+          phone: chat.phone,
+          owner: !!msg.from_me,
+        });
+      } catch (e) {
+        throw new Error(erroAoApagarNoWhatsapp(e, !!msg.is_bot_message));
+      }
     }
 
-    const channel = await loadZapiChannel(supabaseAdmin, chat.channel_id);
-
-    await zapiDeleteMessage(channel, {
-      messageId: msg.zapi_message_id,
-      phone: chat.phone,
-      owner: !!msg.from_me,
-    });
-
-    // Soft-delete locally so the UI hides it (renderer skips msg.isDeleted via text marker)
-    await context.supabase
+    // Soft-delete locally: the bubble turns into a grey "apagada" marker.
+    const { error: updErr } = await context.supabase
       .from("zapi_messages")
       .update({
-        text: "🚫 Mensagem apagada",
+        text: modo === "todos" ? TEXTO_APAGADA : TEXTO_EXCLUIDA_SO_AQUI,
         media_url: null,
         media_type: null,
       })
       .eq("id", data.messageId);
+    if (updErr) throw new Error("Não consegui marcar a mensagem como apagada: " + updErr.message);
 
-    return { success: true };
+    const { writeAuditLog } = await import("@/lib/audit.server");
+    await writeAuditLog({
+      user_id: context.userId ?? null,
+      event_category: "central_atendimento",
+      event_type: modo === "todos" ? "mensagem_apagada_para_todos" : "mensagem_robo_excluida_so_aqui",
+      target_type: "zapi_message",
+      target_id: msg.id,
+      metadata: { chat_id: msg.chat_id, robo: !!msg.is_bot_message, texto: String(msg.text ?? "").slice(0, 500) },
+    });
+
+    return { success: true, modo };
   });
 
 // ------------ Webhooks setup (notifySentByMe + URLs) ------------
