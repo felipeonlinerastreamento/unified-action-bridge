@@ -332,6 +332,36 @@ export function sessaoAtual<T extends { import_date: string }>(vehicles: T[]): T
   return vehicles.filter((v) => v.import_date === ultima);
 }
 
+/** Status de log que contam como "cliente recebeu" (algum canal saiu, ou a pendência foi encerrada). */
+const STATUS_ENVIADO = new Set(["success", "partial", "reenviado", "resolvido"]);
+
+export type EnvioCliente = { em: string; placas: string[] };
+
+/**
+ * Clientes que já receberam a notificação na sessão atual (a partir do dia da última importação, horário de SP).
+ * Serve para tirar do envio em massa quem já foi avisado; logs com erro (ex.: sem contato) não contam.
+ * Guarda o envio mais recente e as placas somadas de todos os envios da sessão.
+ */
+export function enviadosNaSessao(
+  logs: { client_id: string; sent_at: string; status?: string | null; plates?: unknown }[],
+  dataSessao: string,
+): Map<string, EnvioCliente> {
+  const out = new Map<string, EnvioCliente>();
+  if (!dataSessao) return out;
+  for (const l of logs) {
+    if (!l?.client_id || !l.sent_at) continue;
+    if (!STATUS_ENVIADO.has(String(l.status ?? "success"))) continue;
+    if (todaySP(new Date(l.sent_at)) < dataSessao) continue;
+    const placas = (Array.isArray(l.plates) ? l.plates : []).map((p) => extrairPlaca(String(p)) || String(p));
+    const ant = out.get(l.client_id);
+    out.set(l.client_id, {
+      em: ant && ant.em > l.sent_at ? ant.em : l.sent_at,
+      placas: [...new Set([...(ant?.placas ?? []), ...placas])],
+    });
+  }
+  return out;
+}
+
 export type RiscoCarteira = { rc_placas_paradas: number; rc_dias_max: number; rc_notificadas: number };
 
 /** Soma as placas paradas por cliente da carteira. */
