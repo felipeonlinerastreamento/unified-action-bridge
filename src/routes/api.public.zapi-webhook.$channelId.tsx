@@ -1159,10 +1159,10 @@ async function processWebhookPayload({
               }
             }
             if (shouldReopen) {
-              // Chats reabertos também entram diretamente em Atendimento.
-              // Conversa fechada que reabre volta para o Atendimento SEM responsável: fica na fila do setor
-              // para alguém do Atendimento pegar (não continua com quem atendia antes, nem é sorteada).
-              console.log(`[zapi-webhook] reopening chat for ${phone} → fila do Atendimento, sem responsável (was: ${(existing as any).sector_name || "n/a"})`);
+              // Chats reabertos entram em Atendimento e recebem logo um atendente (operador online menos
+              // carregado, senão qualquer um do setor): toda conversa precisa de atendente até ser
+              // transferida (regra do Felipe, 21/12/2026; antes ficava na fila sem responsável).
+              console.log(`[zapi-webhook] reopening chat for ${phone} → Atendimento, com atendente (was: ${(existing as any).sector_name || "n/a"})`);
               baseUpdate.bot_state = {};
               baseUpdate.inactivity_message_sent_at = null;
               isNewConversation = true;
@@ -1207,8 +1207,8 @@ async function processWebhookPayload({
                     : (existing as any).assigned_to;
                 const eligibleStatus =
                   currentStatus !== "finalizado" && currentStatus !== "bot";
-                // Conversa que acabou de reabrir fica na fila do Atendimento, sem responsável (regra do Felipe).
-                const shouldAutoAssign = !currentAssigned && eligibleStatus && !shouldReopen;
+                // Toda conversa no Atendimento precisa de atendente, inclusive a que acabou de reabrir.
+                const shouldAutoAssign = !currentAssigned && eligibleStatus;
                 // Conversa na fila de outro setor (ex.: Agendamento depois do aceite do termo): fica no setor.
                 // Vai para quem do setor estiver online; ninguém online, continua na fila do setor.
                 const setorAtual = String((baseUpdate.sector_name ?? (existing as any).sector_name) || "").trim();
