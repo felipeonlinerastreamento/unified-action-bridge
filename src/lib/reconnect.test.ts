@@ -5,7 +5,7 @@ import {
   planImport, buildNotificationMessage, placaEntraNoEnvio, type VehicleRow,
   chaveEmpresa, vincularCarteira, riscoPorCarteira, metricasReconnect,
   extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO, enviadosNaSessao,
-  plataformaDoArquivo, juntarPlataformas, diasDaCelula, ehColunaDeData,
+  plataformaDoArquivo, juntarPlataformas, diasDaCelula, ehColunaDeData, agendaEmLotes, ritmoValido, resumoFila, RITMO_PADRAO,
 } from "./reconnect";
 
 const NOW = new Date("2026-11-21T15:00:00Z"); // 21/11 12:00 em São Paulo
@@ -354,5 +354,32 @@ describe("data de comunicação da planilha (YUV e outras)", () => {
     assert.deepEqual(segunda.recovered.map((r) => r.plate), ["TCJ2G40"]);
     // SJD7E38 também estava parada no Systemsat: continua na lista.
     assert.equal(segunda.clientCounts.get(tcj.client_id), 0);
+  });
+});
+
+describe("envio em massa em lotes", () => {
+  it("corrige o ritmo digitado", () => {
+    assert.deepEqual(ritmoValido({}), RITMO_PADRAO);
+    assert.deepEqual(ritmoValido({ porLote: 0, loteMin: 40, loteMax: 10, msgMin: -5, msgMax: 3 }), { porLote: 1, loteMin: 40, loteMax: 40, msgMin: 0, msgMax: 3 });
+  });
+  it("sorteia pausa de segundos entre mensagens e de minutos entre lotes", () => {
+    const inicio = new Date("2026-12-21T15:00:00-03:00");
+    const ag = agendaEmLotes(7, { porLote: 3, loteMin: 30, loteMax: 40, msgMin: 10, msgMax: 20 }, inicio, () => 0.5);
+    const seg = ag.map((a) => (a.em.getTime() - inicio.getTime()) / 1000);
+    assert.deepEqual(seg, [0, 15, 30, 30 + 35 * 60, 45 + 35 * 60, 60 + 35 * 60, 60 + 70 * 60]);
+    assert.deepEqual(ag.map((a) => a.grupo), [1, 1, 1, 2, 2, 2, 3]);
+    const min = agendaEmLotes(4, { porLote: 2, loteMin: 30, loteMax: 40, msgMin: 10, msgMax: 20 }, inicio, () => 0);
+    assert.equal((min[2].em.getTime() - min[1].em.getTime()) / 60000, 30);
+  });
+  it("resume o andamento", () => {
+    const r = resumoFila([
+      { situacao: "enviado", agendado_para: "2026-12-21T18:00:00Z", grupo: 1 },
+      { situacao: "erro", agendado_para: "2026-12-21T18:00:20Z", grupo: 1 },
+      { situacao: "pendente", agendado_para: "2026-12-21T18:35:00Z", grupo: 2 },
+      { situacao: "pendente", agendado_para: "2026-12-21T18:35:30Z", grupo: 2 },
+    ]);
+    assert.equal(r.enviados, 1); assert.equal(r.erros, 1); assert.equal(r.pendentes, 2);
+    assert.equal(r.proximo, "2026-12-21T18:35:00Z"); assert.equal(r.loteAtual, 2); assert.equal(r.lotes, 2);
+    assert.equal(r.terminaEm, "2026-12-21T18:35:30Z");
   });
 });

@@ -15,8 +15,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/use-auth";
-import { canaisReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
-import { buildNotificationMessage, enviadosNaSessao, extrairPlaca, getCriticality, juntarPlataformas, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
+import { agendarEnvioReconnect, canaisReconnect, cancelarEnvioReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
+import { buildNotificationMessage, enviadosNaSessao, extrairPlaca, getCriticality, juntarPlataformas, normalizeClientKey, placaEntraNoEnvio, resumoFila, ritmoValido, RITMO_PADRAO, type RitmoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
 import { destinosCliente, motivoSemEnvioCliente, logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate, type RcRecovered, type RcTemplate } from "./use-rc";
 import { Crit } from "./painel-tab";
 import { UnificacaoEmpresas } from "./unificacao-empresas";
@@ -31,9 +31,70 @@ type AlvoPlaca = { plate: string; dias: number; anotacao: string; semComunicacao
 type Alvo = { c: RcClient; placas: AlvoPlaca[] };
 const chaveP = (clientId: string, plate: string) => `${clientId}|${plate}`;
 
+// Ritmo do envio em lotes, lembrado no navegador.
+const CHAVE_RITMO = "rc-ritmo-envio";
+function ritmoLembrado(): RitmoEnvio {
+  try { return ritmoValido({ ...RITMO_PADRAO, ...JSON.parse(localStorage.getItem(CHAVE_RITMO) || "{}") }); } catch { return RITMO_PADRAO; }
+}
+type ItemFila = { id: string; lote_id: string; client_id: string; client_name: string; situacao: string; agendado_para: string; grupo: number; resultado: string; enviado_em: string | null; created_at: string };
+
+/** Envios em lotes de hoje (ou ainda com item na fila): andamento e botão para cancelar o restante. */
+function AndamentoEnvios({ itens, onCancelar }: { itens: ItemFila[]; onCancelar: (lote: string) => void }) {
+  const porLote = new Map<string, ItemFila[]>();
+  for (const i of itens) porLote.set(i.lote_id, [...(porLote.get(i.lote_id) ?? []), i]);
+  const lotes = [...porLote.entries()].sort((a, b) => b[1][0].created_at.localeCompare(a[1][0].created_at));
+  if (!lotes.length) return null;
+  return (
+    <div className="space-y-2">
+      {lotes.map(([lote, its]) => {
+        const r = resumoFila(its);
+        const ativo = r.pendentes + r.enviando > 0;
+        return (
+          <div key={lote} className="rounded border p-2 text-xs space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Envio em lotes de {fmtCurto(its[0].created_at)}</span>
+              <Badge variant={ativo ? "default" : "secondary"}>{ativo ? "Em andamento" : "Concluído"}</Badge>
+              <span className="text-muted-foreground">{r.enviados} enviado(s) de {r.total}{r.erros ? ` · ${r.erros} com erro` : ""}{r.cancelados ? ` · ${r.cancelados} cancelado(s)` : ""}</span>
+              {ativo && r.proximo && <span className="text-muted-foreground">· lote {r.loteAtual} de {r.lotes} · próximo envio {fmtCurto(r.proximo)} · termina por volta de {fmtCurto(r.terminaEm!)}</span>}
+              {r.pendentes > 0 && <Button size="sm" variant="outline" className="ml-auto h-6 text-xs" onClick={() => onCancelar(lote)}>Cancelar o restante</Button>}
+            </div>
+            <div className="h-1.5 rounded bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${Math.round(((r.enviados + r.erros + r.cancelados) / Math.max(1, r.total)) * 100)}%` }} /></div>
+            {its.some((i) => i.situacao === "erro") && (
+              <details><summary className="cursor-pointer text-destructive">Ver erros</summary>
+                {its.filter((i) => i.situacao === "erro").map((i) => <div key={i.id} className="break-all"><b>{i.client_name}</b>: {i.resultado}</div>)}
+              </details>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcClient[]; vehicles: VehicleRow[]; templates: RcTemplate[] }) {
   const enviar = useServerFn(enviarNotificacaoReconnect);
+  const agendar = useServerFn(agendarEnvioReconnect);
+  const cancelarFila = useServerFn(cancelarEnvioReconnect);
   const invalidate = useRcInvalidate();
+  const [emLotes, setEmLotes] = useState(true);
+  const [ritmo, setRitmo] = useState<RitmoEnvio>(() => (typeof window === "undefined" ? RITMO_PADRAO : ritmoLembrado()));
+  const setR = (k: keyof RitmoEnvio, v: string) => setRitmo((r) => ({ ...r, [k]: Number(v) }));
+  // Envios em lotes de hoje e os que ainda têm item na fila (o servidor manda; a tela só acompanha).
+  const { data: fila = [], refetch: refetchFila } = useQuery({
+    queryKey: ["rc-envio-fila"],
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const desde = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const { data } = await rc.from("rc_envio_fila").select("id, lote_id, client_id, client_name, situacao, agendado_para, grupo, resultado, enviado_em, created_at")
+        .or(`created_at.gte.${desde},situacao.eq.pendente,situacao.eq.enviando`).order("ordem").limit(5000);
+      return (data || []) as ItemFila[];
+    },
+  });
+  const naFila = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const i of fila) if (i.situacao === "pendente" || i.situacao === "enviando") m.set(i.client_id, i.agendado_para);
+    return m;
+  }, [fila]);
   const hoje = todaySP();
   const sessao = useMemo(() => sessaoAtual(vehicles), [vehicles]);
   const dataSessao = sessao[0]?.import_date ?? "";
@@ -114,6 +175,30 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
       })));
       for (const { c } of semDestino) res.push({ nome: c.name, ok: false, detalhe: `${motivoSemEnvioCliente(c, canais)} — registrado no histórico.` });
     }
+    if (emLotes && itens.length) {
+      const r = ritmoValido(ritmo);
+      try { localStorage.setItem(CHAVE_RITMO, JSON.stringify(r)); } catch { /* */ }
+      setProgresso("Agendando o envio em lotes…");
+      try {
+        const out: any = await agendar({ data: {
+          batchId, templateId: tplId, ritmo: r,
+          itens: itens.map(({ c, placas }) => {
+            const dest = destinosCliente(c);
+            return { clientId: c.id, clientName: c.name, plates: placas.map((p) => p.plate), channels: canais.filter((x) => (x === "whatsapp" ? dest.phones.length : dest.emails.length)) };
+          }).filter((i) => i.channels.length),
+        } });
+        res.push({ nome: "Envio em lotes", ok: true, detalhe: `${out.agendados} cliente(s) na fila em ${out.lotes} lote(s) de até ${r.porLote}${out.terminaEm ? `, terminando por volta de ${fmtCurto(out.terminaEm)}` : ""}. Segue no servidor mesmo com a tela fechada.${out.pulados ? ` ${out.pulados} já estavam na fila de outro envio e foram pulados.` : ""}` });
+        toast.success(`Envio em lotes agendado: ${out.agendados} cliente(s).`);
+        setSel((x) => x.filter((id) => !itens.some((it) => it.c.id === id)));
+      } catch (e: any) {
+        res.push({ nome: "Envio em lotes", ok: false, detalhe: e?.message ?? "Falha ao agendar." });
+      }
+      setResultados([...res]);
+      setProgresso(null);
+      refetchFila();
+      invalidate();
+      return;
+    }
     for (let i = 0; i < itens.length; i++) {
       setProgresso(`Enviando ${i + 1}/${itens.length}: ${itens[i].c.name}`);
       const dest = destinosCliente(itens[i].c);
@@ -174,6 +259,10 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
               {progresso ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Send className="h-4 w-4 mr-1" />}{progresso ?? "Enviar"}
             </Button>
           </div>
+          <AndamentoEnvios itens={fila} onCancelar={async (lote) => {
+            try { const r: any = await cancelarFila({ data: { batchId: lote } }); toast.success(`${r.cancelados} envio(s) cancelado(s).`); } catch (e: any) { toast.error(e?.message ?? "Não foi possível cancelar."); }
+            refetchFila();
+          }} />
           <div className="max-h-64 overflow-y-auto rounded border divide-y">
             {alvo.map(({ c, placas }) => {
               const d = destinosCliente(c);
@@ -186,7 +275,9 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
                   <span className="font-medium flex-1">{c.empresa_nome || c.name}{c.empresa_nome && c.empresa_nome !== c.name && <span className="font-normal text-muted-foreground"> (planilha: {c.name})</span>}</span>
                   {m ? <span className="text-amber-600">{m}</span> : <span className="text-muted-foreground">{placas.length} placa(s) · {d.phones.length} tel · {d.emails.length} e-mail</span>}
                   <span className="w-44 shrink-0 text-right">
-                    {env
+                    {naFila.has(c.id) && !env
+                      ? <Badge variant="outline" title="Na fila do envio em lotes">Na fila · {fmtCurto(naFila.get(c.id)!)}</Badge>
+                      : env
                       ? <Badge variant="outline" className="text-green-700 border-green-600" title={novas ? `${novas} placa(s) desta importação ainda não foram no envio` : undefined}>Enviado {fmtCurto(env.em)}{novas ? ` · ${novas} nova(s)` : ""}</Badge>
                       : <Badge variant="secondary">Pendente</Badge>}
                   </span>
@@ -230,6 +321,17 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
                     </div>
                   );
                 })}
+              </div>
+              <div className="rounded border p-2 space-y-2 text-xs">
+                <label className="flex items-center gap-2 font-medium"><Switch checked={emLotes} onCheckedChange={setEmLotes} />Enviar em lotes, com intervalo (recomendado para o WhatsApp)</label>
+                {emLotes ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
+                    <span className="flex items-center gap-1"><Input type="number" min={1} className="h-7 w-16" value={ritmo.porLote} onChange={(e) => setR("porLote", e.target.value)} />clientes por lote</span>
+                    <span className="flex items-center gap-1">pausa entre lotes de<Input type="number" min={0} className="h-7 w-14" value={ritmo.loteMin} onChange={(e) => setR("loteMin", e.target.value)} />a<Input type="number" min={0} className="h-7 w-14" value={ritmo.loteMax} onChange={(e) => setR("loteMax", e.target.value)} />min</span>
+                    <span className="flex items-center gap-1">entre mensagens de<Input type="number" min={0} className="h-7 w-14" value={ritmo.msgMin} onChange={(e) => setR("msgMin", e.target.value)} />a<Input type="number" min={0} className="h-7 w-14" value={ritmo.msgMax} onChange={(e) => setR("msgMax", e.target.value)} />s</span>
+                    <span className="w-full text-muted-foreground">Cada pausa é sorteada dentro da faixa. O envio segue no servidor mesmo se você fechar a tela, e o andamento aparece no Envio em massa.</span>
+                  </div>
+                ) : <span className="text-muted-foreground pl-1">Manda tudo agora, um cliente atrás do outro, com a tela aberta.</span>}
               </div>
               {tplSel && finais[0] && (
                 <div>

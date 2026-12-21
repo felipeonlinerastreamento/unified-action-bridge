@@ -673,3 +673,50 @@ export function placaEntraNoEnvio(v: { days_offline: number | null | undefined; 
   if (semComunicacao && v.status === STATUS_SEM_COMUNICACAO) return true;
   return crits.includes(getCriticality(Number(v.days_offline) || 0));
 }
+
+// ------------------------------------------------------------------ envio em massa em lotes
+/** Ritmo do envio em massa: clientes por lote, pausa entre lotes (minutos) e entre mensagens (segundos). */
+export type RitmoEnvio = { porLote: number; loteMin: number; loteMax: number; msgMin: number; msgMax: number };
+export const RITMO_PADRAO: RitmoEnvio = { porLote: 30, loteMin: 30, loteMax: 40, msgMin: 15, msgMax: 45 };
+
+/** Corrige o ritmo digitado (números inteiros, mínimos de segurança, mín ≤ máx). */
+export function ritmoValido(r: Partial<RitmoEnvio>): RitmoEnvio {
+  const n = (v: unknown, d: number, min: number, max: number) => {
+    const x = Math.round(Number(v));
+    return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d;
+  };
+  const porLote = n(r.porLote, RITMO_PADRAO.porLote, 1, 500);
+  const loteMin = n(r.loteMin, RITMO_PADRAO.loteMin, 0, 24 * 60);
+  const loteMax = Math.max(loteMin, n(r.loteMax, RITMO_PADRAO.loteMax, 0, 24 * 60));
+  const msgMin = n(r.msgMin, RITMO_PADRAO.msgMin, 0, 600);
+  const msgMax = Math.max(msgMin, n(r.msgMax, RITMO_PADRAO.msgMax, 0, 600));
+  return { porLote, loteMin, loteMax, msgMin, msgMax };
+}
+
+/**
+ * Horário de cada envio: o primeiro sai agora; entre mensagens do mesmo lote, uma pausa sorteada entre
+ * msgMin e msgMax segundos; ao fechar um lote, uma pausa sorteada entre loteMin e loteMax minutos.
+ */
+export function agendaEmLotes(total: number, ritmo: RitmoEnvio, inicio: Date, sorteio: () => number = Math.random): { em: Date; grupo: number }[] {
+  const r = ritmoValido(ritmo);
+  const out: { em: Date; grupo: number }[] = [];
+  let t = inicio.getTime();
+  const entre = (a: number, b: number) => a + sorteio() * (b - a);
+  for (let i = 0; i < total; i++) {
+    if (i > 0) t += i % r.porLote === 0 ? entre(r.loteMin, r.loteMax) * 60_000 : entre(r.msgMin, r.msgMax) * 1000;
+    out.push({ em: new Date(Math.round(t)), grupo: Math.floor(i / r.porLote) + 1 });
+  }
+  return out;
+}
+
+/** Resumo de um envio em lotes a partir dos itens da fila. */
+export function resumoFila(itens: { situacao: string; agendado_para: string; grupo: number }[]) {
+  const c = (s: string) => itens.filter((i) => i.situacao === s).length;
+  const pend = itens.filter((i) => i.situacao === "pendente").sort((a, b) => a.agendado_para.localeCompare(b.agendado_para));
+  const lotes = itens.reduce((m, i) => Math.max(m, i.grupo), 0);
+  return {
+    total: itens.length, enviados: c("enviado"), erros: c("erro"), pendentes: pend.length, cancelados: c("cancelado"), enviando: c("enviando"),
+    proximo: pend[0]?.agendado_para ?? null, loteAtual: pend[0]?.grupo ?? lotes, lotes,
+    terminaEm: pend.length ? pend[pend.length - 1].agendado_para : null,
+  };
+}
