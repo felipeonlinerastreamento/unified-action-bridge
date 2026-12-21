@@ -111,6 +111,7 @@ import { Route as ApiPublicHooksFinanceiroEmailRouteImport } from './routes/api.
 import { Route as ApiPublicHooksRoboAprendizadoRouteImport } from './routes/api.public.hooks.robo-aprendizado'
 import { Route as ApiPublicHooksPosvendaReunioesRouteImport } from './routes/api.public.hooks.posvenda-reunioes'
 import { Route as ApiPublicHooksConfiguradorSmsFilaRouteImport } from './routes/api.public.hooks.configurador-sms-fila'
+import { Route as ApiPublicHooksReconnectEnvioFilaRouteImport } from './routes/api.public.hooks.reconnect-envio-fila'
 import { Route as ApiPublicHooksConfiguradorSmsStatusRouteImport } from './routes/api.public.hooks.configurador-sms-status'
 import { Route as ApiPublicHooksConfiguradorSmsRouteImport } from './routes/api.public.hooks.configurador-sms'
 import { Route as ApiPublicHooksGeSyncApisRouteImport } from './routes/api.public.hooks.ge-sync-apis'
@@ -664,6 +665,12 @@ const ApiPublicHooksConfiguradorSmsFilaRoute =
     path: '/api/public/hooks/configurador-sms-fila',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksReconnectEnvioFilaRoute =
+  ApiPublicHooksReconnectEnvioFilaRouteImport.update({
+    id: '/api/public/hooks/reconnect-envio-fila',
+    path: '/api/public/hooks/reconnect-envio-fila',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksConfiguradorSmsStatusRoute =
   ApiPublicHooksConfiguradorSmsStatusRouteImport.update({
     id: '/api/public/hooks/configurador-sms-status',
@@ -819,6 +826,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/posvenda-reunioes': typeof ApiPublicHooksPosvendaReunioesRoute
   '/api/public/hooks/configurador-sms-fila': typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  '/api/public/hooks/reconnect-envio-fila': typeof ApiPublicHooksReconnectEnvioFilaRoute
   '/api/public/hooks/configurador-sms-status': typeof ApiPublicHooksConfiguradorSmsStatusRoute
   '/api/public/hooks/configurador-sms': typeof ApiPublicHooksConfiguradorSmsRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
@@ -928,6 +936,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/posvenda-reunioes': typeof ApiPublicHooksPosvendaReunioesRoute
   '/api/public/hooks/configurador-sms-fila': typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  '/api/public/hooks/reconnect-envio-fila': typeof ApiPublicHooksReconnectEnvioFilaRoute
   '/api/public/hooks/configurador-sms-status': typeof ApiPublicHooksConfiguradorSmsStatusRoute
   '/api/public/hooks/configurador-sms': typeof ApiPublicHooksConfiguradorSmsRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
@@ -1042,6 +1051,7 @@ export interface FileRoutesById {
   '/api/public/hooks/robo-aprendizado': typeof ApiPublicHooksRoboAprendizadoRoute
   '/api/public/hooks/posvenda-reunioes': typeof ApiPublicHooksPosvendaReunioesRoute
   '/api/public/hooks/configurador-sms-fila': typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  '/api/public/hooks/reconnect-envio-fila': typeof ApiPublicHooksReconnectEnvioFilaRoute
   '/api/public/hooks/configurador-sms-status': typeof ApiPublicHooksConfiguradorSmsStatusRoute
   '/api/public/hooks/configurador-sms': typeof ApiPublicHooksConfiguradorSmsRoute
   '/api/public/hooks/ge-sync-apis': typeof ApiPublicHooksGeSyncApisRoute
@@ -1157,6 +1167,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/posvenda-reunioes'
     | '/api/public/hooks/configurador-sms-fila'
+    | '/api/public/hooks/reconnect-envio-fila'
     | '/api/public/hooks/configurador-sms-status'
     | '/api/public/hooks/configurador-sms'
     | '/api/public/hooks/ge-sync-apis'
@@ -1266,6 +1277,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/posvenda-reunioes'
     | '/api/public/hooks/configurador-sms-fila'
+    | '/api/public/hooks/reconnect-envio-fila'
     | '/api/public/hooks/configurador-sms-status'
     | '/api/public/hooks/configurador-sms'
     | '/api/public/hooks/ge-sync-apis'
@@ -1379,6 +1391,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/robo-aprendizado'
     | '/api/public/hooks/posvenda-reunioes'
     | '/api/public/hooks/configurador-sms-fila'
+    | '/api/public/hooks/reconnect-envio-fila'
     | '/api/public/hooks/configurador-sms-status'
     | '/api/public/hooks/configurador-sms'
     | '/api/public/hooks/ge-sync-apis'
@@ -1443,6 +1456,7 @@ export interface RootRouteChildren {
   ApiPublicHooksRoboAprendizadoRoute: typeof ApiPublicHooksRoboAprendizadoRoute
   ApiPublicHooksPosvendaReunioesRoute: typeof ApiPublicHooksPosvendaReunioesRoute
   ApiPublicHooksConfiguradorSmsFilaRoute: typeof ApiPublicHooksConfiguradorSmsFilaRoute
+  ApiPublicHooksReconnectEnvioFilaRoute: typeof ApiPublicHooksReconnectEnvioFilaRoute
   ApiPublicHooksConfiguradorSmsStatusRoute: typeof ApiPublicHooksConfiguradorSmsStatusRoute
   ApiPublicHooksConfiguradorSmsRoute: typeof ApiPublicHooksConfiguradorSmsRoute
   ApiPublicHooksGeSyncApisRoute: typeof ApiPublicHooksGeSyncApisRoute
@@ -2170,6 +2184,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksConfiguradorSmsFilaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/reconnect-envio-fila': {
+      id: '/api/public/hooks/reconnect-envio-fila'
+      path: '/api/public/hooks/reconnect-envio-fila'
+      fullPath: '/api/public/hooks/reconnect-envio-fila'
+      preLoaderRoute: typeof ApiPublicHooksReconnectEnvioFilaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/configurador-sms-status': {
       id: '/api/public/hooks/configurador-sms-status'
       path: '/api/public/hooks/configurador-sms-status'
@@ -2432,6 +2453,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksRoboAprendizadoRoute: ApiPublicHooksRoboAprendizadoRoute,
   ApiPublicHooksPosvendaReunioesRoute: ApiPublicHooksPosvendaReunioesRoute,
   ApiPublicHooksConfiguradorSmsFilaRoute: ApiPublicHooksConfiguradorSmsFilaRoute,
+  ApiPublicHooksReconnectEnvioFilaRoute: ApiPublicHooksReconnectEnvioFilaRoute,
   ApiPublicHooksConfiguradorSmsStatusRoute: ApiPublicHooksConfiguradorSmsStatusRoute,
   ApiPublicHooksConfiguradorSmsRoute: ApiPublicHooksConfiguradorSmsRoute,
   ApiPublicHooksGeSyncApisRoute: ApiPublicHooksGeSyncApisRoute,

@@ -4,7 +4,8 @@ import {
   detectHeaderRow, buildRowsFromMatrix, autoDetect, parseDaysOffline, getCriticality, normalizeClientKey,
   planImport, buildNotificationMessage, placaEntraNoEnvio, type VehicleRow,
   chaveEmpresa, vincularCarteira, riscoPorCarteira, metricasReconnect,
-  extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO,
+  extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO, enviadosNaSessao,
+  plataformaDoArquivo, juntarPlataformas, diasDaCelula, ehColunaDeData, agendaEmLotes, ritmoValido, resumoFila, RITMO_PADRAO,
 } from "./reconnect";
 
 const NOW = new Date("2026-11-21T15:00:00Z"); // 21/11 12:00 em São Paulo
@@ -198,5 +199,187 @@ describe("placaEntraNoEnvio", () => {
   it("placa comum segue a faixa", () => {
     assert.equal(placaEntraNoEnvio({ days_offline: 40, status: "Offline" }, ["red"], true), true);
     assert.equal(placaEntraNoEnvio({ days_offline: 5, status: "Offline" }, ["red"], true), false);
+  });
+});
+
+describe("envio em massa: quem já recebeu", () => {
+  it("conta só envios com sucesso a partir do dia da importação (horário de SP)", () => {
+    const m = enviadosNaSessao([
+      { client_id: "c1", sent_at: "2026-12-21T13:00:00Z", status: "success", plates: ["ABC1D23 - modelo X"] },
+      { client_id: "c1", sent_at: "2026-12-21T16:00:00Z", status: "partial", plates: ["XYZ9A87"] },
+      { client_id: "c2", sent_at: "2026-12-21T14:00:00Z", status: "error", plates: ["DEF4G56"] },
+      { client_id: "c3", sent_at: "2026-12-21T02:30:00Z", status: "success", plates: ["GHI7J89"] }, // 20/12 23:30 em SP
+      { client_id: "c4", sent_at: "2026-12-21T12:00:00Z", status: "resolvido", plates: [] },
+    ], "2026-12-21");
+    assert.deepEqual([...m.keys()].sort(), ["c1", "c4"]);
+    assert.equal(m.get("c1")!.em, "2026-12-21T16:00:00Z");
+    assert.deepEqual(m.get("c1")!.placas.sort(), ["ABC1D23", "XYZ9A87"]);
+  });
+  it("sem importação não marca ninguém", () => {
+    assert.equal(enviadosNaSessao([{ client_id: "c1", sent_at: "2026-12-21T13:00:00Z", status: "success" }], "").size, 0);
+  });
+});
+
+describe("plataforma de origem da placa", () => {
+  it("reconhece a plataforma pelo nome do arquivo", () => {
+    assert.equal(plataformaDoArquivo("YUV.xlsx"), "YUV");
+    assert.equal(plataformaDoArquivo("SSX (2).xlsx"), "Systemsat");
+    assert.equal(plataformaDoArquivo("Movias.xlsx"), "Movias");
+    assert.equal(plataformaDoArquivo("relatorio_movias_21-12.xlsx"), "Movias");
+    assert.equal(plataformaDoArquivo("Vehicle List (2).xlsx"), "");
+    assert.equal(plataformaDoArquivo("grid_veiculos (51).xlsx"), "");
+  });
+  it("junta sem repetir", () => {
+    assert.equal(juntarPlataformas("YUV", "yuv", null, ""), "YUV");
+    assert.equal(juntarPlataformas("YUV", "Movias"), "YUV / Movias");
+    assert.equal(juntarPlataformas("YUV / Movias", "Movias"), "YUV / Movias");
+    assert.equal(juntarPlataformas(undefined, ""), "");
+  });
+  it("grava a plataforma da planilha na placa e une quando a placa vem em dois sistemas no mesmo dia", () => {
+    const now = new Date("2026-12-21T12:00:00-03:00");
+    const modelo = detectarModelo(["Placa", "Cliente", "Data/Hora", "Serial"]);
+    const yuv = normalizarLinhas([
+      { Placa: "TCA8A29", Cliente: "Lok", "Data/Hora": "", Serial: "1" },
+      { Placa: "OWL4065", Cliente: "Lok", "Data/Hora": "", Serial: "2" },
+    ], modelo, "YUV.xlsx", 2, "YUV");
+    const movias = normalizarLinhas([{ Placa: "OWL-4065", Cliente: "Lok", "Data/Hora": "", Serial: "3" }], modelo, "Movias.xlsx", 2, "Movias");
+    const semPlataforma = normalizarLinhas([{ Placa: "ABC1D23", Cliente: "Lok", "Data/Hora": "", Serial: "4" }], modelo, "x.xlsx");
+    const plan = planImport({
+      rows: [...yuv, ...movias, ...semPlataforma], mapping: MAPEAMENTO_PADRAO, vehicles: [], clients: [],
+      recoveredPlates: new Map(), annotations: new Map(), now, newId: (() => { let i = 0; return () => `p${++i}`; })(),
+    });
+    const por = Object.fromEntries(plan.vehiclesToUpsert.map((v) => [v.plate, v.platform]));
+    assert.equal(por["TCA8A29"], "YUV");
+    assert.equal(por["OWL4065"], "YUV / Movias");
+    assert.equal(por["ABC1D23"], null);
+  });
+});
+
+describe("reimportação no mesmo dia", () => {
+  it("quem já recebeu continua como enviado e a placa ganha a plataforma", () => {
+    const now = new Date("2026-12-21T13:50:00-03:00");
+    const modelo = detectarModelo(["Placa", "Cliente", "Data/Hora", "Serial"]);
+    const novoId = (() => { let i = 0; return () => `r${++i}`; })();
+    // 1ª importação do dia, sem plataforma (como a de hoje).
+    const primeira = planImport({
+      rows: normalizarLinhas([{ Placa: "TCA8A29", Cliente: "7Mob", "Data/Hora": "", Serial: "1" }], modelo, "YUV.xlsx"),
+      mapping: MAPEAMENTO_PADRAO, vehicles: [], clients: [], recoveredPlates: new Map(), annotations: new Map(), now, newId: novoId,
+    });
+    const clientes = primeira.newClients;
+    const antes = primeira.vehiclesToUpsert;
+    // Envio às 13:51 para o cliente.
+    const logs = [{ client_id: antes[0].client_id, sent_at: "2026-12-21T16:51:00Z", status: "success", plates: ["TCA8A29"] }];
+    assert.ok(enviadosNaSessao(logs, antes[0].import_date).has(antes[0].client_id));
+    // Reimporta o mesmo arquivo às 15:00, agora com a plataforma.
+    const depois = planImport({
+      rows: normalizarLinhas([{ Placa: "TCA8A29", Cliente: "7Mob", "Data/Hora": "", Serial: "1" }], modelo, "YUV.xlsx", 2, "YUV"),
+      mapping: MAPEAMENTO_PADRAO, vehicles: antes, clients: clientes, recoveredPlates: new Map(), annotations: new Map(),
+      now: new Date("2026-12-21T15:00:00-03:00"), newId: novoId,
+    });
+    assert.equal(depois.isFirstImportOfDay, false);
+    assert.equal(depois.previousSessionIdsToRemove.length, 0);
+    assert.equal(depois.newClients.length, 0);
+    const v = depois.vehiclesToUpsert[0];
+    assert.equal(v.id, antes[0].id);
+    assert.equal(v.client_id, antes[0].client_id);
+    assert.equal(v.platform, "YUV");
+    assert.ok(enviadosNaSessao(logs, v.import_date).has(v.client_id));
+  });
+});
+
+describe("data de comunicação da planilha (YUV e outras)", () => {
+  const now = new Date("2026-12-21T14:40:00-03:00");
+  it("lê datas, dias e tempo relativo; vazio ou ilegível é null", () => {
+    assert.equal(diasDaCelula("2026-12-21 14:02:22", now), 0);
+    assert.equal(diasDaCelula("2026-12-16 10:00:00", now), 5);
+    assert.equal(diasDaCelula("16/12/2026 10:00", now), 5);
+    assert.equal(diasDaCelula("há 38 minutos", now), 0);
+    assert.equal(diasDaCelula("3 horas", now), 0);
+    assert.equal(diasDaCelula("2d 4h", now), 2);
+    assert.equal(diasDaCelula("ontem", now), 1);
+    assert.equal(diasDaCelula("54:12", now), 2);
+    assert.equal(diasDaCelula("12 dias", now), 12);
+    assert.equal(diasDaCelula(new Date("2026-12-11T10:00:00-03:00"), now), 10);
+    assert.equal(diasDaCelula("", now), null);
+    assert.equal(diasDaCelula("-", now), null);
+    assert.equal(diasDaCelula("sem sinal", now), null);
+  });
+  it("reconhece colunas de data", () => {
+    assert.ok(ehColunaDeData("Último GPS"));
+    assert.ok(ehColunaDeData("Último Heartbeat"));
+    assert.ok(ehColunaDeData("Dias"));
+    assert.ok(!ehColunaDeData("Data de instalação"));
+    assert.ok(!ehColunaDeData("Cliente"));
+  });
+  it("coluna escolhida vazia usa outra coluna de data da linha; ilegível não é descartado", () => {
+    const headers = ["Placa", "Cliente", "Último Heartbeat", "Último GPS", "Dias"];
+    const modelo = { nome: "x", mapping: { plate: "Placa", client: "Cliente", lastCommunication: "Último Heartbeat", batteryVoltage: "" } };
+    void headers;
+    const rows = normalizarLinhas([
+      { Placa: "AAA1A11", Cliente: "Raja", "Último Heartbeat": "", "Último GPS": "2026-12-10 08:00:00", Dias: "" },
+      { Placa: "BBB2B22", Cliente: "Raja", "Último Heartbeat": "", "Último GPS": "", Dias: "" },
+      { Placa: "CCC3C33", Cliente: "Raja", "Último Heartbeat": "sem sinal", "Último GPS": "", Dias: "" },
+      { Placa: "DDD4D44", Cliente: "Raja", "Último Heartbeat": "há 5 minutos", "Último GPS": "", Dias: "" },
+    ], modelo, "YUV.xlsx", 2, "YUV");
+    const plan = planImport({ rows, mapping: MAPEAMENTO_PADRAO, discard: { enabled: true, maxDays: 2 }, vehicles: [], clients: [], recoveredPlates: new Map(), annotations: new Map(), now });
+    const por = Object.fromEntries(plan.vehiclesToUpsert.map((v) => [v.plate, v]));
+    assert.equal(por["AAA1A11"].days_offline, 11);
+    assert.equal(por["BBB2B22"].status, "Sem comunicação");
+    assert.ok(por["CCC3C33"], "ilegível entra com aviso, não é descartado");
+    assert.equal(plan.warnings.length, 1);
+    assert.equal(por["DDD4D44"], undefined);
+    assert.ok(plan.skipped.some((s) => s.rawPlate === "DDD4D44" && /Descartado: 0/.test(s.reason)));
+  });
+  it("reimportação no mesmo dia tira da lista quem voltou a comunicar na mesma plataforma", () => {
+    const modelo = detectarModelo(["Placa", "Cliente", "Data/Hora", "Serial"]);
+    const novoId = (() => { let i = 0; return () => `z${++i}`; })();
+    const primeira = planImport({
+      rows: [
+        ...normalizarLinhas([{ Placa: "TCJ2G40", Cliente: "Vmi", "Data/Hora": "", Serial: "1" }, { Placa: "SJD7E38", Cliente: "Erg", "Data/Hora": "", Serial: "2" }], modelo, "YUV.xlsx", 2, "YUV"),
+        ...normalizarLinhas([{ Placa: "SJD7E38", Cliente: "Erg", "Data/Hora": "", Serial: "3" }], modelo, "SSX.xlsx", 2, "Systemsat"),
+      ],
+      mapping: MAPEAMENTO_PADRAO, vehicles: [], clients: [], recoveredPlates: new Map(), annotations: new Map(),
+      now: new Date("2026-12-21T13:50:00-03:00"), newId: novoId,
+    });
+    const segunda = planImport({
+      rows: normalizarLinhas([
+        { Placa: "TCJ2G40", Cliente: "Vmi", "Data/Hora": "2026-12-21 14:02:22", Serial: "1" },
+        { Placa: "SJD7E38", Cliente: "Erg", "Data/Hora": "2026-12-21 14:40:25", Serial: "2" },
+      ], modelo, "YUV.xlsx", 2, "YUV"),
+      mapping: MAPEAMENTO_PADRAO, discard: { enabled: true, maxDays: 2 }, vehicles: primeira.vehiclesToUpsert, clients: primeira.newClients,
+      recoveredPlates: new Map(), annotations: new Map(), now, newId: novoId,
+    });
+    const tcj = primeira.vehiclesToUpsert.find((v) => v.plate === "TCJ2G40")!;
+    assert.deepEqual(segunda.sameDayIdsToRemove, [tcj.id]);
+    assert.deepEqual(segunda.recovered.map((r) => r.plate), ["TCJ2G40"]);
+    // SJD7E38 também estava parada no Systemsat: continua na lista.
+    assert.equal(segunda.clientCounts.get(tcj.client_id), 0);
+  });
+});
+
+describe("envio em massa em lotes", () => {
+  it("corrige o ritmo digitado", () => {
+    assert.deepEqual(ritmoValido({}), RITMO_PADRAO);
+    assert.deepEqual(ritmoValido({ porLote: 0, loteMin: 40, loteMax: 10, msgMin: -5, msgMax: 3 }), { porLote: 1, loteMin: 40, loteMax: 40, msgMin: 0, msgMax: 3 });
+  });
+  it("sorteia pausa de segundos entre mensagens e de minutos entre lotes", () => {
+    const inicio = new Date("2026-12-21T15:00:00-03:00");
+    const ag = agendaEmLotes(7, { porLote: 3, loteMin: 30, loteMax: 40, msgMin: 10, msgMax: 20 }, inicio, () => 0.5);
+    const seg = ag.map((a) => (a.em.getTime() - inicio.getTime()) / 1000);
+    assert.deepEqual(seg, [0, 15, 30, 30 + 35 * 60, 45 + 35 * 60, 60 + 35 * 60, 60 + 70 * 60]);
+    assert.deepEqual(ag.map((a) => a.grupo), [1, 1, 1, 2, 2, 2, 3]);
+    const min = agendaEmLotes(4, { porLote: 2, loteMin: 30, loteMax: 40, msgMin: 10, msgMax: 20 }, inicio, () => 0);
+    assert.equal((min[2].em.getTime() - min[1].em.getTime()) / 60000, 30);
+  });
+  it("resume o andamento", () => {
+    const r = resumoFila([
+      { situacao: "enviado", agendado_para: "2026-12-21T18:00:00Z", grupo: 1 },
+      { situacao: "erro", agendado_para: "2026-12-21T18:00:20Z", grupo: 1 },
+      { situacao: "pendente", agendado_para: "2026-12-21T18:35:00Z", grupo: 2 },
+      { situacao: "pendente", agendado_para: "2026-12-21T18:35:30Z", grupo: 2 },
+    ]);
+    assert.equal(r.enviados, 1); assert.equal(r.erros, 1); assert.equal(r.pendentes, 2);
+    assert.equal(r.proximo, "2026-12-21T18:35:00Z"); assert.equal(r.loteAtual, 2); assert.equal(r.lotes, 2);
+    assert.equal(r.terminaEm, "2026-12-21T18:35:30Z");
   });
 });

@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { buildNotificationMessage } from "@/lib/reconnect";
 import { destinatariosPorNotificacao } from "@/lib/contato-notificacoes";
 
 async function assertReconnect(supabase: any) {
@@ -29,121 +28,75 @@ export const enviarNotificacaoReconnect = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context as any;
     await assertReconnect(supabase);
+    const { enviarNotificacaoCore } = await import("./reconnect-envio.server");
+    return enviarNotificacaoCore(supabase, { ...data, userId });
+  });
+
+/**
+ * Envio em massa em lotes: grava cada cliente na fila do servidor com o horário sorteado (pausa de alguns
+ * segundos entre mensagens e de minutos entre lotes) e começa a mandar. Segue mesmo com a tela fechada.
+ * Cliente que já está na fila de outro envio é pulado.
+ */
+export const agendarEnvioReconnect = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      itens: z.array(z.object({
+        clientId: z.string().min(1).max(64),
+        clientName: z.string().max(300),
+        plates: z.array(z.string().trim().min(1).max(60)).min(1).max(500),
+        channels: z.array(z.enum(["whatsapp", "email"])).min(1).max(2),
+      })).min(1).max(2000),
+      templateId: z.string().uuid(),
+      batchId: z.string().max(64),
+      ritmo: z.object({ porLote: z.number(), loteMin: z.number(), loteMax: z.number(), msgMin: z.number(), msgMax: z.number() }),
+    }).parse,
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertReconnect(supabase);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-
-    const [{ data: client }, { data: tpl }, { data: closing }, { data: settings }, { data: prof }] = await Promise.all([
-      supabase.from("rc_clients").select("id, name, emails, phones, company_id").eq("id", data.clientId).maybeSingle(),
-      supabase.from("rc_message_templates").select("name, subject, body").eq("id", data.templateId).maybeSingle(),
-      supabase.from("rc_message_templates").select("body").eq("is_closing_template", true).maybeSingle(),
-      supabase.from("rc_settings").select("whatsapp_channel_id, email_channel_id").eq("id", 1).maybeSingle(),
+    const { agendaEmLotes, ritmoValido } = await import("./reconnect");
+    const db = supabaseAdmin as any;
+    const [{ data: prof }, { data: naFila }] = await Promise.all([
       supabase.from("profiles").select("name").eq("user_id", userId).maybeSingle(),
+      db.from("rc_envio_fila").select("client_id").in("situacao", ["pendente", "enviando"]).in("client_id", data.itens.map((i) => i.clientId)),
     ]);
-    if (!client) throw new Error("Cliente não encontrado no Reconnect.");
-    if (!tpl) throw new Error("Modelo de mensagem não encontrado.");
-    // Destinatários: só os contatos da empresa ligada marcados "Veículo sem comunicação" (Empresas › Contatos).
-    let daEmpresa = { phones: [] as string[], emails: [] as string[] };
-    let contatosEmpresa: any[] = [];
-    if (client.company_id) {
-      const { data: comp } = await supabaseAdmin.from("companies").select("contacts").eq("id", client.company_id).maybeSingle();
-      contatosEmpresa = Array.isArray((comp as any)?.contacts) ? (comp as any).contacts : [];
-      daEmpresa = destinatariosPorNotificacao(contatosEmpresa, "sem_comunicacao");
-    }
-    const soDig = (v: unknown) => String(v ?? "").replace(/\D/g, "");
-    const nomeDoTelefone = (ph: string) => {
-      const d = soDig(ph);
-      const c = contatosEmpresa.find((x) => { const cd = soDig(x?.phone); return cd && (d.endsWith(cd.slice(-8)) || cd.endsWith(d.slice(-8))); });
-      return c?.name ? String(c.name) : "";
-    };
-    const nomeDoEmail = (em: string) => {
-      const c = contatosEmpresa.find((x) => String(x?.email ?? "").trim().toLowerCase() === em.toLowerCase());
-      return c?.name ? String(c.name) : "";
-    };
-    const recipients: { nome: string; canal: "whatsapp" | "email"; destino: string; ok: boolean; erro?: string }[] = [];
-    const semEmpresa = !client.company_id;
-    const phones: string[] = daEmpresa.phones;
-    const emails: string[] = daEmpresa.emails;
-    // A planilha pode trazer a placa dentro do texto ("I/BYD-DOLPHIN-MINI-TCL5A74", "SSO-3F57-(53)"):
-    // a mensagem lista só a placa, sem repetir.
-    const { extrairPlaca } = await import("./reconnect");
-    const placasMsg = [...new Set(data.plates.map((p) => extrairPlaca(p) || p))];
-    const message = buildNotificationMessage(tpl.body, client.name, placasMsg);
-    const result: { whatsapp?: { ok: boolean; enviados: number; erro?: string }; email?: { ok: boolean; enviados: number; erro?: string } } = {};
-    const sentChannels: string[] = [];
-
-    if (data.channels.includes("whatsapp")) {
-      try {
-        if (!phones.length) throw new Error(semEmpresa ? "Cliente sem empresa ligada no cadastro de Empresas." : "Nenhum contato da empresa marcado \"Veículo sem comunicação\" com telefone.");
-        let channelId = settings?.whatsapp_channel_id as string | null;
-        if (!channelId) {
-          const { data: ch } = await supabaseAdmin.from("channels").select("id").eq("is_active", true).not("zapi_instance_id", "is", null).order("created_at").limit(1).maybeSingle();
-          channelId = (ch as any)?.id ?? null;
-        }
-        if (!channelId) throw new Error("Nenhum canal de WhatsApp ativo. Escolha um em Reconnect › Configurações.");
-        const { loadZapiChannel, zapiSendText } = await import("./zapi.server");
-        const channel = await loadZapiChannel(supabaseAdmin, channelId);
-        let enviados = 0;
-        const erros: string[] = [];
-        for (const phone of phones) {
-          try {
-            await zapiSendText(channel, phone, message);
-            if (closing?.body) await zapiSendText(channel, phone, String(closing.body).replace(/\{cliente\}/gi, client.name));
-            enviados++;
-            recipients.push({ nome: nomeDoTelefone(phone), canal: "whatsapp", destino: phone, ok: true });
-          } catch (e: any) {
-            erros.push(`${phone}: ${e?.message ?? e}`);
-            recipients.push({ nome: nomeDoTelefone(phone), canal: "whatsapp", destino: phone, ok: false, erro: String(e?.message ?? e) });
-          }
-        }
-        result.whatsapp = { ok: enviados > 0, enviados, erro: erros.join("; ") || undefined };
-        if (enviados > 0) sentChannels.push("whatsapp");
-      } catch (e: any) {
-        result.whatsapp = { ok: false, enviados: 0, erro: e?.message ?? "Falha no WhatsApp" };
+    const jaNaFila = new Set(((naFila ?? []) as any[]).map((r) => r.client_id));
+    const itens = data.itens.filter((i) => !jaNaFila.has(i.clientId));
+    const ritmo = ritmoValido(data.ritmo);
+    const agenda = agendaEmLotes(itens.length, ritmo, new Date());
+    if (itens.length) {
+      const linhas = itens.map((it, i) => ({
+        lote_id: data.batchId, ordem: i + 1, grupo: agenda[i].grupo, client_id: it.clientId, client_name: it.clientName,
+        plates: it.plates, channels: it.channels, template_id: data.templateId, user_id: userId, sent_by: prof?.name || "Envio em massa",
+        agendado_para: agenda[i].em.toISOString(),
+      }));
+      for (let i = 0; i < linhas.length; i += 500) {
+        const { error } = await db.from("rc_envio_fila").insert(linhas.slice(i, i + 500));
+        if (error) throw new Error(error.message);
       }
+      const { rodarFilaReconnectEmSegundoPlano } = await import("./reconnect-envio.server");
+      rodarFilaReconnectEmSegundoPlano();
     }
+    return {
+      agendados: itens.length, pulados: data.itens.length - itens.length, ritmo,
+      terminaEm: agenda.length ? agenda[agenda.length - 1].em.toISOString() : null, lotes: agenda.length ? agenda[agenda.length - 1].grupo : 0,
+    };
+  });
 
-    if (data.channels.includes("email")) {
-      try {
-        if (!emails.length) throw new Error(semEmpresa ? "Cliente sem empresa ligada no cadastro de Empresas." : "Nenhum contato da empresa marcado \"Veículo sem comunicação\" com e-mail.");
-        const q = supabaseAdmin.from("email_channels").select("email_address, connection_key");
-        const { data: ch } = settings?.email_channel_id
-          ? await q.eq("id", settings.email_channel_id).maybeSingle()
-          : await q.eq("is_active", true).order("created_at").limit(1).maybeSingle();
-        if (!ch) throw new Error("Nenhuma caixa de e-mail ativa no Gestão Online.");
-        const { getOutlookProfile, sendNewMail, DEFAULT_CONNECTION_KEY } = await import("./outlook.server");
-        const { escapeHtml, loadSignature } = await import("./crm-proposal.functions");
-        const connectionKey = (ch as any).connection_key || DEFAULT_CONNECTION_KEY;
-        const me = await getOutlookProfile(connectionKey);
-        const ctx = { connectionKey, mailbox: (ch as any).email_address, connectedEmail: me.mail || me.userPrincipalName || null };
-        const sig = await loadSignature(supabaseAdmin as any, userId);
-        const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2937">${escapeHtml(message).replace(/\n/g, "<br/>")}${sig.html}</div>`;
-        await sendNewMail(ctx, {
-          to: emails,
-          subject: (tpl.subject || "Veículos sem comunicação").replace(/\{cliente\}/gi, client.name),
-          html,
-          images: sig.images,
-        });
-        result.email = { ok: true, enviados: emails.length };
-        for (const em of emails) recipients.push({ nome: nomeDoEmail(em), canal: "email", destino: em, ok: true });
-        sentChannels.push("email");
-      } catch (e: any) {
-        result.email = { ok: false, enviados: 0, erro: e?.message ?? "Falha no e-mail" };
-        for (const em of emails) recipients.push({ nome: nomeDoEmail(em), canal: "email", destino: em, ok: false, erro: result.email.erro });
-      }
-    }
-
-    const erro = [result.whatsapp?.erro, result.email?.erro].filter(Boolean).join(" | ");
-    const sentBy = prof?.name || "Usuário";
-    await supabase.from("rc_notification_logs").insert({
-      client_id: client.id, client_name: client.name, sent_by: sentBy, plates: data.plates, channels: sentChannels,
-      template_name: tpl.name, status: sentChannels.length ? (erro ? "partial" : "success") : "error", error_message: erro, batch_id: data.batchId ?? "",
-      recipients,
-    } as any);
-    if (sentChannels.length) {
-      const { data: veics } = await supabase.from("rc_vehicles").select("id, notifications").eq("client_id", client.id).in("plate", data.plates);
-      for (const v of veics || []) await supabase.from("rc_vehicles").update({ notifications: Number(v.notifications || 0) + 1 }).eq("id", v.id);
-      await supabase.from("rc_activity_logs").insert({ user_id: userId, action: "notification", details: { client: client.name, plates: data.plates, channels: sentChannels } });
-    }
-    return { ...result, channels: sentChannels };
+/** Cancela o que ainda não saiu de um envio em lotes (o que já foi enviado fica). */
+export const cancelarEnvioReconnect = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ batchId: z.string().min(1).max(64) }).parse)
+  .handler(async ({ data, context }) => {
+    const { supabase } = context as any;
+    await assertReconnect(supabase);
+    const { data: rows, error } = await supabase.from("rc_envio_fila")
+      .update({ situacao: "cancelado", resultado: "Cancelado antes de sair", updated_at: new Date().toISOString() })
+      .eq("lote_id", data.batchId).eq("situacao", "pendente").select("id");
+    if (error) throw new Error(error.message);
+    return { cancelados: (rows ?? []).length };
   });
 
 /** Canais disponíveis para as notificações (WhatsApp da Central e caixas de e-mail). */

@@ -15,24 +15,86 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/use-auth";
-import { canaisReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
-import { buildNotificationMessage, extrairPlaca, getCriticality, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
+import { agendarEnvioReconnect, canaisReconnect, cancelarEnvioReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
+import { buildNotificationMessage, enviadosNaSessao, extrairPlaca, getCriticality, juntarPlataformas, normalizeClientKey, placaEntraNoEnvio, resumoFila, ritmoValido, RITMO_PADRAO, type RitmoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
 import { destinosCliente, motivoSemEnvioCliente, logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate, type RcRecovered, type RcTemplate } from "./use-rc";
 import { Crit } from "./painel-tab";
 import { UnificacaoEmpresas } from "./unificacao-empresas";
 import { HistoricoNotificacoes } from "./historico-notificacoes";
 
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
+const fmtCurto = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const lista = (s: string) => s.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // ---------------------------------------------------------------------------
-type AlvoPlaca = { plate: string; dias: number; anotacao: string; semComunicacao: boolean };
+type AlvoPlaca = { plate: string; dias: number; anotacao: string; semComunicacao: boolean; plataforma: string };
 type Alvo = { c: RcClient; placas: AlvoPlaca[] };
 const chaveP = (clientId: string, plate: string) => `${clientId}|${plate}`;
 
+// Ritmo do envio em lotes, lembrado no navegador.
+const CHAVE_RITMO = "rc-ritmo-envio";
+function ritmoLembrado(): RitmoEnvio {
+  try { return ritmoValido({ ...RITMO_PADRAO, ...JSON.parse(localStorage.getItem(CHAVE_RITMO) || "{}") }); } catch { return RITMO_PADRAO; }
+}
+type ItemFila = { id: string; lote_id: string; client_id: string; client_name: string; situacao: string; agendado_para: string; grupo: number; resultado: string; enviado_em: string | null; created_at: string };
+
+/** Envios em lotes de hoje (ou ainda com item na fila): andamento e botão para cancelar o restante. */
+function AndamentoEnvios({ itens, onCancelar }: { itens: ItemFila[]; onCancelar: (lote: string) => void }) {
+  const porLote = new Map<string, ItemFila[]>();
+  for (const i of itens) porLote.set(i.lote_id, [...(porLote.get(i.lote_id) ?? []), i]);
+  const lotes = [...porLote.entries()].sort((a, b) => b[1][0].created_at.localeCompare(a[1][0].created_at));
+  if (!lotes.length) return null;
+  return (
+    <div className="space-y-2">
+      {lotes.map(([lote, its]) => {
+        const r = resumoFila(its);
+        const ativo = r.pendentes + r.enviando > 0;
+        return (
+          <div key={lote} className="rounded border p-2 text-xs space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Envio em lotes de {fmtCurto(its[0].created_at)}</span>
+              <Badge variant={ativo ? "default" : "secondary"}>{ativo ? "Em andamento" : "Concluído"}</Badge>
+              <span className="text-muted-foreground">{r.enviados} enviado(s) de {r.total}{r.erros ? ` · ${r.erros} com erro` : ""}{r.cancelados ? ` · ${r.cancelados} cancelado(s)` : ""}</span>
+              {ativo && r.proximo && <span className="text-muted-foreground">· lote {r.loteAtual} de {r.lotes} · próximo envio {fmtCurto(r.proximo)} · termina por volta de {fmtCurto(r.terminaEm!)}</span>}
+              {r.pendentes > 0 && <Button size="sm" variant="outline" className="ml-auto h-6 text-xs" onClick={() => onCancelar(lote)}>Cancelar o restante</Button>}
+            </div>
+            <div className="h-1.5 rounded bg-muted overflow-hidden"><div className="h-full bg-primary" style={{ width: `${Math.round(((r.enviados + r.erros + r.cancelados) / Math.max(1, r.total)) * 100)}%` }} /></div>
+            {its.some((i) => i.situacao === "erro") && (
+              <details><summary className="cursor-pointer text-destructive">Ver erros</summary>
+                {its.filter((i) => i.situacao === "erro").map((i) => <div key={i.id} className="break-all"><b>{i.client_name}</b>: {i.resultado}</div>)}
+              </details>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcClient[]; vehicles: VehicleRow[]; templates: RcTemplate[] }) {
   const enviar = useServerFn(enviarNotificacaoReconnect);
+  const agendar = useServerFn(agendarEnvioReconnect);
+  const cancelarFila = useServerFn(cancelarEnvioReconnect);
   const invalidate = useRcInvalidate();
+  const [emLotes, setEmLotes] = useState(true);
+  const [ritmo, setRitmo] = useState<RitmoEnvio>(() => (typeof window === "undefined" ? RITMO_PADRAO : ritmoLembrado()));
+  const setR = (k: keyof RitmoEnvio, v: string) => setRitmo((r) => ({ ...r, [k]: Number(v) }));
+  // Envios em lotes de hoje e os que ainda têm item na fila (o servidor manda; a tela só acompanha).
+  const { data: fila = [], refetch: refetchFila } = useQuery({
+    queryKey: ["rc-envio-fila"],
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const desde = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const { data } = await rc.from("rc_envio_fila").select("id, lote_id, client_id, client_name, situacao, agendado_para, grupo, resultado, enviado_em, created_at")
+        .or(`created_at.gte.${desde},situacao.eq.pendente,situacao.eq.enviando`).order("ordem").limit(5000);
+      return (data || []) as ItemFila[];
+    },
+  });
+  const naFila = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const i of fila) if (i.situacao === "pendente" || i.situacao === "enviando") m.set(i.client_id, i.agendado_para);
+    return m;
+  }, [fila]);
   const hoje = todaySP();
   const sessao = useMemo(() => sessaoAtual(vehicles), [vehicles]);
   const dataSessao = sessao[0]?.import_date ?? "";
@@ -48,6 +110,8 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
   const [foraClientes, setForaClientes] = useState<Set<string>>(new Set());
   const [foraPlacas, setForaPlacas] = useState<Set<string>>(new Set());
   const [resultados, setResultados] = useState<{ nome: string; ok: boolean; detalhe: string }[] | null>(null);
+  // Quem já recebeu nesta importação sai da lista (filtro "Pendentes"); dá para ver e reenviar em "Enviados".
+  const [verEnvio, setVerEnvio] = useState<"pendentes" | "enviados" | "todos">("pendentes");
   const { data: historico = [] } = useQuery({
     queryKey: ["rc-notifications"],
     queryFn: async () => ((await rc.from("rc_notification_logs").select("*").order("sent_at", { ascending: false }).limit(5000)).data || []) as any[],
@@ -61,15 +125,22 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
       const mm = m.get(v.client_id) ?? new Map<string, AlvoPlaca>();
       const ant = mm.get(pl);
       const anot = String(v.observation ?? "").trim();
-      mm.set(pl, { plate: pl, dias: Math.max(ant?.dias ?? 0, Number(v.days_offline) || 0), anotacao: ant?.anotacao || anot, semComunicacao: !!ant?.semComunicacao || (v as any).status === STATUS_SEM_COMUNICACAO });
+      mm.set(pl, { plate: pl, dias: Math.max(ant?.dias ?? 0, Number(v.days_offline) || 0), anotacao: ant?.anotacao || anot, semComunicacao: !!ant?.semComunicacao || (v as any).status === STATUS_SEM_COMUNICACAO, plataforma: juntarPlataformas(ant?.plataforma, v.platform) });
       m.set(v.client_id, mm);
     }
     return clients.filter((c) => m.has(c.id)).map((c) => ({ c, placas: [...m.get(c.id)!.values()].sort((x, y) => y.dias - x.dias) }));
   }, [sessao, clients, crits, semCom]);
   const placasComAnotacao = todos.reduce((s, a) => s + a.placas.filter((p) => p.anotacao).length, 0);
-  const alvo = useMemo<Alvo[]>(
+  const enviados = useMemo(() => enviadosNaSessao(historico, dataSessao), [historico, dataSessao]);
+  const candidatos = useMemo<Alvo[]>(
     () => (pularAnotacao ? todos.map((a) => ({ ...a, placas: a.placas.filter((p) => !p.anotacao) })).filter((a) => a.placas.length) : todos),
     [todos, pularAnotacao],
+  );
+  const qtdEnviados = candidatos.filter((a) => enviados.has(a.c.id)).length;
+  const qtdPendentes = candidatos.length - qtdEnviados;
+  const alvo = useMemo<Alvo[]>(
+    () => candidatos.filter((a) => verEnvio === "todos" || (verEnvio === "enviados") === enviados.has(a.c.id)),
+    [candidatos, enviados, verEnvio],
   );
   const usaveis = templates.filter((t) => !t.is_closing_template);
   const selecionados = alvo.filter((a) => sel.includes(a.c.id));
@@ -104,6 +175,30 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
       })));
       for (const { c } of semDestino) res.push({ nome: c.name, ok: false, detalhe: `${motivoSemEnvioCliente(c, canais)} — registrado no histórico.` });
     }
+    if (emLotes && itens.length) {
+      const r = ritmoValido(ritmo);
+      try { localStorage.setItem(CHAVE_RITMO, JSON.stringify(r)); } catch { /* */ }
+      setProgresso("Agendando o envio em lotes…");
+      try {
+        const out: any = await agendar({ data: {
+          batchId, templateId: tplId, ritmo: r,
+          itens: itens.map(({ c, placas }) => {
+            const dest = destinosCliente(c);
+            return { clientId: c.id, clientName: c.name, plates: placas.map((p) => p.plate), channels: canais.filter((x) => (x === "whatsapp" ? dest.phones.length : dest.emails.length)) };
+          }).filter((i) => i.channels.length),
+        } });
+        res.push({ nome: "Envio em lotes", ok: true, detalhe: `${out.agendados} cliente(s) na fila em ${out.lotes} lote(s) de até ${r.porLote}${out.terminaEm ? `, terminando por volta de ${fmtCurto(out.terminaEm)}` : ""}. Segue no servidor mesmo com a tela fechada.${out.pulados ? ` ${out.pulados} já estavam na fila de outro envio e foram pulados.` : ""}` });
+        toast.success(`Envio em lotes agendado: ${out.agendados} cliente(s).`);
+        setSel((x) => x.filter((id) => !itens.some((it) => it.c.id === id)));
+      } catch (e: any) {
+        res.push({ nome: "Envio em lotes", ok: false, detalhe: e?.message ?? "Falha ao agendar." });
+      }
+      setResultados([...res]);
+      setProgresso(null);
+      refetchFila();
+      invalidate();
+      return;
+    }
     for (let i = 0; i < itens.length; i++) {
       setProgresso(`Enviando ${i + 1}/${itens.length}: ${itens[i].c.name}`);
       const dest = destinosCliente(itens[i].c);
@@ -123,8 +218,8 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
     setProgresso(null);
     const ok = res.filter((x) => x.ok).length;
     (ok === res.length ? toast.success : toast.error)(`Envio concluído: ${ok} de ${res.length} cliente(s) notificado(s).`);
-    const enviados = new Set(itens.filter((it) => res.some((r) => r.ok && r.nome === it.c.name)).map((it) => it.c.id));
-    if (enviados.size) setSel((x) => x.filter((id) => !enviados.has(id)));
+    const okIds = new Set(itens.filter((it) => res.some((r) => r.ok && r.nome === it.c.name)).map((it) => it.c.id));
+    if (okIds.size) setSel((x) => x.filter((id) => !okIds.has(id)));
     invalidate();
   };
 
@@ -148,7 +243,15 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
             <label className="flex items-center gap-1"><Checkbox checked={canais.includes("email")} onCheckedChange={(v) => setCanais((x) => (v ? [...x, "email"] : x.filter((y) => y !== "email")))} />E-mail</label>
             <label className="flex items-center gap-1" title="Placas com texto na coluna Anotação do Painel"><Checkbox checked={pularAnotacao} onCheckedChange={(v) => setPularAnotacao(v === true)} />Não enviar placas com anotação{placasComAnotacao ? ` (${placasComAnotacao})` : ""}</label>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={verEnvio} onValueChange={(v) => { setVerEnvio(v as typeof verEnvio); setSel([]); }}>
+              <SelectTrigger className="h-8 w-[190px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pendentes">Pendentes ({qtdPendentes})</SelectItem>
+                <SelectItem value="enviados">Já enviados ({qtdEnviados})</SelectItem>
+                <SelectItem value="todos">Todos ({candidatos.length})</SelectItem>
+              </SelectContent>
+            </Select>
             <Button size="sm" variant="outline" disabled={!alvo.length} onClick={() => setSel(selecionados.length === alvo.length ? [] : alvo.map((a) => a.c.id))}>{selecionados.length === alvo.length && alvo.length ? "Desmarcar todos" : "Marcar todos"}</Button>
             <span className="text-xs text-muted-foreground">{selecionados.length} de {alvo.length} cliente(s){dataSessao && ` · importação de ${dataSessao === hoje ? "hoje" : dataSessao.split("-").reverse().join("/")}`}</span>
             {motivo && !progresso && <span className="text-xs text-amber-600">{motivo}</span>}
@@ -156,19 +259,32 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
               {progresso ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Send className="h-4 w-4 mr-1" />}{progresso ?? "Enviar"}
             </Button>
           </div>
+          <AndamentoEnvios itens={fila} onCancelar={async (lote) => {
+            try { const r: any = await cancelarFila({ data: { batchId: lote } }); toast.success(`${r.cancelados} envio(s) cancelado(s).`); } catch (e: any) { toast.error(e?.message ?? "Não foi possível cancelar."); }
+            refetchFila();
+          }} />
           <div className="max-h-64 overflow-y-auto rounded border divide-y">
             {alvo.map(({ c, placas }) => {
               const d = destinosCliente(c);
               const m = motivoSemEnvioCliente(c, canais);
+              const env = enviados.get(c.id);
+              const novas = env ? placas.filter((p) => !env.placas.includes(p.plate)).length : 0;
               return (
                 <label key={c.id} className="flex items-center gap-2 px-2 py-1.5 text-xs">
                   <Checkbox checked={sel.includes(c.id)} onCheckedChange={(v) => setSel((x) => (v ? [...x, c.id] : x.filter((y) => y !== c.id)))} />
                   <span className="font-medium flex-1">{c.empresa_nome || c.name}{c.empresa_nome && c.empresa_nome !== c.name && <span className="font-normal text-muted-foreground"> (planilha: {c.name})</span>}</span>
                   {m ? <span className="text-amber-600">{m}</span> : <span className="text-muted-foreground">{placas.length} placa(s) · {d.phones.length} tel · {d.emails.length} e-mail</span>}
+                  <span className="w-44 shrink-0 text-right">
+                    {naFila.has(c.id) && !env
+                      ? <Badge variant="outline" title="Na fila do envio em lotes">Na fila · {fmtCurto(naFila.get(c.id)!)}</Badge>
+                      : env
+                      ? <Badge variant="outline" className="text-green-700 border-green-600" title={novas ? `${novas} placa(s) desta importação ainda não foram no envio` : undefined}>Enviado {fmtCurto(env.em)}{novas ? ` · ${novas} nova(s)` : ""}</Badge>
+                      : <Badge variant="secondary">Pendente</Badge>}
+                  </span>
                 </label>
               );
             })}
-            {alvo.length === 0 && <p className="p-3 text-xs text-muted-foreground">{sessao.length ? "Nenhum cliente com placas nessas faixas na última importação." : "Nenhuma planilha importada ainda — importe no Painel."}</p>}
+            {alvo.length === 0 && <p className="p-3 text-xs text-muted-foreground">{!sessao.length ? "Nenhuma planilha importada ainda — importe no Painel." : candidatos.length && verEnvio === "pendentes" ? "Todos os clientes desta importação já receberam o envio. Veja em \"Já enviados\"." : candidatos.length && verEnvio === "enviados" ? "Nenhum cliente desta importação recebeu o envio ainda." : "Nenhum cliente com placas nessas faixas na última importação."}</p>}
           </div>
         </CardContent>
       </Card>
@@ -198,13 +314,24 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
                         {placas.map((p) => (
                           <label key={p.plate} className="flex items-center gap-1" title={p.anotacao || undefined}>
                             <Checkbox disabled={fora} checked={!foraPlacas.has(chaveP(c.id, p.plate))} onCheckedChange={() => alternar(foraPlacas, chaveP(c.id, p.plate), setForaPlacas)} />
-                            <span className="font-mono">{p.plate}</span><span className="text-muted-foreground">{p.semComunicacao ? "Sem comunicação" : `${p.dias}d`}{p.anotacao ? " · anotação" : ""}</span>
+                            <span className="font-mono">{p.plate}</span>{p.plataforma && <span className="rounded bg-muted px-1 text-[10px] text-foreground/80" title="Plataforma de onde veio o status de comunicação">{p.plataforma}</span>}<span className="text-muted-foreground">{p.semComunicacao ? "Sem comunicação" : `${p.dias}d`}{p.anotacao ? " · anotação" : ""}</span>
                           </label>
                         ))}
                       </div>
                     </div>
                   );
                 })}
+              </div>
+              <div className="rounded border p-2 space-y-2 text-xs">
+                <label className="flex items-center gap-2 font-medium"><Switch checked={emLotes} onCheckedChange={setEmLotes} />Enviar em lotes, com intervalo (recomendado para o WhatsApp)</label>
+                {emLotes ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pl-1">
+                    <span className="flex items-center gap-1"><Input type="number" min={1} className="h-7 w-16" value={ritmo.porLote} onChange={(e) => setR("porLote", e.target.value)} />clientes por lote</span>
+                    <span className="flex items-center gap-1">pausa entre lotes de<Input type="number" min={0} className="h-7 w-14" value={ritmo.loteMin} onChange={(e) => setR("loteMin", e.target.value)} />a<Input type="number" min={0} className="h-7 w-14" value={ritmo.loteMax} onChange={(e) => setR("loteMax", e.target.value)} />min</span>
+                    <span className="flex items-center gap-1">entre mensagens de<Input type="number" min={0} className="h-7 w-14" value={ritmo.msgMin} onChange={(e) => setR("msgMin", e.target.value)} />a<Input type="number" min={0} className="h-7 w-14" value={ritmo.msgMax} onChange={(e) => setR("msgMax", e.target.value)} />s</span>
+                    <span className="w-full text-muted-foreground">Cada pausa é sorteada dentro da faixa. O envio segue no servidor mesmo se você fechar a tela, e o andamento aparece no Envio em massa.</span>
+                  </div>
+                ) : <span className="text-muted-foreground pl-1">Manda tudo agora, um cliente atrás do outro, com a tela aberta.</span>}
               </div>
               {tplSel && finais[0] && (
                 <div>
@@ -341,7 +468,7 @@ const TABELAS_BACKUP: Record<string, string> = {
 };
 const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 const COLS: Record<string, string[]> = {
-  rc_vehicles: ["id", "plate", "last_communication", "days_offline", "client_name", "client_id", "observation", "incidences", "notifications", "battery_voltage", "imported_at", "was_recovered", "recovery_count", "status", "import_date", "created_at"],
+  rc_vehicles: ["id", "plate", "last_communication", "days_offline", "client_name", "client_id", "observation", "incidences", "notifications", "battery_voltage", "imported_at", "was_recovered", "recovery_count", "status", "import_date", "created_at", "platform"],
   rc_recovered_vehicles: ["id", "plate", "client_name", "client_id", "last_days_offline", "recovered_at", "created_at"],
   rc_vehicle_annotations: ["id", "plate", "client_id", "client_name", "observation", "created_by_email", "created_at"],
   rc_notification_logs: ["id", "client_id", "client_name", "sent_by", "sent_at", "plates", "channels", "template_name", "created_at"],

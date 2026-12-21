@@ -239,9 +239,23 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
   const [telefones, setTelefones] = useState("");
   const avulsos = lerNumerosAvulsos(telefones);
 
+  const { map: placaMap, isLoading: placasCarregando } = usePlacaMap();
+  // A placa vem dos veículos do GSystem (no navegador): os equipamentos das placas buscadas vão junto para o servidor.
+  const idsPorPlaca = useMemo(() => {
+    const termos = aplicado.busca.toUpperCase().split(/[\s,;]+/).map((t) => t.replace(/[^A-Z0-9]/g, "")).filter((t) => t.length >= 3);
+    if (!termos.length) return [];
+    const ids: string[] = [];
+    for (const [k, info] of placaMap) {
+      const p = info.placa.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (termos.some((t) => p.includes(t))) ids.push(k);
+    }
+    return ids.slice(0, 3000);
+  }, [aplicado.busca, placaMap]);
   const lista = useQuery({
-    queryKey: ["cfg-equipamentos", aplicado],
+    queryKey: ["cfg-equipamentos", aplicado, idsPorPlaca],
+    enabled: !aplicado.busca || !placasCarregando,
     queryFn: () => listar({ data: {
+      idsPorPlaca: idsPorPlaca.length ? idsPorPlaca : undefined,
       busca: aplicado.busca || undefined,
       modelos: aplicado.modelo === "todos" ? undefined : [aplicado.modelo],
       status: aplicado.status === "todos" ? undefined : [aplicado.status],
@@ -249,7 +263,6 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
       limite: 1000,
     } }),
   });
-  const { map: placaMap } = usePlacaMap();
   const equips: Equip[] = useMemo(
     () => (lista.data?.equipamentos ?? []).map((e) => ({ ...e, placa: placaOf(placaMap, [e.codigo, e.equipamento, e.serie])?.placa ?? null })),
     [lista.data, placaMap],
@@ -300,7 +313,7 @@ function EnviarTab({ aoEnviar }: { aoEnviar: () => void }) {
         <div className="grid gap-3 md:grid-cols-[1fr_200px_180px_auto]">
           <div className="space-y-1">
             <Label>Buscar</Label>
-            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="IMEI, série, cliente ou número; cole vários IMEIs separados por espaço ou vírgula"
+            <Input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Placa, IMEI, série, cliente ou número; cole vários separados por espaço ou vírgula"
               onKeyDown={(e) => { if (e.key === "Enter") setAplicado({ busca, modelo, status, soComNumero }); }} />
           </div>
           <div className="space-y-1">

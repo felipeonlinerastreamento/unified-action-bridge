@@ -28,6 +28,7 @@ import {
   mensagemAoChamarOperador,
   precisaEscalar,
   precisaSegundoAviso,
+  destinosSegundoAviso,
   minutosSegundoAviso,
   mensagensDoClienteDesde,
   equipeAcabouDeFalar,
@@ -71,6 +72,8 @@ import {
   precisaCobrarCliente,
   COBRANCA_TEXTO,
   mensagemHumana,
+  enderecoCompleto,
+  variacoesEndereco,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import {
@@ -147,7 +150,7 @@ async function contextoDaEmpresa(channelId: string | null | undefined): Promise<
 
 async function lerEstado(chatId: string): Promise<{ bot: Record<string, any>; agente: EstadoAgente; chat: any }> {
   const { data: chat } = await db.from("zapi_chats")
-    .select("id, channel_id, phone, contact_name, assigned_to, sector_name, bot_state, robo_ativo, robo_ativo_em, closed_at")
+    .select("id, channel_id, phone, contact_name, assigned_to, sector_name, bot_state, robo_ativo, robo_ativo_por, robo_ativo_em, closed_at")
     .eq("id", chatId).maybeSingle();
   const bot = (chat?.bot_state ?? {}) as Record<string, any>;
   return { bot, agente: (bot.agente ?? {}) as EstadoAgente, chat };
@@ -412,14 +415,20 @@ async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promis
   if (!base) return { erro: "Base dos técnicos sem localização. Chame o operador." };
   // Localização do WhatsApp (lat,lng): usa direto e busca o endereço para a ficha.
   const coords = lerCoordenadas(endereco);
-  const ponto = coords ?? await geocodificar(endereco);
-  if (!ponto) return { erro: "Não achei esse endereço no mapa. Confirme com o cliente rua, número, bairro e cidade (ou peça a localização pelo WhatsApp)." };
+  let ponto = coords;
+  // O mapa erra com "ap. 402", "B: Bairro", "nº" e endereço sem UF: tenta versões mais limpas (21/12).
+  if (!ponto) for (const v of variacoesEndereco(endereco)) { ponto = await geocodificar(v); if (ponto) break; }
+  if (!ponto) {
+    return enderecoCompleto(endereco)
+      ? { erro: "Não achei no mapa, mas o endereço que o cliente passou está completo. NÃO peça o endereço de novo e não diga que não achou: siga coletando o que falta e, com a ficha pronta, chame o operador do Agendamento, que confere o deslocamento." }
+      : { erro: "Não achei esse endereço no mapa. Peça numa pergunta só o que falta (rua, número, bairro ou cidade), ou a localização pelo WhatsApp." };
+  }
   const enderecoFinal = coords
     ? `${(await enderecoDoPonto(coords)) ?? "Localização enviada"} (localização ${coords.lat},${coords.lng})`
     : endereco;
   const d = await distanciaKm(base, ponto);
   const taxa = calcularTaxa(d.km, configAgendamento(cfg));
-  return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
+  return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor, foraDaRegiao: !!taxa.foraDaRegiao };
 }
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
@@ -529,7 +538,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
         : ["cliente identificado (empresa ou CNPJ)"];
       if (!falta.length && taxa && deslocamento) {
         if (taxa.cobra && taxa.valor == null) {
-          return { acao: "chamar_operador", motivo: "Agendamento com taxa de deslocamento sem valor por km configurado", resumo: resumoFicha(lerFicha(e), taxa, cliente?.nome ?? null), setor: "Agendamento", mensagemAoCliente: "" };
+          return { acao: "chamar_operador", motivo: deslocamento.foraDaRegiao ? "Agendamento fora da região de BH: conferir técnico parceiro e deslocamento" : "Agendamento com taxa de deslocamento sem valor por km configurado", resumo: resumoFicha(lerFicha(e), taxa, cliente?.nome ?? null), setor: "Agendamento", mensagemAoCliente: "" };
         }
         return { acao: "agendar", ficha: lerFicha(e), taxa, deslocamento, mensagemAoCliente: String(e.mensagem_ao_cliente ?? "").trim(),
           clienteNome: cliente?.nome ?? (String(e.cliente_nome ?? "").trim() || null) };
@@ -560,7 +569,10 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
               endereco_encontrado: calc.endereco,
               distancia_ida_km: calc.distanciaIdaKm,
               estimada: calc.estimada,
-              taxa: calc.cobra ? (calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) } : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." }) : "sem taxa de deslocamento",
+              taxa: !calc.cobra ? "sem taxa de deslocamento"
+                : calc.foraDaRegiao ? { valor: null, aviso: "Fora da região de BH: NÃO fale de taxa, valor nem distância ao cliente (pode haver técnico parceiro na região ou contrato sem taxa). Diga que o agendamento confere o deslocamento e chame o operador do Agendamento." }
+                : calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) }
+                : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." },
             };
           } else saida = calc;
         } else saida = await executarFerramenta(u.name, u.input, cliente);
@@ -647,18 +659,25 @@ async function escalar(chat: any, estado: EstadoAgente, minutos: number): Promis
 }
 
 /**
- * Segundo e último aviso: mesmo depois do pop-up ao setor ninguém escreveu na conversa. Vai para o
- * responsável (de novo) e para a gestão ativa, dizendo há quanto tempo e se o cliente escreveu de novo.
+ * Segundo e último aviso: mesmo depois do pop-up ao setor ninguém escreveu na conversa. Vai só para o
+ * responsável da conversa (sem responsável: o setor; sem ninguém no setor: a gestão ativa), dizendo
+ * há quanto tempo e se o cliente escreveu de novo. Regra em `destinosSegundoAviso`.
  */
 async function avisarGestao(chat: any, estado: EstadoAgente, mensagens: MensagemConversa[]): Promise<void> {
-  const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
-  const ids = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
-  let ativos: string[] = [];
-  if (ids.length) {
-    const { data: perfis } = await db.from("profiles").select("user_id, is_active").in("user_id", ids);
-    ativos = ((perfis ?? []) as any[]).filter((p) => p.is_active !== false).map((p) => p.user_id);
+  // Lê o responsável de agora: alguém pode ter assumido depois do primeiro aviso.
+  const { data: atualChat } = await db.from("zapi_chats").select("assigned_to").eq("id", chat.id).maybeSingle();
+  const responsavel: string | null = atualChat?.assigned_to ?? chat.assigned_to ?? null;
+  const setor = responsavel ? [] : await pessoasDoSetor(chat.sector_name);
+  let gestaoAtiva: string[] = [];
+  if (!responsavel && !setor.length) {
+    const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
+    const ids = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
+    if (ids.length) {
+      const { data: perfis } = await db.from("profiles").select("user_id, is_active").in("user_id", ids);
+      gestaoAtiva = ((perfis ?? []) as any[]).filter((p) => p.is_active !== false).map((p) => p.user_id);
+    }
   }
-  const destinos = [...new Set([...(chat.assigned_to ? [chat.assigned_to] : []), ...ativos])];
+  const destinos = destinosSegundoAviso(responsavel, setor, gestaoAtiva);
   const espera = Math.round((Date.now() - Date.parse(String(estado.pausado_em))) / 60_000);
   const novas = mensagensDoClienteDesde(mensagens, estado.pausado_em);
   if (destinos.length) {
@@ -719,7 +738,10 @@ export async function processarAgente(chatId: string): Promise<void> {
     const geral = emp.outra
       ? !!cfg.robo_seu_instalador_ativo && isWithinBotWindow(cfg as any)
       : !!cfg.is_enabled && !cfg.observe_only;
-    const manual = !!cfg.permite_teste_manual && chat.robo_ativo === true;
+    // No Seu Instalador com a chave desligada, só vale o robô que uma pessoa ligou na conversa: o que o
+    // sistema ligou sozinho (entrada por espera) não fala (21/12).
+    const manual = !!cfg.permite_teste_manual && chat.robo_ativo === true
+      && (!emp.outra || !!cfg.robo_seu_instalador_ativo || !!chat.robo_ativo_por);
     const escuta = !emp.outra && !geral && !manual && !!cfg.observe_only;
     if (!geral && !manual && !escuta) return;
     // Canal do Seu Instalador ligado pela chave: só clientes. Técnicos, parceiros, fornecedores e a equipe
@@ -1074,6 +1096,8 @@ async function retomarConversasEsperando(): Promise<void> {
       if (motivoParaNaoRetomar(c, bloqueados)) continue;
       // Só onde o robô pode falar de verdade: geral ligado, ou teste por conversa permitido (aí ele é ligado aqui).
       if (!atuaDeVerdade(cfg, emp, true, true)) continue;
+      // Canal de outra empresa (Seu Instalador): entrar sozinho só com a chave do canal ligada (21/12).
+      if (emp.outra && !cfg.robo_seu_instalador_ativo) continue;
       const mensagens = mensagensDoAtendimentoAtual(await mensagensDaConversa(c.id), c.closed_at ? new Date(c.closed_at).toISOString() : null);
       if (motivoParaNaoRetomar(c, bloqueados, estado, mensagens[0]?.created_at ?? null)) continue;
       const roboLigado = c.robo_ativo === true || (!emp.outra && !!cfg.is_enabled && !cfg.observe_only);
@@ -1105,6 +1129,7 @@ export async function roboAtendeLigacao(chatId: string): Promise<void> {
   if (!chat) return;
   const emp = await contextoDaEmpresa(chat.channel_id);
   if (!atuaDeVerdade(cfg, emp, true, true)) return;
+  if (emp.outra && !cfg.robo_seu_instalador_ativo) return;
   // Conversa finalizada também vale: quem liga costuma estar começando um atendimento novo.
   if (motivoParaNaoRetomar({ ...chat, status: null }, await contatosQueNaoSaoClientes(), agente, null)) return;
   if (agente.ligacao_em && Date.now() - Date.parse(agente.ligacao_em) < 10 * 60_000) return;
@@ -1127,8 +1152,10 @@ async function cobrarClientesSemResposta(): Promise<void> {
   if (!cfg || minutos <= 0 || !agenteDisponivel(cfg)) return;
   const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
   if (!isWithinBotWindow(cfg as any)) return;
+  const { data: inat } = await db.from("inactivity_message_settings").select("message").eq("id", "default").maybeSingle();
+  const ignorar = [String(inat?.message ?? "")].filter((t) => t.trim());
   const { data } = await db.from("zapi_chats")
-    .select("id, channel_id, phone, contact_name, sector_name, status, assigned_to, bot_state, robo_ativo, closed_at")
+    .select("id, channel_id, phone, contact_name, sector_name, status, assigned_to, bot_state, robo_ativo, robo_ativo_por, closed_at")
     .neq("status", "finalizado")
     .gte("last_message_at", new Date(Date.now() - 2 * 3600_000).toISOString())
     .lte("last_message_at", new Date(Date.now() - minutos * 60_000).toISOString())
@@ -1138,8 +1165,10 @@ async function cobrarClientesSemResposta(): Promise<void> {
       if (ehGrupo(c.phone)) continue;
       const emp = await contextoDaEmpresa(c.channel_id);
       if (!atuaDeVerdade(cfg, emp, c.robo_ativo === true, true)) continue;
+      // Seu Instalador com a chave desligada: só cobra onde uma pessoa ligou o robô na conversa (21/12).
+      if (emp.outra && !cfg.robo_seu_instalador_ativo && !c.robo_ativo_por) continue;
       const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
-      const de = precisaCobrarCliente(await mensagensDaConversa(c.id), estado, minutos);
+      const de = precisaCobrarCliente(await mensagensDaConversa(c.id), estado, minutos, new Date(), ignorar);
       if (!de) continue;
       await gravarEstado(c.id, { ...estado, cobrou_de: de });
       await enviarAoCliente(c, COBRANCA_TEXTO);

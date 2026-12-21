@@ -8,7 +8,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Send, Minus, Maximize2, Minimize2, X, GripHorizontal, Loader2, ExternalLink, MessageSquare, ArrowDown, Expand, Shrink, CheckCircle2 } from "lucide-react";
+import { Send, Minus, Maximize2, Minimize2, X, GripHorizontal, Loader2, ExternalLink, MessageSquare, ArrowDown, Expand, Shrink, CheckCircle2, MoreVertical, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { deleteMessage } from "@/lib/zapi.functions";
+import { estaApagada, opcoesDeApagar, type ModoApagar } from "@/lib/apagar-mensagem";
 import { useChatScroll } from "./use-chat-scroll";
 import { getChatDetail, getChatMessages, sendText, joinChatAsCoAgent } from "@/lib/gsystem.functions";
 import { useAuth } from "@/hooks/use-auth";
@@ -294,6 +297,18 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar, camada }
     },
   });
 
+  const deleteMessageMutation = useMutation({
+    mutationFn: async (input: { messageId: string; modo: ModoApagar }) =>
+      deleteMessage({ data: input, ...await getAuthHeaders() }),
+    onSuccess: (_r, input) => {
+      toast.success(input.modo === "so_aqui" ? "Mensagem do robô excluída do Gestão Online" : "Mensagem apagada para todos");
+      queryClient.invalidateQueries({ queryKey: ["floating-chat-messages", channelId, chatId] });
+      queryClient.invalidateQueries({ queryKey: ["chat-messages", channelId, chatId] });
+      queryClient.invalidateQueries({ queryKey: ["zapi-messages"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao apagar mensagem"),
+  });
+
   const handleSend = () => {
     if (!input.trim() || sendMutation.isPending) return;
     sendMutation.mutate({ text: input.trim(), whisper: whisperMode });
@@ -477,10 +492,62 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar, camada }
               }
               const mine = !!msg.isSentByMe;
               const opName = mine ? (msg.senderFirstName || (msg.isPrivate ? undefined : "Você")) : undefined;
+              const apagada = estaApagada(text);
+              const opcoesApagar = msg.IdMessage
+                ? opcoesDeApagar({
+                    from_me: mine,
+                    is_whisper: !!msg.isPrivate,
+                    is_bot_message: !!msg.isBotMessage,
+                    zapi_message_id: (msg as any).zapiMessageId,
+                    text,
+                  })
+                : { todos: false, soAqui: false };
               return (
-                <div key={msg.IdMessage || i} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                <div key={msg.IdMessage || i} className={`group flex items-center gap-1 ${mine ? "justify-end" : "justify-start"}`}>
+                  {(opcoesApagar.todos || opcoesApagar.soAqui) && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6 shrink-0 opacity-0 group-hover:opacity-70 hover:opacity-100 [@media(hover:none)]:opacity-60 transition-opacity"
+                          title="Opções da mensagem"
+                        >
+                          <MoreVertical className="h-3.5 w-3.5" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {opcoesApagar.todos && (
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onClick={() => {
+                              if (confirm("Apagar esta mensagem para todos? Esta ação não pode ser desfeita."))
+                                deleteMessageMutation.mutate({ messageId: msg.IdMessage as string, modo: "todos" });
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4 mr-2" />
+                            Apagar para todos
+                          </DropdownMenuItem>
+                        )}
+                        {opcoesApagar.soAqui && (
+                          <DropdownMenuItem
+                            className="text-destructive focus:text-destructive"
+                            onClick={() => {
+                              if (confirm("Excluir esta mensagem do robô só do Gestão Online? O cliente continua vendo no WhatsApp."))
+                                deleteMessageMutation.mutate({ messageId: msg.IdMessage as string, modo: "so_aqui" });
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4 mr-2" />
+                            Excluir só do Gestão Online
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                   <div className={`max-w-[85%] rounded-lg px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words ${
-                    mine ? "bg-primary text-primary-foreground" : "bg-background border"
+                    apagada
+                      ? "bg-muted/50 text-muted-foreground italic border border-dashed"
+                      : mine ? "bg-primary text-primary-foreground" : "bg-background border"
                   } ${msg.isPrivate ? "ring-1 ring-amber-400" : ""}`}>
                     {!mine && msg.senderName && (
                       <p className="text-[10px] font-semibold opacity-70 mb-0.5">{msg.senderName}</p>

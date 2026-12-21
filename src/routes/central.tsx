@@ -1,4 +1,5 @@
 import { categoriaTravaAResolver } from "@/lib/technical-service-cycle";
+import { estaApagada, opcoesDeApagar, type ModoApagar } from "@/lib/apagar-mensagem";
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
@@ -2110,14 +2111,14 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
   // Delete a sent message for everyone (Z-API)
   const deleteMessageMutation = useMutation({
-    mutationFn: async (messageId: string) => {
+    mutationFn: async (input: { messageId: string; modo: ModoApagar }) => {
       return deleteMessage({
-        data: { messageId },
+        data: input,
         ...await getAuthHeaders(),
       });
     },
-    onSuccess: () => {
-      toast.success("Mensagem apagada para todos");
+    onSuccess: (_r, input) => {
+      toast.success(input.modo === "so_aqui" ? "Mensagem do robô excluída do Gestão Online" : "Mensagem apagada para todos");
       queryClient.invalidateQueries({ queryKey: ["chat-detail", selectedChannelId, selectedChatId] });
       queryClient.invalidateQueries({ queryKey: ["zapi-messages"] });
       queryClient.invalidateQueries({ queryKey: ["chat-messages"] });
@@ -4435,9 +4436,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                         const isSystem = msg.isSystemMessage;
                         const isMe = msg.isSentByMe;
                         const isPrivate = msg.isPrivate;
-                        const isErased = msg.text === "🚫 Mensagem apagada";
-                        const canDelete =
-                          isMe && !isPrivate && !isErased && !!(msg as any).zapiMessageId;
+                        const isErased = estaApagada(msg.text);
+                        const opcoesApagar = opcoesDeApagar({
+                          from_me: !!isMe,
+                          is_whisper: !!isPrivate,
+                          is_bot_message: !!msg.isBotMessage,
+                          zapi_message_id: (msg as any).zapiMessageId,
+                          text: msg.text,
+                        });
+                        const canDelete = opcoesApagar.todos;
+                        const canDeleteHere = opcoesApagar.soAqui;
 
                         if (isSystem) {
                           return (
@@ -4457,13 +4465,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                             id={msg.IdMessage ? `msg-${msg.IdMessage}` : undefined}
                             className={`group flex items-center gap-1 ${isMe ? "justify-end" : "justify-start"}`}
                           >
-                            {(canReply || canDelete) && (
+                            {(canReply || canDelete || canDeleteHere) && (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button
                                     size="icon"
                                     variant="ghost"
-                                    className="h-7 w-7 opacity-0 group-hover:opacity-70 hover:opacity-100 transition-opacity"
+                                    className="h-7 w-7 opacity-0 group-hover:opacity-70 hover:opacity-100 [@media(hover:none)]:opacity-60 transition-opacity"
                                     title="Opções da mensagem"
                                   >
                                     <MoreVertical className="h-4 w-4" />
@@ -4493,11 +4501,23 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                                       className="text-destructive focus:text-destructive"
                                       onClick={() => {
                                         if (confirm("Apagar esta mensagem para todos? Esta ação não pode ser desfeita."))
-                                          deleteMessageMutation.mutate(msg.IdMessage as string);
+                                          deleteMessageMutation.mutate({ messageId: msg.IdMessage as string, modo: "todos" });
                                       }}
                                     >
                                       <Trash2 className="h-4 w-4 mr-2" />
                                       Apagar para todos
+                                    </DropdownMenuItem>
+                                  )}
+                                  {canDeleteHere && (
+                                    <DropdownMenuItem
+                                      className="text-destructive focus:text-destructive"
+                                      onClick={() => {
+                                        if (confirm("Excluir esta mensagem do robô só do Gestão Online? O cliente continua vendo no WhatsApp."))
+                                          deleteMessageMutation.mutate({ messageId: msg.IdMessage as string, modo: "so_aqui" });
+                                      }}
+                                    >
+                                      <Trash2 className="h-4 w-4 mr-2" />
+                                      Excluir só do Gestão Online
                                     </DropdownMenuItem>
                                   )}
                                 </DropdownMenuContent>

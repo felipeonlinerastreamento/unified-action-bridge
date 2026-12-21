@@ -19,13 +19,23 @@ export type ConfigAgendamento = {
   valorKm: number | null;
   /** Cobra ida e volta (senão só a ida). */
   idaVolta: boolean;
+  /**
+   * Até quantos km (só ida) o robô informa o valor da taxa. Acima disso é fora da região de BH: o robô
+   * não fala valor e deixa o deslocamento para o Agendamento (técnico parceiro local, contrato sem taxa). 21/12.
+   */
+  limiteValorKm?: number | null;
 };
+
+/** Padrão do limite de valor da taxa informado pelo robô (região de BH). */
+export const LIMITE_VALOR_KM_PADRAO = 60;
 
 export type Taxa = {
   distanciaIdaKm: number;
   cobra: boolean;
   kmCobrados: number;
   valor: number | null;
+  /** Acima do limite da região de BH: o robô não informa valor (o Agendamento confere). */
+  foraDaRegiao?: boolean;
 };
 
 const arred = (n: number, casas = 2) => Math.round(n * 10 ** casas) / 10 ** casas;
@@ -38,6 +48,8 @@ export function calcularTaxa(distanciaIdaKm: number, cfg: ConfigAgendamento): Ta
   const ida = arred(Math.max(0, Number(distanciaIdaKm) || 0), 1);
   if (ida <= cfg.raioKm) return { distanciaIdaKm: ida, cobra: false, kmCobrados: 0, valor: 0 };
   const km = arred(cfg.idaVolta ? ida * 2 : ida, 1);
+  const limite = Number(cfg.limiteValorKm ?? LIMITE_VALOR_KM_PADRAO) || LIMITE_VALOR_KM_PADRAO;
+  if (ida > limite) return { distanciaIdaKm: ida, cobra: true, kmCobrados: km, valor: null, foraDaRegiao: true };
   return {
     distanciaIdaKm: ida,
     cobra: true,
@@ -143,7 +155,8 @@ export function promptAgendamento(p: { modoAgendamento: boolean; cfg: ConfigAgen
 Agendamento de serviço técnico (instalação, manutenção ou retirada)${p.modoAgendamento ? " — esta conversa é para agendar: conduza o agendamento desde o início" : ""}:
 - Colete, um pouco por vez: o serviço; o endereço completo (rua, número, bairro, cidade); 3 opções de dia e horário em que o veículo estará disponível (a partir de ${p.hoje.split("-").reverse().join("/")}; dias úteis em horário comercial, salvo se o cliente pedir outro); a(s) placa(s); nome e telefone de quem vai receber o técnico.
 - Se o cliente mandar a localização pelo WhatsApp (aparece como "[localização enviada pelo cliente: lat,lng]"), use essas coordenadas em calcular_deslocamento, sem pedir o endereço por escrito; confirme só o que faltar (número, ponto de referência), numa pergunta só, e use o endereço que a ferramenta devolver na ficha.
-- Com o endereço (ou a localização), use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa. Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor, ou o cliente não aceitar, chame o operador.
+- Com o endereço (ou a localização), use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa. Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor (endereço fora da região de BH), NÃO fale de taxa, valor nem distância: diga que o agendamento confere o deslocamento e retorna, e chame o operador do Agendamento. Se o cliente não aceitar a taxa, disser que tem técnico na região ou que o contrato dele não cobra deslocamento, chame o operador sem discutir.
+- Se a ferramenta não achar o endereço no mapa mas o cliente já passou rua, número e bairro ou cidade, NÃO peça o endereço de novo nem diga que não achou: siga com o endereço como ele passou.
 - Não confirme dia nem horário: diga que o agendamento vai confirmar a melhor opção com o técnico.
 - Com tudo coletado (e o aceite da taxa, quando houver), use registrar_agendamento. A mensagem_ao_cliente dele confirma o pedido, por exemplo: "Perfeito,\\nJá passei para o agendamento. Assim que confirmarmos o técnico, te aviso por aqui."`;
 }

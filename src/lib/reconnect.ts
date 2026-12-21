@@ -100,20 +100,48 @@ export function parseDateString(s0: string, now: Date = new Date()): Date | null
     if (day >= 1 && day <= 31 && month >= 1 && month <= 12) return new Date(c, month - 1, day);
     if (month >= 1 && month <= 31 && day >= 1 && day <= 12) return new Date(c, day - 1, month);
   }
-  const iso = s.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/);
-  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  const iso = s.match(/^(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), Number(iso[4] ?? 0), Number(iso[5] ?? 0), Number(iso[6] ?? 0));
   const dias = s.match(/(\d+)\s*dias?/i);
   if (dias) return new Date(now.getTime() - parseInt(dias[1], 10) * 86_400_000);
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * Tempo relativo escrito ("há 38 minutos", "3 horas", "2d 4h", "ontem", "hoje", "agora"), como os
+ * sistemas de rastreamento mostram o último heartbeat/GPS. Devolve os dias inteiros ou null.
+ */
+export function diasDeTextoRelativo(text: string): number | null {
+  const t = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  if (!t) return null;
+  if (/^(agora|hoje|online|now|today|just now)\b/.test(t)) return 0;
+  if (/^(ontem|yesterday)\b/.test(t)) return 1;
+  const d = t.match(/(\d+)\s*(d|dias?|days?)\b/);
+  if (d) return parseInt(d[1], 10);
+  const h = t.match(/(\d+)\s*(h|hs|hrs?|horas?|hours?)\b/);
+  if (h) return Math.floor(parseInt(h[1], 10) / 24);
+  if (/(\d+)\s*(m|min|mins|minutos?|minutes?|s|seg|segundos?|seconds?)\b/.test(t)) return 0;
+  const dur = t.match(/^(\d{1,4}):(\d{2})(?::\d{2})?$/); // duração "54:12" (horas:minutos)
+  if (dur) return Math.floor(parseInt(dur[1], 10) / 24);
+  return null;
+}
+
 /** Dias sem comunicação a partir da célula (data, "15 dias", número de dias ou serial do Excel). */
 export function parseDaysOffline(value: unknown, now: Date = new Date()): number {
+  return diasDaCelula(value, now) ?? 0;
+}
+
+/**
+ * Dias sem comunicação da célula, ou null quando ela está vazia ou o formato não é reconhecido
+ * (aí a importação tenta outra coluna de data da mesma linha).
+ */
+export function diasDaCelula(value: unknown, now: Date = new Date()): number | null {
   const diff = (d: Date) => Math.max(0, Math.floor((now.getTime() - d.getTime()) / 86_400_000));
-  if (value instanceof Date) return diff(value);
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : diff(value);
+  if (typeof value === "number" && Number.isFinite(value)) value = String(value);
   const text = String(value ?? "").trim();
-  if (!text || text.toLowerCase() === "unidade rastreada") return 0;
+  if (!text || ["unidade rastreada", "-", "–", "—", "null", "undefined", "nunca", "never", "n/a"].includes(text.toLowerCase())) return null;
   const dias = text.match(/(\d+)\s*dias?/i);
   if (dias) return parseInt(dias[1], 10);
   if (/^\d+([.,]\d+)?$/.test(text)) {
@@ -122,8 +150,14 @@ export function parseDaysOffline(value: unknown, now: Date = new Date()): number
     if (serial && num >= 30000) return diff(serial);
     if (num < 30000) return Math.floor(num);
   }
+  if (/^\d{1,2}[/\-.]\d{1,2}[/\-.]\d{2,4}|^\d{4}[/\-.]\d{1,2}[/\-.]\d{1,2}/.test(text)) {
+    const d = parseDateString(text, now);
+    if (d) return diff(d);
+  }
+  const rel = diasDeTextoRelativo(text);
+  if (rel != null) return rel;
   const d = parseDateString(text, now);
-  return d ? diff(d) : 0;
+  return d ? diff(d) : null;
 }
 
 export function normalizeClientKey(v: string): string {
@@ -139,6 +173,8 @@ export type VehicleRow = {
   id: string; plate: string; last_communication: string | null; days_offline: number; client_name: string; client_id: string;
   observation: string; incidences: number; notifications: number; battery_voltage: string; imported_at: string;
   was_recovered: boolean; recovery_count: number; status: string; import_date: string;
+  /** Plataforma de rastreamento de onde veio o status (YUV, Systemsat, Movias...); vazio nas importações antigas. */
+  platform?: string | null;
 };
 export type ClientRow = { id: string; name: string; name_key?: string; emails: string[]; phones: string[]; vehicle_count: number };
 export type SkippedItem = { rowNumber: number; rawPlate: string; rawClient: string; reason: string };
@@ -185,6 +221,7 @@ export function planImport(input: {
   const list = input.vehicles.filter((v) => v.import_date === today).map((v) => ({ ...v }));
   const touched = new Map<string, VehicleRow>(); // id -> linha inserida/alterada
   const seenPlates = new Set<string>();
+  const descartadasHoje = new Map<string, Set<string>>(); // placa -> plataformas em que voltou a comunicar
   let newVehicles = 0;
   let updatedVehicles = 0;
   const dash = (s: string) => s === "-" || s === "–" || s === "—";
@@ -212,19 +249,32 @@ export function planImport(input: {
     }
     const timeValue = mapping.lastCommunication ? row[mapping.lastCommunication] : "";
     const timeStr = timeValue == null ? "" : timeValue instanceof Date ? timeValue.toISOString() : String(timeValue).trim();
-    const isTimeEmpty = !timeStr || timeStr === "0" || timeStr === "null" || timeStr === "undefined";
-    const daysOffline = parseDaysOffline(timeValue, now);
+    const vazia = !timeStr || timeStr === "0" || timeStr === "null" || timeStr === "undefined";
+    let dias = vazia ? null : diasDaCelula(timeValue, now);
+    // Coluna escolhida vazia ou ilegível: usa a comunicação mais recente das outras colunas de data da linha.
+    if (dias == null) {
+      const alt = (Array.isArray(row.__datas_alt) ? row.__datas_alt : []).map((x) => diasDaCelula(x, now)).filter((x): x is number => x != null);
+      if (alt.length) dias = Math.min(...alt);
+    }
+    const isTimeEmpty = dias == null && vazia;
+    const naoReconhecida = dias == null && !vazia;
+    const daysOffline = dias ?? 0;
     // Data em branco = o sistema de rastreamento não tem posição: "Sem comunicação" (nunca é descartado).
     const status = isTimeEmpty ? STATUS_SEM_COMUNICACAO : `${daysOffline} dia(s) sem comunicação`;
-    if (input.discard?.enabled && !isTimeEmpty && daysOffline <= input.discard.maxDays) {
-      skipped.push({ rowNumber: rowNum, rawPlate, rawClient, reason: `Descartado: ${daysOffline} dia(s) sem comunicação (filtro ≤ ${input.discard.maxDays} dias)` });
-      return;
+    if (naoReconhecida) {
+      warnings.push({ row: rowNum, column: mapping.lastCommunication || "Última Comunicação", value: timeStr.slice(0, 30), issue: "⚠️ Formato de data não reconhecido", suggestion: "Verifique o formato da data nesta célula ou escolha outra coluna", severity: "warning" });
     }
-    if (!isTimeEmpty && daysOffline === 0 && !/(\d+)\s*dias?/i.test(timeStr) && !parseDateString(timeStr, now)) {
-      warnings.push({ row: rowNum, column: mapping.lastCommunication || "Última Comunicação", value: timeStr.slice(0, 30), issue: "⚠️ Formato de data não reconhecido", suggestion: "Verifique o formato da data nesta célula", severity: "warning" });
+    if (input.discard?.enabled && !isTimeEmpty && !naoReconhecida && daysOffline <= input.discard.maxDays) {
+      skipped.push({ rowNumber: rowNum, rawPlate, rawClient, reason: `Descartado: ${daysOffline} dia(s) sem comunicação (filtro ≤ ${input.discard.maxDays} dias)` });
+      const k = chavePlaca(plate);
+      const ps = descartadasHoje.get(k) ?? new Set<string>();
+      for (const p of String(row.__plataforma ?? "").split("/").map((x) => x.trim().toLowerCase()).filter(Boolean)) ps.add(p);
+      descartadasHoje.set(k, ps);
+      return;
     }
     const lastComm = new Date(now.getTime() - daysOffline * 86_400_000).toISOString();
     const battery = mapping.batteryVoltage ? String(row[mapping.batteryVoltage] ?? "").trim() : "";
+    const plataforma = String(row.__plataforma ?? "").trim();
     seenPlates.add(chavePlaca(plate));
 
     const pk = chavePlaca(plate);
@@ -235,6 +285,7 @@ export function planImport(input: {
       existing.incidences += 1;
       existing.battery_voltage = battery || existing.battery_voltage;
       existing.status = status;
+      existing.platform = juntarPlataformas(existing.platform, plataforma) || null;
       touched.set(existing.id, existing);
       updatedVehicles++;
       return;
@@ -252,6 +303,7 @@ export function planImport(input: {
       id: newId(), plate, last_communication: lastComm, days_offline: daysOffline, client_name: clientName, client_id: client.id,
       observation: previous?.observation ?? anotPorChave.get(pk) ?? "", incidences: 1, notifications: previous?.notifications ?? 0,
       battery_voltage: battery, imported_at: now.toISOString(), was_recovered: prevCount > 0, recovery_count: prevCount, status, import_date: today,
+      platform: plataforma || null,
     };
     list.push(v);
     touched.set(v.id, v);
@@ -259,6 +311,24 @@ export function planImport(input: {
   });
 
   const recovered: RecoveredItem[] = [];
+  // Reimportação no mesmo dia: placa da sessão de hoje que agora voltou a comunicar (descartada pelo filtro)
+  // e não veio parada em outra planilha sai da lista e conta como recuperada. Só quando a plataforma bate
+  // (ou a placa não tem plataforma), para a planilha de um sistema não apagar a placa parada em outro.
+  const sameDayIdsToRemove: string[] = [];
+  if (!isFirstImportOfDay && descartadasHoje.size) {
+    for (const v of [...list]) {
+      const k = chavePlaca(v.plate);
+      const ps = descartadasHoje.get(k);
+      if (!ps || seenPlates.has(k)) continue;
+      const plats = String(v.platform ?? "").split("/").map((x) => x.trim().toLowerCase()).filter(Boolean);
+      if (plats.length && ps.size && !plats.every((p) => ps.has(p))) continue;
+      if (plats.length && !ps.size) continue;
+      sameDayIdsToRemove.push(v.id);
+      touched.delete(v.id);
+      list.splice(list.indexOf(v), 1);
+      recovered.push({ plate: v.plate, client_name: v.client_name, client_id: v.client_id, last_days_offline: v.days_offline });
+    }
+  }
   if (isFirstImportOfDay) {
     const seenPrev = new Set<string>();
     for (const v of previousDay) {
@@ -270,12 +340,14 @@ export function planImport(input: {
   }
   const countByClient = new Map<string, number>();
   for (const v of list) countByClient.set(v.client_id, (countByClient.get(v.client_id) ?? 0) + 1);
+  for (const r of recovered) if (sameDayIdsToRemove.length && !countByClient.has(r.client_id)) countByClient.set(r.client_id, 0);
 
   return {
     today,
     isFirstImportOfDay,
     vehiclesToUpsert: [...touched.values()],
     previousSessionIdsToRemove: previousDay.map((v) => v.id),
+    sameDayIdsToRemove,
     newClients,
     clientCounts: countByClient,
     recovered,
@@ -330,6 +402,36 @@ export function vincularCarteira(
 export function sessaoAtual<T extends { import_date: string }>(vehicles: T[]): T[] {
   const ultima = vehicles.reduce((m, v) => (v.import_date > m ? v.import_date : m), "");
   return vehicles.filter((v) => v.import_date === ultima);
+}
+
+/** Status de log que contam como "cliente recebeu" (algum canal saiu, ou a pendência foi encerrada). */
+const STATUS_ENVIADO = new Set(["success", "partial", "reenviado", "resolvido"]);
+
+export type EnvioCliente = { em: string; placas: string[] };
+
+/**
+ * Clientes que já receberam a notificação na sessão atual (a partir do dia da última importação, horário de SP).
+ * Serve para tirar do envio em massa quem já foi avisado; logs com erro (ex.: sem contato) não contam.
+ * Guarda o envio mais recente e as placas somadas de todos os envios da sessão.
+ */
+export function enviadosNaSessao(
+  logs: { client_id: string; sent_at: string; status?: string | null; plates?: unknown }[],
+  dataSessao: string,
+): Map<string, EnvioCliente> {
+  const out = new Map<string, EnvioCliente>();
+  if (!dataSessao) return out;
+  for (const l of logs) {
+    if (!l?.client_id || !l.sent_at) continue;
+    if (!STATUS_ENVIADO.has(String(l.status ?? "success"))) continue;
+    if (todaySP(new Date(l.sent_at)) < dataSessao) continue;
+    const placas = (Array.isArray(l.plates) ? l.plates : []).map((p) => extrairPlaca(String(p)) || String(p));
+    const ant = out.get(l.client_id);
+    out.set(l.client_id, {
+      em: ant && ant.em > l.sent_at ? ant.em : l.sent_at,
+      placas: [...new Set([...(ant?.placas ?? []), ...placas])],
+    });
+  }
+  return out;
 }
 
 export type RiscoCarteira = { rc_placas_paradas: number; rc_dias_max: number; rc_notificadas: number };
@@ -465,6 +567,41 @@ export function extrairPlaca(raw: unknown): string {
   return t.replace(/\s*\/\s*/g, "/").replace(/\s*-\s*/g, "-").replace(/\s+/g, "-");
 }
 
+// ------------------------------------------------------------------ plataforma de origem
+/** Nomes conhecidos no nome do arquivo → plataforma (o usuário salva cada relatório com o nome do sistema). */
+const PLATAFORMAS_CONHECIDAS: [RegExp, string][] = [
+  [/\b(yuv|yuvi|juve)\b/i, "YUV"],
+  [/\b(ssx|systemsat|sistemsat|systemsate)\b/i, "Systemsat"],
+  [/\bmovias\b/i, "Movias"],
+  [/\bfulltrack\b/i, "Fulltrack"],
+  [/\bfoco[\s_-]*na[\s_-]*via\b/i, "Foco Na Via"],
+  [/\bon[\s_-]*time\b/i, "On Time"],
+  [/\bddmx\b/i, "DDMX"],
+  [/\bsitallcom\b/i, "Sitallcom"],
+  [/\banytrack\b/i, "AnyTrack"],
+];
+
+/**
+ * Plataforma pelo nome do arquivo ("YUV.xlsx" → YUV, "SSX (2).xlsx" → Systemsat). Nome de relatório
+ * genérico ("Vehicle List", "grid_veiculos") devolve vazio: aí vale a plataforma lembrada para o modelo.
+ */
+export function plataformaDoArquivo(nome: string): string {
+  const base = String(nome ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[_]+/g, " ");
+  for (const [re, p] of PLATAFORMAS_CONHECIDAS) if (re.test(base)) return p;
+  return "";
+}
+
+/** Une plataformas sem repetir (a mesma placa pode vir em dois sistemas no mesmo dia). */
+export function juntarPlataformas(...ps: (string | null | undefined)[]): string {
+  const out: string[] = [];
+  for (const p of ps) {
+    for (const x of String(p ?? "").split("/").map((t) => t.trim()).filter(Boolean)) {
+      if (!out.some((o) => o.toLowerCase() === x.toLowerCase())) out.push(x);
+    }
+  }
+  return out.join(" / ");
+}
+
 export type ModeloPlanilha = { nome: string; mapping: Mapping; situacao?: string };
 
 const tem = (hs: string[], nome: string) => hs.find((h) => h.trim().toLowerCase() === nome.toLowerCase());
@@ -493,6 +630,14 @@ export function detectarModelo(headers: string[], rows: Record<string, unknown>[
   return { nome: "Outro formato (colunas reconhecidas pelo nome)", mapping: m };
 }
 
+const PALAVRAS_DATA = [...KNOWN_MAPPINGS.lastCommunication.filter((k) => k !== "dia" && k !== "data"), "gps", "posição", "posicao", "position", "comunicação", "comunicacao", "atualização", "atualizacao", "transmissão", "transmissao", "last seen"];
+/** Coluna que parece guardar a última comunicação (data, dias ou tempo). */
+export function ehColunaDeData(coluna: string): boolean {
+  const c = coluna.toLowerCase().trim();
+  if (/^data$|^dias?$/.test(c)) return true;
+  return PALAVRAS_DATA.some((k) => c.includes(k));
+}
+
 /** Colunas padrão das linhas já normalizadas (todas as planilhas juntas numa importação só). */
 export const MAPEAMENTO_PADRAO: Mapping = { plate: "Placa", client: "Cliente", lastCommunication: "Última comunicação", batteryVoltage: "Bateria" };
 
@@ -500,12 +645,15 @@ export const MAPEAMENTO_PADRAO: Mapping = { plate: "Placa", client: "Cliente", l
  * Converte as linhas de uma planilha para as colunas padrão, com a placa extraída, o arquivo e a
  * linha de origem (para o relatório de puladas). Equipamento inativo (coluna Situação) é pulado.
  */
-export function normalizarLinhas(rows: Record<string, unknown>[], modelo: ModeloPlanilha, arquivo: string, linhaInicial = 2): Record<string, unknown>[] {
+export function normalizarLinhas(rows: Record<string, unknown>[], modelo: ModeloPlanilha, arquivo: string, linhaInicial = 2, plataforma = ""): Record<string, unknown>[] {
   const m = modelo.mapping;
+  const colunasAlt = Object.keys(rows[0] ?? {}).filter((c) => c !== m.lastCommunication && ehColunaDeData(c));
   return rows.map((r, i) => {
     const sit = modelo.situacao ? String(r[modelo.situacao] ?? "").trim().toLowerCase() : "";
     const data = m.lastCommunication ? r[m.lastCommunication] : "";
     const dataTxt = String(data ?? "").trim();
+    // Outras colunas de data da mesma linha (ex.: Último GPS quando o Último Heartbeat está vazio).
+    const alternativas = colunasAlt.map((c) => r[c]).filter((x) => String(x ?? "").trim());
     return {
       Placa: m.plate ? extrairPlaca(r[m.plate]) : "",
       Cliente: m.client ? String(r[m.client] ?? "").trim() : "",
@@ -513,6 +661,8 @@ export function normalizarLinhas(rows: Record<string, unknown>[], modelo: Modelo
       Bateria: m.batteryVoltage ? r[m.batteryVoltage] : "",
       __arquivo: arquivo,
       __linha: linhaInicial + i,
+      __plataforma: plataforma.trim(),
+      __datas_alt: alternativas,
       ...(/inativ|desativ/.test(sit) ? { __pular: "Equipamento inativo no sistema de rastreamento" } : {}),
     };
   });
@@ -522,4 +672,51 @@ export function normalizarLinhas(rows: Record<string, unknown>[], modelo: Modelo
 export function placaEntraNoEnvio(v: { days_offline: number | null | undefined; status?: string | null }, crits: Criticidade[], semComunicacao: boolean): boolean {
   if (semComunicacao && v.status === STATUS_SEM_COMUNICACAO) return true;
   return crits.includes(getCriticality(Number(v.days_offline) || 0));
+}
+
+// ------------------------------------------------------------------ envio em massa em lotes
+/** Ritmo do envio em massa: clientes por lote, pausa entre lotes (minutos) e entre mensagens (segundos). */
+export type RitmoEnvio = { porLote: number; loteMin: number; loteMax: number; msgMin: number; msgMax: number };
+export const RITMO_PADRAO: RitmoEnvio = { porLote: 30, loteMin: 30, loteMax: 40, msgMin: 15, msgMax: 45 };
+
+/** Corrige o ritmo digitado (números inteiros, mínimos de segurança, mín ≤ máx). */
+export function ritmoValido(r: Partial<RitmoEnvio>): RitmoEnvio {
+  const n = (v: unknown, d: number, min: number, max: number) => {
+    const x = Math.round(Number(v));
+    return Number.isFinite(x) ? Math.min(max, Math.max(min, x)) : d;
+  };
+  const porLote = n(r.porLote, RITMO_PADRAO.porLote, 1, 500);
+  const loteMin = n(r.loteMin, RITMO_PADRAO.loteMin, 0, 24 * 60);
+  const loteMax = Math.max(loteMin, n(r.loteMax, RITMO_PADRAO.loteMax, 0, 24 * 60));
+  const msgMin = n(r.msgMin, RITMO_PADRAO.msgMin, 0, 600);
+  const msgMax = Math.max(msgMin, n(r.msgMax, RITMO_PADRAO.msgMax, 0, 600));
+  return { porLote, loteMin, loteMax, msgMin, msgMax };
+}
+
+/**
+ * Horário de cada envio: o primeiro sai agora; entre mensagens do mesmo lote, uma pausa sorteada entre
+ * msgMin e msgMax segundos; ao fechar um lote, uma pausa sorteada entre loteMin e loteMax minutos.
+ */
+export function agendaEmLotes(total: number, ritmo: RitmoEnvio, inicio: Date, sorteio: () => number = Math.random): { em: Date; grupo: number }[] {
+  const r = ritmoValido(ritmo);
+  const out: { em: Date; grupo: number }[] = [];
+  let t = inicio.getTime();
+  const entre = (a: number, b: number) => a + sorteio() * (b - a);
+  for (let i = 0; i < total; i++) {
+    if (i > 0) t += i % r.porLote === 0 ? entre(r.loteMin, r.loteMax) * 60_000 : entre(r.msgMin, r.msgMax) * 1000;
+    out.push({ em: new Date(Math.round(t)), grupo: Math.floor(i / r.porLote) + 1 });
+  }
+  return out;
+}
+
+/** Resumo de um envio em lotes a partir dos itens da fila. */
+export function resumoFila(itens: { situacao: string; agendado_para: string; grupo: number }[]) {
+  const c = (s: string) => itens.filter((i) => i.situacao === s).length;
+  const pend = itens.filter((i) => i.situacao === "pendente").sort((a, b) => a.agendado_para.localeCompare(b.agendado_para));
+  const lotes = itens.reduce((m, i) => Math.max(m, i.grupo), 0);
+  return {
+    total: itens.length, enviados: c("enviado"), erros: c("erro"), pendentes: pend.length, cancelados: c("cancelado"), enviando: c("enviando"),
+    proximo: pend[0]?.agendado_para ?? null, loteAtual: pend[0]?.grupo ?? lotes, lotes,
+    terminaEm: pend.length ? pend[pend.length - 1].agendado_para : null,
+  };
 }
