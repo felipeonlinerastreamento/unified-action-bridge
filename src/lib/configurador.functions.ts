@@ -90,6 +90,8 @@ export const equipamentosConfigurador = createServerFn({ method: "POST" })
     status: z.array(z.string().max(40)).max(10).optional(),
     soComNumero: z.boolean().optional(),
     limite: z.number().int().min(1).max(2000).optional(),
+    /** Códigos/IMEIs/séries dos equipamentos cujas placas (veículos do GSystem) batem com a busca. */
+    idsPorPlaca: z.array(z.string().max(80)).max(3000).optional(),
   }).parse)
   .handler(async ({ data, context }) => {
     const { supabase } = context as any;
@@ -97,11 +99,13 @@ export const equipamentosConfigurador = createServerFn({ method: "POST" })
     const todos = await carregarEquipamentos();
     const n = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     const termos = n(data.busca).split(/[\s,;]+/).filter(Boolean);
+    const porPlaca = new Set((data.idsPorPlaca ?? []).map((x) => x.trim().toLowerCase()));
     const filtrados = todos.filter((e) => {
       if (data.soComNumero && !e.numero) return false;
       if (data.modelos?.length && !data.modelos.includes(e.modelo ?? "")) return false;
       if (data.status?.length && !data.status.includes(e.statusGsystem ?? "")) return false;
       if (!termos.length) return true;
+      if (porPlaca.size && [e.codigo, e.equipamento, e.serie].some((x) => x && porPlaca.has(String(x).trim().toLowerCase()))) return true;
       const alvo = n([e.equipamento, e.serie, e.cliente, e.numero, e.modelo].join(" "));
       // Vários IMEIs/séries colados: basta um bater (permite colar uma lista).
       return termos.length > 1 && termos.every((t) => /^\d{5,}$/.test(t)) ? termos.some((t) => alvo.includes(t)) : termos.every((t) => alvo.includes(t));
