@@ -5,6 +5,7 @@ import {
   planImport, buildNotificationMessage, placaEntraNoEnvio, type VehicleRow,
   chaveEmpresa, vincularCarteira, riscoPorCarteira, metricasReconnect,
   extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO, enviadosNaSessao,
+  plataformaDoArquivo, juntarPlataformas,
 } from "./reconnect";
 
 const NOW = new Date("2026-11-21T15:00:00Z"); // 21/11 12:00 em São Paulo
@@ -216,5 +217,40 @@ describe("envio em massa: quem já recebeu", () => {
   });
   it("sem importação não marca ninguém", () => {
     assert.equal(enviadosNaSessao([{ client_id: "c1", sent_at: "2026-12-21T13:00:00Z", status: "success" }], "").size, 0);
+  });
+});
+
+describe("plataforma de origem da placa", () => {
+  it("reconhece a plataforma pelo nome do arquivo", () => {
+    assert.equal(plataformaDoArquivo("YUV.xlsx"), "YUV");
+    assert.equal(plataformaDoArquivo("SSX (2).xlsx"), "Systemsat");
+    assert.equal(plataformaDoArquivo("Movias.xlsx"), "Movias");
+    assert.equal(plataformaDoArquivo("relatorio_movias_21-12.xlsx"), "Movias");
+    assert.equal(plataformaDoArquivo("Vehicle List (2).xlsx"), "");
+    assert.equal(plataformaDoArquivo("grid_veiculos (51).xlsx"), "");
+  });
+  it("junta sem repetir", () => {
+    assert.equal(juntarPlataformas("YUV", "yuv", null, ""), "YUV");
+    assert.equal(juntarPlataformas("YUV", "Movias"), "YUV / Movias");
+    assert.equal(juntarPlataformas("YUV / Movias", "Movias"), "YUV / Movias");
+    assert.equal(juntarPlataformas(undefined, ""), "");
+  });
+  it("grava a plataforma da planilha na placa e une quando a placa vem em dois sistemas no mesmo dia", () => {
+    const now = new Date("2026-12-21T12:00:00-03:00");
+    const modelo = detectarModelo(["Placa", "Cliente", "Data/Hora", "Serial"]);
+    const yuv = normalizarLinhas([
+      { Placa: "TCA8A29", Cliente: "Lok", "Data/Hora": "", Serial: "1" },
+      { Placa: "OWL4065", Cliente: "Lok", "Data/Hora": "", Serial: "2" },
+    ], modelo, "YUV.xlsx", 2, "YUV");
+    const movias = normalizarLinhas([{ Placa: "OWL-4065", Cliente: "Lok", "Data/Hora": "", Serial: "3" }], modelo, "Movias.xlsx", 2, "Movias");
+    const semPlataforma = normalizarLinhas([{ Placa: "ABC1D23", Cliente: "Lok", "Data/Hora": "", Serial: "4" }], modelo, "x.xlsx");
+    const plan = planImport({
+      rows: [...yuv, ...movias, ...semPlataforma], mapping: MAPEAMENTO_PADRAO, vehicles: [], clients: [],
+      recoveredPlates: new Map(), annotations: new Map(), now, newId: (() => { let i = 0; return () => `p${++i}`; })(),
+    });
+    const por = Object.fromEntries(plan.vehiclesToUpsert.map((v) => [v.plate, v.platform]));
+    assert.equal(por["TCA8A29"], "YUV");
+    assert.equal(por["OWL4065"], "YUV / Movias");
+    assert.equal(por["ABC1D23"], null);
   });
 });

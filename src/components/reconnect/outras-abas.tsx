@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/use-auth";
 import { canaisReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
-import { buildNotificationMessage, enviadosNaSessao, extrairPlaca, getCriticality, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
+import { buildNotificationMessage, enviadosNaSessao, extrairPlaca, getCriticality, juntarPlataformas, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
 import { destinosCliente, motivoSemEnvioCliente, logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate, type RcRecovered, type RcTemplate } from "./use-rc";
 import { Crit } from "./painel-tab";
 import { UnificacaoEmpresas } from "./unificacao-empresas";
@@ -27,7 +27,7 @@ const fmtCurto = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZo
 const lista = (s: string) => s.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // ---------------------------------------------------------------------------
-type AlvoPlaca = { plate: string; dias: number; anotacao: string; semComunicacao: boolean };
+type AlvoPlaca = { plate: string; dias: number; anotacao: string; semComunicacao: boolean; plataforma: string };
 type Alvo = { c: RcClient; placas: AlvoPlaca[] };
 const chaveP = (clientId: string, plate: string) => `${clientId}|${plate}`;
 
@@ -64,7 +64,7 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
       const mm = m.get(v.client_id) ?? new Map<string, AlvoPlaca>();
       const ant = mm.get(pl);
       const anot = String(v.observation ?? "").trim();
-      mm.set(pl, { plate: pl, dias: Math.max(ant?.dias ?? 0, Number(v.days_offline) || 0), anotacao: ant?.anotacao || anot, semComunicacao: !!ant?.semComunicacao || (v as any).status === STATUS_SEM_COMUNICACAO });
+      mm.set(pl, { plate: pl, dias: Math.max(ant?.dias ?? 0, Number(v.days_offline) || 0), anotacao: ant?.anotacao || anot, semComunicacao: !!ant?.semComunicacao || (v as any).status === STATUS_SEM_COMUNICACAO, plataforma: juntarPlataformas(ant?.plataforma, v.platform) });
       m.set(v.client_id, mm);
     }
     return clients.filter((c) => m.has(c.id)).map((c) => ({ c, placas: [...m.get(c.id)!.values()].sort((x, y) => y.dias - x.dias) }));
@@ -223,7 +223,7 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
                         {placas.map((p) => (
                           <label key={p.plate} className="flex items-center gap-1" title={p.anotacao || undefined}>
                             <Checkbox disabled={fora} checked={!foraPlacas.has(chaveP(c.id, p.plate))} onCheckedChange={() => alternar(foraPlacas, chaveP(c.id, p.plate), setForaPlacas)} />
-                            <span className="font-mono">{p.plate}</span><span className="text-muted-foreground">{p.semComunicacao ? "Sem comunicação" : `${p.dias}d`}{p.anotacao ? " · anotação" : ""}</span>
+                            <span className="font-mono">{p.plate}</span>{p.plataforma && <span className="rounded bg-muted px-1 text-[10px] text-foreground/80" title="Plataforma de onde veio o status de comunicação">{p.plataforma}</span>}<span className="text-muted-foreground">{p.semComunicacao ? "Sem comunicação" : `${p.dias}d`}{p.anotacao ? " · anotação" : ""}</span>
                           </label>
                         ))}
                       </div>
@@ -366,7 +366,7 @@ const TABELAS_BACKUP: Record<string, string> = {
 };
 const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]]));
 const COLS: Record<string, string[]> = {
-  rc_vehicles: ["id", "plate", "last_communication", "days_offline", "client_name", "client_id", "observation", "incidences", "notifications", "battery_voltage", "imported_at", "was_recovered", "recovery_count", "status", "import_date", "created_at"],
+  rc_vehicles: ["id", "plate", "last_communication", "days_offline", "client_name", "client_id", "observation", "incidences", "notifications", "battery_voltage", "imported_at", "was_recovered", "recovery_count", "status", "import_date", "created_at", "platform"],
   rc_recovered_vehicles: ["id", "plate", "client_name", "client_id", "last_days_offline", "recovered_at", "created_at"],
   rc_vehicle_annotations: ["id", "plate", "client_id", "client_name", "observation", "created_by_email", "created_at"],
   rc_notification_logs: ["id", "client_id", "client_name", "sent_by", "sent_at", "plates", "channels", "template_name", "created_at"],

@@ -9624,6 +9624,7 @@ export type Database = {
           notifications: number
           observation: string
           plate: string
+          platform: string | null
           recovery_count: number
           status: string
           was_recovered: boolean
@@ -9643,6 +9644,7 @@ export type Database = {
           notifications?: number
           observation?: string
           plate: string
+          platform?: string | null
           recovery_count?: number
           status?: string
           was_recovered?: boolean
@@ -9661,6 +9663,7 @@ export type Database = {
           notifications?: number
           observation?: string
           plate?: string
+          platform?: string | null
           recovery_count?: number
           status?: string
           was_recovered?: boolean
