@@ -254,3 +254,35 @@ describe("plataforma de origem da placa", () => {
     assert.equal(por["ABC1D23"], null);
   });
 });
+
+describe("reimportação no mesmo dia", () => {
+  it("quem já recebeu continua como enviado e a placa ganha a plataforma", () => {
+    const now = new Date("2026-12-21T13:50:00-03:00");
+    const modelo = detectarModelo(["Placa", "Cliente", "Data/Hora", "Serial"]);
+    const novoId = (() => { let i = 0; return () => `r${++i}`; })();
+    // 1ª importação do dia, sem plataforma (como a de hoje).
+    const primeira = planImport({
+      rows: normalizarLinhas([{ Placa: "TCA8A29", Cliente: "7Mob", "Data/Hora": "", Serial: "1" }], modelo, "YUV.xlsx"),
+      mapping: MAPEAMENTO_PADRAO, vehicles: [], clients: [], recoveredPlates: new Map(), annotations: new Map(), now, newId: novoId,
+    });
+    const clientes = primeira.newClients;
+    const antes = primeira.vehiclesToUpsert;
+    // Envio às 13:51 para o cliente.
+    const logs = [{ client_id: antes[0].client_id, sent_at: "2026-12-21T16:51:00Z", status: "success", plates: ["TCA8A29"] }];
+    assert.ok(enviadosNaSessao(logs, antes[0].import_date).has(antes[0].client_id));
+    // Reimporta o mesmo arquivo às 15:00, agora com a plataforma.
+    const depois = planImport({
+      rows: normalizarLinhas([{ Placa: "TCA8A29", Cliente: "7Mob", "Data/Hora": "", Serial: "1" }], modelo, "YUV.xlsx", 2, "YUV"),
+      mapping: MAPEAMENTO_PADRAO, vehicles: antes, clients: clientes, recoveredPlates: new Map(), annotations: new Map(),
+      now: new Date("2026-12-21T15:00:00-03:00"), newId: novoId,
+    });
+    assert.equal(depois.isFirstImportOfDay, false);
+    assert.equal(depois.previousSessionIdsToRemove.length, 0);
+    assert.equal(depois.newClients.length, 0);
+    const v = depois.vehiclesToUpsert[0];
+    assert.equal(v.id, antes[0].id);
+    assert.equal(v.client_id, antes[0].client_id);
+    assert.equal(v.platform, "YUV");
+    assert.ok(enviadosNaSessao(logs, v.import_date).has(v.client_id));
+  });
+});
