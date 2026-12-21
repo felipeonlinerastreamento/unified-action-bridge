@@ -10,13 +10,26 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
-import { buildRowsFromMatrix, detectHeaderRow, detectarModelo, normalizarLinhas, normalizeClientKey, planImport, MAPEAMENTO_PADRAO, type Mapping, type ModeloPlanilha, type VehicleRow } from "@/lib/reconnect";
+import { buildRowsFromMatrix, detectHeaderRow, detectarModelo, normalizarLinhas, normalizeClientKey, planImport, plataformaDoArquivo, MAPEAMENTO_PADRAO, type Mapping, type ModeloPlanilha, type VehicleRow } from "@/lib/reconnect";
 import { useServerFn } from "@tanstack/react-start";
 import { atualizarRiscoReconnect } from "@/lib/reconnect.functions";
 import { logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate } from "./use-rc";
 
-type Arquivo = { name: string; headers: string[]; rows: Record<string, unknown>[]; linhaInicial: number; modelo: ModeloPlanilha };
+type Arquivo = { name: string; headers: string[]; rows: Record<string, unknown>[]; linhaInicial: number; modelo: ModeloPlanilha; plataforma: string };
 const NONE = "__none__";
+
+// Plataforma lembrada por modelo de relatório (para arquivos com nome genérico, como "Vehicle List").
+const CHAVE_PLATAFORMAS = "rc-plataforma-por-modelo";
+function plataformasLembradas(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(CHAVE_PLATAFORMAS) || "{}") || {}; } catch { return {}; }
+}
+function lembrarPlataformas(arquivos: Arquivo[]) {
+  try {
+    const m = plataformasLembradas();
+    for (const a of arquivos) if (a.plataforma.trim() && !a.modelo.nome.startsWith("Outro formato")) m[a.modelo.nome] = a.plataforma.trim();
+    localStorage.setItem(CHAVE_PLATAFORMAS, JSON.stringify(m));
+  } catch { /* sem localStorage: só não lembra */ }
+}
 
 async function lerPlanilha(file: File): Promise<Arquivo> {
   const XLSX = await import("@/vendor/xlsx/xlsx.mjs");
@@ -31,7 +44,9 @@ async function lerPlanilha(file: File): Promise<Arquivo> {
   const rows = buildRowsFromMatrix(matrix).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [String(k).trim(), v])));
   const headers = rows.length ? Object.keys(rows[0]) : [];
   // Cada planilha é reconhecida pelo próprio cabeçalho (cada sistema tem o seu modelo).
-  return { name: file.name, headers, rows, linhaInicial: detectHeaderRow(matrix) + 2, modelo: detectarModelo(headers, rows) };
+  const modelo = detectarModelo(headers, rows);
+  const plataforma = plataformaDoArquivo(file.name) || (modelo.nome.startsWith("Outro formato") ? "" : plataformasLembradas()[modelo.nome] || "");
+  return { name: file.name, headers, rows, linhaInicial: detectHeaderRow(matrix) + 2, modelo, plataforma };
 }
 
 export type ResumoImportacao = { total: number; novos: number; atualizados: number; pulados: { rowNumber: number; rawPlate: string; rawClient: string; reason: string }[]; recuperados: number; avisos: { row: number; issue: string; value: string }[] };
@@ -73,7 +88,8 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
     setImportando(true);
     try {
       // Todas as planilhas viram uma importação só (colunas padrão), cada uma lida pelo seu modelo.
-      const rows = arquivos.flatMap((a) => normalizarLinhas(a.rows, a.modelo, a.name, a.linhaInicial));
+      const rows = arquivos.flatMap((a) => normalizarLinhas(a.rows, a.modelo, a.name, a.linhaInicial, a.plataforma));
+      lembrarPlataformas(arquivos);
       const mapping = MAPEAMENTO_PADRAO;
       // Dados frescos do banco antes de importar (protege e-mails/telefones e anotações).
       const [{ data: recRows }, { data: anns }, { data: comps }] = await Promise.all([
@@ -176,6 +192,16 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
                     </Select>
                   )}
                   <button className="ml-auto text-muted-foreground" onClick={() => setArquivos((x) => x.filter((_, j) => j !== i))} title="Tirar esta planilha"><X className="h-4 w-4" /></button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Label className="text-[11px] shrink-0">Plataforma</Label>
+                  <Input
+                    className="h-7 text-xs max-w-[220px]"
+                    placeholder="Ex.: YUV, Systemsat, Movias"
+                    value={a.plataforma}
+                    onChange={(e) => { const v = e.target.value; setArquivos((xs) => xs.map((x, j) => (j === i ? { ...x, plataforma: v } : x))); }}
+                  />
+                  <span className="text-[11px] text-muted-foreground">Aparece ao lado da placa no envio das notificações.</span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <Campo i={i} k="plate" label="Placa" obrigatorio />

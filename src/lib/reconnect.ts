@@ -139,6 +139,8 @@ export type VehicleRow = {
   id: string; plate: string; last_communication: string | null; days_offline: number; client_name: string; client_id: string;
   observation: string; incidences: number; notifications: number; battery_voltage: string; imported_at: string;
   was_recovered: boolean; recovery_count: number; status: string; import_date: string;
+  /** Plataforma de rastreamento de onde veio o status (YUV, Systemsat, Movias...); vazio nas importações antigas. */
+  platform?: string | null;
 };
 export type ClientRow = { id: string; name: string; name_key?: string; emails: string[]; phones: string[]; vehicle_count: number };
 export type SkippedItem = { rowNumber: number; rawPlate: string; rawClient: string; reason: string };
@@ -225,6 +227,7 @@ export function planImport(input: {
     }
     const lastComm = new Date(now.getTime() - daysOffline * 86_400_000).toISOString();
     const battery = mapping.batteryVoltage ? String(row[mapping.batteryVoltage] ?? "").trim() : "";
+    const plataforma = String(row.__plataforma ?? "").trim();
     seenPlates.add(chavePlaca(plate));
 
     const pk = chavePlaca(plate);
@@ -235,6 +238,7 @@ export function planImport(input: {
       existing.incidences += 1;
       existing.battery_voltage = battery || existing.battery_voltage;
       existing.status = status;
+      existing.platform = juntarPlataformas(existing.platform, plataforma) || null;
       touched.set(existing.id, existing);
       updatedVehicles++;
       return;
@@ -252,6 +256,7 @@ export function planImport(input: {
       id: newId(), plate, last_communication: lastComm, days_offline: daysOffline, client_name: clientName, client_id: client.id,
       observation: previous?.observation ?? anotPorChave.get(pk) ?? "", incidences: 1, notifications: previous?.notifications ?? 0,
       battery_voltage: battery, imported_at: now.toISOString(), was_recovered: prevCount > 0, recovery_count: prevCount, status, import_date: today,
+      platform: plataforma || null,
     };
     list.push(v);
     touched.set(v.id, v);
@@ -495,6 +500,41 @@ export function extrairPlaca(raw: unknown): string {
   return t.replace(/\s*\/\s*/g, "/").replace(/\s*-\s*/g, "-").replace(/\s+/g, "-");
 }
 
+// ------------------------------------------------------------------ plataforma de origem
+/** Nomes conhecidos no nome do arquivo → plataforma (o usuário salva cada relatório com o nome do sistema). */
+const PLATAFORMAS_CONHECIDAS: [RegExp, string][] = [
+  [/\b(yuv|yuvi|juve)\b/i, "YUV"],
+  [/\b(ssx|systemsat|sistemsat|systemsate)\b/i, "Systemsat"],
+  [/\bmovias\b/i, "Movias"],
+  [/\bfulltrack\b/i, "Fulltrack"],
+  [/\bfoco[\s_-]*na[\s_-]*via\b/i, "Foco Na Via"],
+  [/\bon[\s_-]*time\b/i, "On Time"],
+  [/\bddmx\b/i, "DDMX"],
+  [/\bsitallcom\b/i, "Sitallcom"],
+  [/\banytrack\b/i, "AnyTrack"],
+];
+
+/**
+ * Plataforma pelo nome do arquivo ("YUV.xlsx" → YUV, "SSX (2).xlsx" → Systemsat). Nome de relatório
+ * genérico ("Vehicle List", "grid_veiculos") devolve vazio: aí vale a plataforma lembrada para o modelo.
+ */
+export function plataformaDoArquivo(nome: string): string {
+  const base = String(nome ?? "").replace(/\.[a-z0-9]+$/i, "").replace(/[_]+/g, " ");
+  for (const [re, p] of PLATAFORMAS_CONHECIDAS) if (re.test(base)) return p;
+  return "";
+}
+
+/** Une plataformas sem repetir (a mesma placa pode vir em dois sistemas no mesmo dia). */
+export function juntarPlataformas(...ps: (string | null | undefined)[]): string {
+  const out: string[] = [];
+  for (const p of ps) {
+    for (const x of String(p ?? "").split("/").map((t) => t.trim()).filter(Boolean)) {
+      if (!out.some((o) => o.toLowerCase() === x.toLowerCase())) out.push(x);
+    }
+  }
+  return out.join(" / ");
+}
+
 export type ModeloPlanilha = { nome: string; mapping: Mapping; situacao?: string };
 
 const tem = (hs: string[], nome: string) => hs.find((h) => h.trim().toLowerCase() === nome.toLowerCase());
@@ -530,7 +570,7 @@ export const MAPEAMENTO_PADRAO: Mapping = { plate: "Placa", client: "Cliente", l
  * Converte as linhas de uma planilha para as colunas padrão, com a placa extraída, o arquivo e a
  * linha de origem (para o relatório de puladas). Equipamento inativo (coluna Situação) é pulado.
  */
-export function normalizarLinhas(rows: Record<string, unknown>[], modelo: ModeloPlanilha, arquivo: string, linhaInicial = 2): Record<string, unknown>[] {
+export function normalizarLinhas(rows: Record<string, unknown>[], modelo: ModeloPlanilha, arquivo: string, linhaInicial = 2, plataforma = ""): Record<string, unknown>[] {
   const m = modelo.mapping;
   return rows.map((r, i) => {
     const sit = modelo.situacao ? String(r[modelo.situacao] ?? "").trim().toLowerCase() : "";
@@ -543,6 +583,7 @@ export function normalizarLinhas(rows: Record<string, unknown>[], modelo: Modelo
       Bateria: m.batteryVoltage ? r[m.batteryVoltage] : "",
       __arquivo: arquivo,
       __linha: linhaInicial + i,
+      __plataforma: plataforma.trim(),
       ...(/inativ|desativ/.test(sit) ? { __pular: "Equipamento inativo no sistema de rastreamento" } : {}),
     };
   });
