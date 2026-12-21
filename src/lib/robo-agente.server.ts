@@ -28,6 +28,7 @@ import {
   mensagemAoChamarOperador,
   precisaEscalar,
   precisaSegundoAviso,
+  destinosSegundoAviso,
   minutosSegundoAviso,
   mensagensDoClienteDesde,
   equipeAcabouDeFalar,
@@ -647,18 +648,25 @@ async function escalar(chat: any, estado: EstadoAgente, minutos: number): Promis
 }
 
 /**
- * Segundo e último aviso: mesmo depois do pop-up ao setor ninguém escreveu na conversa. Vai para o
- * responsável (de novo) e para a gestão ativa, dizendo há quanto tempo e se o cliente escreveu de novo.
+ * Segundo e último aviso: mesmo depois do pop-up ao setor ninguém escreveu na conversa. Vai só para o
+ * responsável da conversa (sem responsável: o setor; sem ninguém no setor: a gestão ativa), dizendo
+ * há quanto tempo e se o cliente escreveu de novo. Regra em `destinosSegundoAviso`.
  */
 async function avisarGestao(chat: any, estado: EstadoAgente, mensagens: MensagemConversa[]): Promise<void> {
-  const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
-  const ids = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
-  let ativos: string[] = [];
-  if (ids.length) {
-    const { data: perfis } = await db.from("profiles").select("user_id, is_active").in("user_id", ids);
-    ativos = ((perfis ?? []) as any[]).filter((p) => p.is_active !== false).map((p) => p.user_id);
+  // Lê o responsável de agora: alguém pode ter assumido depois do primeiro aviso.
+  const { data: atualChat } = await db.from("zapi_chats").select("assigned_to").eq("id", chat.id).maybeSingle();
+  const responsavel: string | null = atualChat?.assigned_to ?? chat.assigned_to ?? null;
+  const setor = responsavel ? [] : await pessoasDoSetor(chat.sector_name);
+  let gestaoAtiva: string[] = [];
+  if (!responsavel && !setor.length) {
+    const { data: gestao } = await db.from("user_roles").select("user_id").in("role", ["admin", "gestor"]);
+    const ids = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
+    if (ids.length) {
+      const { data: perfis } = await db.from("profiles").select("user_id, is_active").in("user_id", ids);
+      gestaoAtiva = ((perfis ?? []) as any[]).filter((p) => p.is_active !== false).map((p) => p.user_id);
+    }
   }
-  const destinos = [...new Set([...(chat.assigned_to ? [chat.assigned_to] : []), ...ativos])];
+  const destinos = destinosSegundoAviso(responsavel, setor, gestaoAtiva);
   const espera = Math.round((Date.now() - Date.parse(String(estado.pausado_em))) / 60_000);
   const novas = mensagensDoClienteDesde(mensagens, estado.pausado_em);
   if (destinos.length) {

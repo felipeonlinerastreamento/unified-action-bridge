@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  destinosSegundoAviso,
   equipeAcabouDeFalar,
   mensagensDoClienteDesde,
   minutosSegundoAviso,
@@ -88,5 +89,19 @@ describe("uma passagem por assunto na escuta (16/12, balizamento)", () => {
     expect(simulacaoJaChamou(estado, [...conversa, equipe("Oi Luana", "2026-12-16T18:00:00Z")], new Date("2026-12-16T18:05:00Z"))).toBe(false);
     expect(simulacaoJaChamou(estado, [m(false, "Bom dia", "2026-12-17T11:00:00Z")], new Date("2026-12-17T11:00:10Z"))).toBe(false);
     expect(simulacaoJaChamou(estado, conversa, new Date("2026-12-17T06:00:00Z"))).toBe(false);
+  });
+});
+
+describe("quem recebe o \"Cliente sem resposta há X min\" (21/12)", () => {
+  const gestao = ["felipe", "patricia", "gestor3"];
+  test("com responsável, vai só para ele (admin/gestor não recebem)", () => {
+    expect(destinosSegundoAviso("andreia", ["andreia", "colega"], gestao)).toEqual(["andreia"]);
+  });
+  test("sem responsável, vai para o setor da conversa", () => {
+    expect(destinosSegundoAviso(null, ["a", "b", "a"], gestao)).toEqual(["a", "b"]);
+  });
+  test("sem responsável e setor vazio, cai na gestão para o cliente não ficar esquecido", () => {
+    expect(destinosSegundoAviso(undefined, [], gestao)).toEqual(gestao);
+    expect(destinosSegundoAviso(null, [], [])).toEqual([]);
   });
 });
