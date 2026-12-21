@@ -28,6 +28,7 @@ import { TermoAnexoDialog } from "./novo-termo";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
+import { ContratosGsystemTab, ArquivoGsystem } from "./gsystem-tab";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
 import { ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
@@ -35,7 +36,7 @@ import { CONTRATO_CSS } from "./contrato-css";
 const db = supabase as any; // tabelas novas ainda fora dos tipos gerados
 
 type Contrato = {
-  id: string; numero: number; status: "rascunho" | "enviado" | "assinado" | "cancelado"; cliente_nome: string; cliente_documento: string;
+  id: string; numero: number; status: "rascunho" | "enviado" | "assinado" | "cancelado" | "nao_assinado"; cliente_nome: string; cliente_documento: string;
   dados: DadosContrato; vigencia_inicio: string | null; vigencia_meses: number; renovacao_automatica: boolean;
   valor_mensal: number | null; valor_implantacao: number | null; signatario_nome: string | null; signatario_cpf: string | null;
   signatario_email: string | null; signatario_telefone: string | null; conteudo_html: string | null; hash_sha256: string | null;
@@ -43,7 +44,7 @@ type Contrato = {
   assinatura_ip: string | null; assinatura_user_agent: string | null; assinatura_canal: string | null;
   contratada_assinado_nome: string | null; contratada_assinado_em: string | null; contratada_ip: string | null;
   testemunhas: { nome: string; cpf: string; assinado_em: string; ip: string | null }[]; cancelado_motivo: string | null; created_at: string;
-  provedor: "proprio" | "autentique"; provedor_documento_id: string | null; provedor_link: string | null; provedor_verificacao: string | null;
+  provedor: "proprio" | "autentique" | "gsystem"; provedor_documento_id: string | null; provedor_link: string | null; provedor_verificacao: string | null;
   provedor_sandbox: boolean; arquivo_assinado_url: string | null; assinatura_geo: string | null;
   provedor_signatarios?: SignatarioAutentique[] | null; created_by?: string | null;
   pasta?: string | null;
@@ -59,8 +60,9 @@ function SituacaoBadge({ s }: { s: SituacaoContrato }) {
   const cls: Record<string, string> = {
     rascunho: "", enviado: "border-amber-500 text-amber-600", assinado: "bg-emerald-600 text-white hover:bg-emerald-600",
     vigente: "bg-emerald-600 text-white hover:bg-emerald-600", vencendo: "bg-amber-500 text-white hover:bg-amber-500", encerrado: "", cancelado: "",
+    nao_assinado: "border-red-500/60 text-red-700",
   };
-  return <Badge variant={s === "rascunho" || s === "encerrado" ? "secondary" : s === "cancelado" ? "outline" : s === "enviado" ? "outline" : "default"} className={cls[s]}>{STATUS_LABEL[s]}</Badge>;
+  return <Badge variant={s === "rascunho" || s === "encerrado" ? "secondary" : s === "cancelado" ? "outline" : s === "enviado" || s === "nao_assinado" ? "outline" : "default"} className={cls[s]}>{STATUS_LABEL[s]}</Badge>;
 }
 
 export function ContratosTela() {
@@ -78,10 +80,12 @@ export function ContratosTela() {
         <TabsList>
           <TabsTrigger value="lista">Contratos</TabsTrigger>
           <TabsTrigger value="reajustes">Reajustes</TabsTrigger>
+          <TabsTrigger value="gsystem">Contratos no GSystem</TabsTrigger>
           {gestor && <TabsTrigger value="modelos">Modelos</TabsTrigger>}
         </TabsList>
         <TabsContent value="lista" className="mt-4"><Lista /></TabsContent>
         <TabsContent value="reajustes" className="mt-4"><ReajustesTab gestor={gestor} /></TabsContent>
+        <TabsContent value="gsystem" className="mt-4"><ContratosGsystemTab gestor={gestor} /></TabsContent>
         {gestor && <TabsContent value="modelos" className="mt-4"><Modelos /></TabsContent>}
       </Tabs>
     </div>
@@ -145,8 +149,8 @@ function Lista() {
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
-        {(["enviado", "vigente", "vencendo", "rascunho"] as SituacaoContrato[]).map((s) => (
+      <div className="grid gap-2 grid-cols-2 sm:grid-cols-5">
+        {(["enviado", "vigente", "vencendo", "rascunho", ...(contratos.some((c) => c.status === "nao_assinado") ? ["nao_assinado"] : [])] as SituacaoContrato[]).map((s) => (
           <Card key={s} className="cursor-pointer" onClick={() => setF(f === s ? "all" : s)}>
             <CardContent className="p-3"><div className="text-xs text-muted-foreground">{STATUS_LABEL[s]}</div><div className={`text-2xl font-semibold ${s === "vencendo" && contar(s) ? "text-amber-600" : ""}`}>{contar(s)}</div></CardContent>
           </Card>
@@ -209,7 +213,7 @@ function Lista() {
                 <TableRow key={c.id} className="cursor-pointer" onClick={() => (c.status === "rascunho" && tipoDoDocumento(c) === "contrato" ? setEditar(c) : setAbrir(c))}>
                   <TableCell onClick={(e) => e.stopPropagation()}><Checkbox checked={sel.includes(c.id)} onCheckedChange={(v) => setSel((x) => (v ? [...x, c.id] : x.filter((id) => id !== c.id)))} aria-label={`Marcar contrato ${c.numero}`} /></TableCell>
                   <TableCell>{c.numero}</TableCell>
-                  <TableCell className="font-medium">{c.cliente_nome}<div className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}{c.provedor === "autentique" && <Badge variant="outline" className="ml-2 text-[10px]">Autentique</Badge>}{tipoDoDocumento(c) === "termo" && <Badge variant="outline" className="ml-1 text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></TableCell>
+                  <TableCell className="font-medium">{c.cliente_nome}<div className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}{c.provedor === "autentique" && <Badge variant="outline" className="ml-2 text-[10px]">Autentique</Badge>}{c.provedor === "gsystem" && <Badge variant="outline" className="ml-2 text-[10px]">GSystem</Badge>}{tipoDoDocumento(c) === "termo" && <Badge variant="outline" className="ml-1 text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></TableCell>
                   <TableCell><SituacaoBadge s={situacao(c, hoje)} /></TableCell>
                   <TableCell className="whitespace-nowrap">{c.vigencia_inicio ? `${formatDataBR(c.vigencia_inicio)} → ${formatDataBR(fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje))}` : "—"}</TableCell>
                   <TableCell>{dh(c.enviado_em)}</TableCell>
@@ -504,13 +508,14 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
           <div><div className="text-xs text-muted-foreground">Aberto pelo cliente</div>{dh(c.visualizado_em)}</div>
           <div><div className="text-xs text-muted-foreground">Enviado</div>{dh(c.enviado_em)}{c.provedor === "autentique" ? " pelo Autentique" : ""}</div>
           <div><div className="text-xs text-muted-foreground">{(c.dados as any)?.importado ? "Importado por" : "Criado por"}</div>{criador ?? "—"}</div>
-          <div><div className="text-xs text-muted-foreground">Assinado pelo cliente</div>{c.assinado_em ? `${dh(c.assinado_em)}${c.assinatura_nome ? ` · ${c.assinatura_nome}` : ""}` : "aguardando"}</div>
+          <div><div className="text-xs text-muted-foreground">{c.provedor === "gsystem" ? "Anexado no GSystem" : "Assinado pelo cliente"}</div>{c.provedor === "gsystem" ? dh((c.dados as any)?.anexado_em) : c.assinado_em ? `${dh(c.assinado_em)}${c.assinatura_nome ? ` · ${c.assinatura_nome}` : ""}` : "aguardando"}</div>
         </div>
         {c.provedor === "autentique" && (c.provedor_signatarios?.length ?? 0) > 0 && <QuemAssina lista={c.provedor_signatarios!} />}
         {c.status === "cancelado" && <p className="text-sm text-destructive">Cancelado: {c.cancelado_motivo}</p>}
+        {c.provedor === "gsystem" && <ArquivoGsystem c={c} onMudou={atualizar} />}
         {(c.dados as any)?.importado && <AjusteImportado c={c} onSalvo={atualizar} />}
 
-        {c.status === "enviado" && c.provedor !== "autentique" && (
+        {c.status === "enviado" && c.provedor === "proprio" && (
           <Card><CardContent className="p-3 flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-1.5"><Checkbox checked={canais.whatsapp} onCheckedChange={(v) => setCanais({ ...canais, whatsapp: v === true })} />WhatsApp</label>
             <label className="flex items-center gap-1.5"><Checkbox checked={canais.email} onCheckedChange={(v) => setCanais({ ...canais, email: v === true })} />E-mail</label>
@@ -557,7 +562,7 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
             <div>CONTRATADA: {c.contratada_assinado_em ? `${c.contratada_assinado_nome} em ${dh(c.contratada_assinado_em)}` : "aguardando (assine pelo e-mail do Autentique)"}</div>
           </CardContent></Card>
         )}
-        {(c.status === "enviado" || c.status === "assinado") && c.provedor !== "autentique" && (
+        {(c.status === "enviado" || c.status === "assinado") && c.provedor === "proprio" && (
           <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Assinaturas</CardTitle></CardHeader>
             <CardContent className="text-sm space-y-2">
               <div>CONTRATANTE: {c.assinado_em ? `${c.assinatura_nome} em ${dh(c.assinado_em)} (IP ${c.assinatura_ip ?? "—"})` : "aguardando"}</div>
