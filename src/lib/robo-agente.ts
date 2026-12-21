@@ -53,7 +53,7 @@ export type EstadoAgente = {
   notificados?: string[];
   /** Quando o pop-up foi para o resto do setor porque ninguém entrou a tempo. */
   escalado_em?: string | null;
-  /** Segundo aviso (responsável + gestão) quando, mesmo depois do primeiro, ninguém respondeu. */
+  /** Segundo aviso (só o responsável da conversa) quando, mesmo depois do primeiro, ninguém respondeu. */
   escalado_gestao_em?: string | null;
   /** Na escuta: quando a simulação "chamaria a equipe" (daí em diante fica quieta, como no modo real). */
   simulou_chamada_em?: string | null;
@@ -623,7 +623,7 @@ export function precisaEscalar(
   return !mensagens.some((m) => mensagemHumana(m) && m.created_at > e.pausado_em!);
 }
 
-/** Minutos do segundo aviso (responsável + gestão): 3× o primeiro, pelo menos 15. */
+/** Minutos do segundo aviso ("Cliente sem resposta há X min"): 3× o primeiro, pelo menos 15. */
 export function minutosSegundoAviso(minutosPrimeiro: number | null | undefined): number {
   const m = Math.max(1, Number(minutosPrimeiro) || 5);
   return Math.max(15, m * 3);
@@ -631,7 +631,8 @@ export function minutosSegundoAviso(minutosPrimeiro: number | null | undefined):
 
 /**
  * Mesmo depois do primeiro aviso ninguém da equipe escreveu? Segundo e último aviso, para o
- * responsável e a gestão, quando passaram `minutos` desde a chamada do robô (até 3 h depois dela).
+ * responsável da conversa (`destinosSegundoAviso`), quando passaram `minutos` desde a chamada do
+ * robô (até 3 h depois dela).
  */
 export function precisaSegundoAviso(
   estado: EstadoAgente | null | undefined,
@@ -645,6 +646,23 @@ export function precisaSegundoAviso(
   if (passou < Math.max(1, Number(minutos) || 15) * 60_000) return false;
   if (passou > 3 * 3600_000) return false; // chamada antiga (ex.: ficou de um dia para o outro): não avisa tarde demais
   return !mensagens.some((m) => mensagemHumana(m) && m.created_at > e.pausado_em!);
+}
+
+/**
+ * Quem recebe o segundo aviso ("Cliente sem resposta há X min"): só o responsável da conversa
+ * (pedido do Felipe em 21/12: admin/gestor não recebem mais esse aviso de todas as conversas).
+ * Sem responsável, vai para as pessoas ativas do setor da conversa; só se o setor não tiver
+ * ninguém cai na gestão, para o cliente não ficar sem ninguém avisado.
+ */
+export function destinosSegundoAviso(
+  responsavel: string | null | undefined,
+  pessoasDoSetor: string[],
+  gestaoAtiva: string[],
+): string[] {
+  if (responsavel) return [responsavel];
+  const setor = [...new Set(pessoasDoSetor.filter(Boolean))];
+  if (setor.length) return setor;
+  return [...new Set(gestaoAtiva.filter(Boolean))];
 }
 
 /** Quantas mensagens o cliente mandou depois de `desde` (ex.: depois que o robô chamou a equipe). */
