@@ -12,13 +12,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid } from "recharts";
-import { Activity, AlertTriangle, CheckCircle2, Download, Gauge, Loader2, MapPin, RefreshCw, Route, Satellite, Wrench, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, CheckCircle2, Gauge, Loader2, MapPin, RefreshCw, Route, Satellite, Wrench, XCircle } from "lucide-react";
 import { ReportKpiCard } from "./report-kpi-card";
-import { exportToXLSX } from "./export-utils";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import type { TableColumn } from "@/lib/table-columns";
 import { historicoPosicoes, relatorioComunicacaoFrota } from "@/lib/rastreio.functions";
 import {
   dataHoraBR, faixaComunicacao, linkMapa, resumoTestes, serieEvolucao, textoAtraso, minutosDesde,
-  FAIXA_LABEL, FAIXAS, NOME_PLATAFORMA, VEREDITO_LABEL, type FaixaComunicacao, type FotoDia, type Plataforma, type Veredito,
+  FAIXA_LABEL, FAIXAS, NOME_PLATAFORMA, VEREDITO_LABEL, type FaixaComunicacao, type FotoDia, type Plataforma, type PontoHistorico, type Veredito,
 } from "@/lib/rastreio";
 import { todaySP } from "@/lib/reconnect";
 
@@ -44,7 +47,68 @@ const TODAS = "__todas__";
 const inicioDoDia = (d: string) => new Date(`${d}T00:00:00-03:00`).toISOString();
 const fimDoDia = (d: string) => new Date(`${d}T23:59:59-03:00`).toISOString();
 
+
+const diaIso = (iso: string | null | undefined) => (iso ? todaySP(new Date(iso)) : null);
+const diaBR = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
+const simNao = (v: boolean | null | undefined) => (v == null ? "" : v ? "Ligada" : "Desligada");
+
+/** Tabela padrão: filtro em todas as colunas, escolha de colunas e exportação .xlsx. */
+function TabelaFiltrada<T>({ chave, colunas, linhas, arquivo, celula, vazio, max = 1000 }: {
+  chave: string; colunas: TableColumn<T>[]; linhas: T[]; arquivo: string;
+  celula?: (c: TableColumn<T>, l: T) => React.ReactNode; vazio: string; max?: number;
+}) {
+  const tabela = useTableColumns(chave, colunas, linhas);
+  const mostrar = tabela.filteredRows.slice(0, max);
+  return (
+    <div className="space-y-2">
+      <TableToolbar state={tabela} fileName={arquivo} count={tabela.filteredRows.length} />
+      <div className="max-h-[60vh] overflow-auto rounded border">
+        <Table>
+          <TableHeader><TableRow>
+            {tabela.visibleColumns.map((c) => <TableHead key={c.id} className="text-xs whitespace-nowrap"><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
+          </TableRow></TableHeader>
+          <TableBody>
+            {mostrar.map((l, i) => (
+              <TableRow key={i}>
+                {tabela.visibleColumns.map((c) => <TableCell key={c.id} className="text-xs p-1.5">{celula?.(c, l) ?? String(c.value(l) ?? "")}</TableCell>)}
+              </TableRow>
+            ))}
+            {!mostrar.length && <TableRow><TableCell colSpan={tabela.visibleColumns.length} className="text-center text-xs text-muted-foreground py-4">{vazio}</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      </div>
+      {tabela.filteredRows.length > max && <p className="text-xs text-muted-foreground">Mostrando {max} de {tabela.filteredRows.length}; a exportação leva todas.</p>}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ comunicação da frota
+
+type Frota = Awaited<ReturnType<typeof relatorioComunicacaoFrota>>;
+type LinhaCliente = Frota["linhas"][number];
+type Unidade = Frota["unidades"][number] & { faixa: FaixaComunicacao };
+
+const COLUNAS_CLIENTE: TableColumn<LinhaCliente>[] = [
+  { id: "cliente", label: "Cliente", value: (l) => l.cliente },
+  { id: "plataforma", label: "Plataforma", value: (l) => NOME_PLATAFORMA[l.plataforma] },
+  { id: "total", label: "Total", value: (l) => l.total, kind: "number" },
+  { id: "pct", label: "% comunicando", value: (l) => l.percentualComunicando, kind: "number" },
+  ...FAIXAS.map((f): TableColumn<LinhaCliente> => ({ id: f, label: FAIXA_LABEL[f], value: (l) => l[f], kind: "number" })),
+];
+
+function colunasUnidade(agora: Date): TableColumn<Unidade>[] {
+  return [
+    { id: "placa", label: "Placa", value: (u) => u.placa },
+    { id: "cliente", label: "Cliente", value: (u) => u.cliente },
+    { id: "plataforma", label: "Plataforma", value: (u) => NOME_PLATAFORMA[u.plataforma as Plataforma] },
+    { id: "equipamento", label: "Equipamento", value: (u) => u.equipamento },
+    { id: "ultima", label: "Última comunicação", value: (u) => diaIso(u.ultimaComunicacao), kind: "date", optionLabel: diaBR },
+    { id: "atraso", label: "Há quanto tempo", value: (u) => textoAtraso(minutosDesde(u.ultimaComunicacao, agora)) },
+    { id: "faixa", label: "Situação", value: (u) => FAIXA_LABEL[u.faixa] },
+    { id: "ignicao", label: "Ignição", value: (u) => simNao(u.ignicao) },
+    { id: "endereco", label: "Endereço", value: (u) => u.endereco ?? "", defaultHidden: true },
+  ];
+}
 
 function ComunicacaoFrota() {
   const buscar = useServerFn(relatorioComunicacaoFrota);
@@ -54,60 +118,16 @@ function ComunicacaoFrota() {
     queryFn: () => buscar({ data: { atualizar: atualizar > 0 } }),
     staleTime: 60_000,
   });
-  const [plataforma, setPlataforma] = useState<string>(TODAS);
-  const [faixa, setFaixa] = useState<string>(TODAS);
-  const [texto, setTexto] = useState("");
   const [verUnidades, setVerUnidades] = useState(false);
-
   const agora = useMemo(() => new Date(data?.geradoEm ?? Date.now()), [data?.geradoEm]);
-  const t = texto.trim().toLowerCase();
-  const linhas = (data?.linhas ?? []).filter((l) =>
-    (plataforma === TODAS || l.plataforma === plataforma) && (!t || l.cliente.toLowerCase().includes(t)) && (faixa === TODAS || l[faixa as FaixaComunicacao] > 0));
-  const unidades = (data?.unidades ?? []).map((u) => ({ ...u, faixa: faixaComunicacao(u.ultimaComunicacao, agora) })).filter((u) =>
-    (plataforma === TODAS || u.plataforma === plataforma) && (faixa === TODAS || u.faixa === faixa)
-    && (!t || u.cliente.toLowerCase().includes(t) || u.placa.toLowerCase().includes(t) || u.equipamento.toLowerCase().includes(t)));
+  const unidades = useMemo<Unidade[]>(() => (data?.unidades ?? []).map((u) => ({ ...u, faixa: faixaComunicacao(u.ultimaComunicacao, agora) })), [data, agora]);
+  const colunas = useMemo(() => colunasUnidade(agora), [agora]);
   const tot = data?.totais;
-
-  const exportar = () => verUnidades
-    ? exportToXLSX(unidades.map((u) => ({
-      Plataforma: NOME_PLATAFORMA[u.plataforma as Plataforma], Cliente: u.cliente, Placa: u.placa, Equipamento: u.equipamento,
-      "Última comunicação": dataHoraBR(u.ultimaComunicacao), Faixa: FAIXA_LABEL[u.faixa], Ignição: u.ignicao == null ? "" : u.ignicao ? "Ligada" : "Desligada", Endereço: u.endereco ?? "",
-    })), "comunicacao-frota-unidades")
-    : exportToXLSX(linhas.map((l) => ({
-      Plataforma: NOME_PLATAFORMA[l.plataforma], Cliente: l.cliente, Total: l.total, "% comunicando (24 h)": l.percentualComunicando,
-      ...Object.fromEntries(FAIXAS.map((f) => [FAIXA_LABEL[f], l[f]])),
-    })), "comunicacao-frota-clientes");
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1">
-          <Label className="text-xs">Plataforma</Label>
-          <Select value={plataforma} onValueChange={setPlataforma}>
-            <SelectTrigger className="h-8 w-[140px] text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODAS}>Todas</SelectItem>
-              <SelectItem value="systemsat">Systemsat</SelectItem>
-              <SelectItem value="yuv">YUV</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Situação</Label>
-          <Select value={faixa} onValueChange={setFaixa}>
-            <SelectTrigger className="h-8 w-[190px] text-xs"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={TODAS}>Todas</SelectItem>
-              {FAIXAS.map((f) => <SelectItem key={f} value={f}>{FAIXA_LABEL[f]}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1">
-          <Label className="text-xs">Cliente, placa ou equipamento</Label>
-          <Input className="h-8 w-[220px] text-xs" value={texto} onChange={(e) => setTexto(e.target.value)} />
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant={verUnidades ? "default" : "outline"} className="h-8" onClick={() => setVerUnidades((v) => !v)}>{verUnidades ? "Ver por cliente" : "Ver unidades"}</Button>
-        <Button size="sm" variant="outline" className="h-8" onClick={exportar}><Download className="h-3.5 w-3.5 mr-1" />Exportar .xlsx</Button>
         <Button size="sm" variant="outline" className="h-8 ml-auto" onClick={() => setAtualizar((n) => n + 1)} disabled={isFetching}>
           {isFetching ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1" />}Atualizar das plataformas
         </Button>
@@ -127,61 +147,27 @@ function ComunicacaoFrota() {
         </div>
       )}
       {data && !verUnidades && (
-        <Card>
-          <CardContent className="p-0 max-h-[60vh] overflow-auto">
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>Cliente</TableHead><TableHead>Plataforma</TableHead><TableHead className="text-right">Total</TableHead>
-                <TableHead className="text-right">% comunicando</TableHead>
-                {FAIXAS.map((f) => <TableHead key={f} className="text-right">{FAIXA_LABEL[f]}</TableHead>)}
-              </TableRow></TableHeader>
-              <TableBody>
-                {linhas.slice(0, 500).map((l) => (
-                  <TableRow key={`${l.plataforma}-${l.cliente}`}>
-                    <TableCell className="text-xs">{l.cliente}</TableCell>
-                    <TableCell className="text-xs">{NOME_PLATAFORMA[l.plataforma]}</TableCell>
-                    <TableCell className="text-right text-xs">{l.total}</TableCell>
-                    <TableCell className="text-right text-xs">{l.percentualComunicando}%</TableCell>
-                    {FAIXAS.map((f) => <TableCell key={f} className={`text-right text-xs ${l[f] && f !== "ate_1h" && f !== "ate_24h" ? "font-semibold text-destructive" : ""}`}>{l[f] || ""}</TableCell>)}
-                  </TableRow>
-                ))}
-                {!linhas.length && <TableRow><TableCell colSpan={10} className="text-center text-xs text-muted-foreground">Nada com esses filtros.</TableCell></TableRow>}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <TabelaFiltrada chave="rastreio-frota-clientes" colunas={COLUNAS_CLIENTE} linhas={data.linhas} arquivo="comunicacao-frota-clientes" vazio="Nenhuma unidade."
+          celula={(c, l) => (c.id === "pct" ? `${l.percentualComunicando}%` : undefined)} />
       )}
       {data && verUnidades && (
-        <Card>
-          <CardContent className="p-0 max-h-[60vh] overflow-auto">
-            <Table>
-              <TableHeader><TableRow>
-                <TableHead>Placa</TableHead><TableHead>Cliente</TableHead><TableHead>Plataforma</TableHead><TableHead>Equipamento</TableHead>
-                <TableHead>Última comunicação</TableHead><TableHead>Situação</TableHead><TableHead>Ignição</TableHead>
-              </TableRow></TableHeader>
-              <TableBody>
-                {unidades.slice(0, 1000).map((u) => (
-                  <TableRow key={`${u.plataforma}-${u.equipamento}-${u.placa}`}>
-                    <TableCell className="text-xs font-mono">{u.placa}</TableCell>
-                    <TableCell className="text-xs">{u.cliente}</TableCell>
-                    <TableCell className="text-xs">{NOME_PLATAFORMA[u.plataforma as Plataforma]}</TableCell>
-                    <TableCell className="text-xs font-mono">{u.equipamento}</TableCell>
-                    <TableCell className="text-xs">{dataHoraBR(u.ultimaComunicacao)} <span className="text-muted-foreground">({textoAtraso(minutosDesde(u.ultimaComunicacao, agora))})</span></TableCell>
-                    <TableCell className="text-xs">{FAIXA_LABEL[u.faixa]}</TableCell>
-                    <TableCell className="text-xs">{u.ignicao == null ? "—" : u.ignicao ? "Ligada" : "Desligada"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            {unidades.length > 1000 && <p className="p-2 text-xs text-muted-foreground">Mostrando 1000 de {unidades.length}; a exportação leva todas.</p>}
-          </CardContent>
-        </Card>
+        <TabelaFiltrada chave="rastreio-frota-unidades" colunas={colunas} linhas={unidades} arquivo="comunicacao-frota-unidades" vazio="Nenhuma unidade."
+          celula={(c, u) => (c.id === "ultima" ? dataHoraBR(u.ultimaComunicacao) : undefined)} />
       )}
     </div>
   );
 }
 
 // ------------------------------------------------------------------ evolução
+
+type DiaEvolucao = ReturnType<typeof serieEvolucao>[number];
+const COLUNAS_EVOLUCAO: TableColumn<DiaEvolucao>[] = [
+  { id: "dia", label: "Dia", value: (d) => d.dia, kind: "date", optionLabel: diaBR },
+  { id: "total", label: "Unidades ativas", value: (d) => d.total, kind: "number" },
+  { id: "semComunicar", label: "Sem comunicar > 24 h", value: (d) => d.semComunicar, kind: "number" },
+  { id: "mais7d", label: "Mais de 7 dias", value: (d) => d.mais7d, kind: "number" },
+  { id: "recuperadas", label: "Recuperadas", value: (d) => d.recuperadas, kind: "number" },
+];
 
 function Evolucao({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const { data, isLoading } = useQuery({
@@ -223,11 +209,8 @@ function Evolucao({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         </Card>
       )}
       {serie.length > 0 && (
-        <div className="flex justify-end">
-          <Button size="sm" variant="outline" onClick={() => exportToXLSX(serie.map((d) => ({ Dia: d.dia, "Unidades ativas": d.total, "Sem comunicar > 24 h": d.semComunicar, "Mais de 7 dias": d.mais7d, Recuperadas: d.recuperadas })), "evolucao-sem-comunicacao")}>
-            <Download className="h-3.5 w-3.5 mr-1" />Exportar .xlsx
-          </Button>
-        </div>
+        <TabelaFiltrada chave="rastreio-evolucao" colunas={COLUNAS_EVOLUCAO} linhas={serie} arquivo="evolucao-sem-comunicacao" vazio="Sem dados."
+          celula={(c, d) => (c.id === "dia" ? diaBR(d.dia) : undefined)} />
       )}
     </div>
   );
@@ -236,6 +219,29 @@ function Evolucao({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
 // ------------------------------------------------------------------ testes do técnico
 
 const ORIGEM_LABEL: Record<string, string> = { finalizacao: "Finalização", robo: "Robô", manual: "Manual" };
+
+type LinhaTecnico = ReturnType<typeof resumoTestes>["linhas"][number];
+const COLUNAS_TECNICO: TableColumn<LinhaTecnico>[] = [
+  { id: "tecnico", label: "Técnico", value: (l) => l.tecnico },
+  { id: "total", label: "Testes", value: (l) => l.total, kind: "number" },
+  { id: "comunicando", label: "Comunicando", value: (l) => l.comunicando, kind: "number" },
+  { id: "falhas", label: "Falharam", value: (l) => l.falhas, kind: "number" },
+  { id: "taxa", label: "% sucesso", value: (l) => l.taxa, kind: "number" },
+  { id: "robo", label: "Pelo robô", value: (l) => l.robo, kind: "number" },
+];
+
+type TesteLinha = { id: string; created_at: string; consulta: string; plataforma: string | null; placa: string | null; equipamento: string | null; cliente: string | null; veredito: string; origem: string; tecnico: string | null; texto: string | null; ultima_comunicacao: string | null };
+const COLUNAS_TESTE: TableColumn<TesteLinha>[] = [
+  { id: "data", label: "Data", value: (t) => diaIso(t.created_at), kind: "date", optionLabel: diaBR },
+  { id: "origem", label: "Origem", value: (t) => ORIGEM_LABEL[t.origem] ?? t.origem },
+  { id: "tecnico", label: "Técnico", value: (t) => t.tecnico ?? "" },
+  { id: "placa", label: "Placa / ID", value: (t) => t.placa || t.consulta },
+  { id: "equipamento", label: "Equipamento", value: (t) => t.equipamento ?? "", defaultHidden: true },
+  { id: "plataforma", label: "Plataforma", value: (t) => (t.plataforma ? NOME_PLATAFORMA[t.plataforma as Plataforma] : "") },
+  { id: "resultado", label: "Resultado", value: (t) => VEREDITO_LABEL[t.veredito as Veredito] ?? t.veredito },
+  { id: "ultima", label: "Última comunicação", value: (t) => diaIso(t.ultima_comunicacao), kind: "date", optionLabel: diaBR, defaultHidden: true },
+  { id: "texto", label: "Detalhe", value: (t) => t.texto ?? "" },
+];
 
 function Testes({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const { data = [], isLoading, error } = useQuery({
@@ -246,7 +252,7 @@ function Testes({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         .gte("created_at", inicioDoDia(dateFrom)).lte("created_at", fimDoDia(dateTo))
         .order("created_at", { ascending: false }).limit(5000);
       if (error) throw new Error(error.message);
-      return (data ?? []) as any[];
+      return (data ?? []) as TesteLinha[];
     },
   });
   const [origem, setOrigem] = useState(TODAS);
@@ -266,11 +272,6 @@ function Testes({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
             </SelectContent>
           </Select>
         </div>
-        <Button size="sm" variant="outline" className="h-8 ml-auto" onClick={() => exportToXLSX(lista.map((t) => ({
-          Data: dataHoraBR(t.created_at), Origem: ORIGEM_LABEL[t.origem] ?? t.origem, Técnico: t.tecnico ?? "", Consulta: t.consulta, Placa: t.placa ?? "",
-          Equipamento: t.equipamento ?? "", Cliente: t.cliente ?? "", Plataforma: t.plataforma ? NOME_PLATAFORMA[t.plataforma as Plataforma] : "",
-          Resultado: VEREDITO_LABEL[t.veredito as Veredito] ?? t.veredito, "Última comunicação": dataHoraBR(t.ultima_comunicacao),
-        })), "testes-do-tecnico")}><Download className="h-3.5 w-3.5 mr-1" />Exportar .xlsx</Button>
       </div>
       {error && <p className="text-sm text-destructive">{(error as Error).message}</p>}
       {isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : (
@@ -283,48 +284,19 @@ function Testes({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
           </div>
           <Card>
             <CardHeader><CardTitle className="text-sm">Por técnico</CardTitle></CardHeader>
-            <CardContent className="p-0">
-              <Table>
-                <TableHeader><TableRow>
-                  <TableHead>Técnico</TableHead><TableHead className="text-right">Testes</TableHead><TableHead className="text-right">Comunicando</TableHead>
-                  <TableHead className="text-right">Falharam</TableHead><TableHead className="text-right">% sucesso</TableHead><TableHead className="text-right">Pelo robô</TableHead>
-                </TableRow></TableHeader>
-                <TableBody>
-                  {r.linhas.map((l) => (
-                    <TableRow key={l.tecnico}>
-                      <TableCell className="text-xs">{l.tecnico}</TableCell>
-                      <TableCell className="text-right text-xs">{l.total}</TableCell>
-                      <TableCell className="text-right text-xs">{l.comunicando}</TableCell>
-                      <TableCell className="text-right text-xs">{l.falhas}</TableCell>
-                      <TableCell className="text-right text-xs">{l.taxa}%</TableCell>
-                      <TableCell className="text-right text-xs">{l.robo}</TableCell>
-                    </TableRow>
-                  ))}
-                  {!r.linhas.length && <TableRow><TableCell colSpan={6} className="text-center text-xs text-muted-foreground">Nenhum teste no período.</TableCell></TableRow>}
-                </TableBody>
-              </Table>
+            <CardContent>
+              <TabelaFiltrada chave="rastreio-testes-tecnico" colunas={COLUNAS_TECNICO} linhas={r.linhas} arquivo="testes-por-tecnico" vazio="Nenhum teste no período."
+                celula={(c, l) => (c.id === "taxa" ? `${l.taxa}%` : undefined)} />
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-sm">Testes</CardTitle></CardHeader>
-            <CardContent className="p-0 max-h-[50vh] overflow-auto">
-              <Table>
-                <TableHeader><TableRow>
-                  <TableHead>Data</TableHead><TableHead>Origem</TableHead><TableHead>Técnico</TableHead><TableHead>Placa / IMEI</TableHead><TableHead>Resultado</TableHead><TableHead>Detalhe</TableHead>
-                </TableRow></TableHeader>
-                <TableBody>
-                  {lista.slice(0, 500).map((t) => (
-                    <TableRow key={t.id}>
-                      <TableCell className="text-xs whitespace-nowrap">{dataHoraBR(t.created_at)}</TableCell>
-                      <TableCell className="text-xs">{ORIGEM_LABEL[t.origem] ?? t.origem}</TableCell>
-                      <TableCell className="text-xs">{t.tecnico ?? "—"}</TableCell>
-                      <TableCell className="text-xs font-mono">{t.placa || t.consulta}</TableCell>
-                      <TableCell className="text-xs"><Badge variant={t.veredito === "comunicando" ? "default" : "destructive"}>{VEREDITO_LABEL[t.veredito as Veredito] ?? t.veredito}</Badge></TableCell>
-                      <TableCell className="text-xs text-muted-foreground max-w-[420px] truncate" title={t.texto ?? ""}>{t.texto}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            <CardContent>
+              <TabelaFiltrada chave="rastreio-testes-lista" colunas={COLUNAS_TESTE} linhas={lista} arquivo="testes-do-tecnico" vazio="Nenhum teste no período." max={500}
+                celula={(c, t) => c.id === "data" ? dataHoraBR(t.created_at)
+                  : c.id === "resultado" ? <Badge variant={t.veredito === "comunicando" ? "default" : "destructive"}>{VEREDITO_LABEL[t.veredito as Veredito] ?? t.veredito}</Badge>
+                  : c.id === "texto" ? <span className="block max-w-[420px] truncate text-muted-foreground" title={t.texto ?? ""}>{t.texto}</span>
+                  : undefined} />
             </CardContent>
           </Card>
         </>
@@ -334,6 +306,16 @@ function Testes({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
 }
 
 // ------------------------------------------------------------------ histórico de posições
+
+const COLUNAS_PONTO: TableColumn<PontoHistorico>[] = [
+  { id: "quando", label: "Data/hora", value: (p) => diaIso(p.quando), kind: "date", optionLabel: diaBR },
+  { id: "ignicao", label: "Ignição", value: (p) => simNao(p.ignicao) },
+  { id: "velocidade", label: "Velocidade", value: (p) => p.velocidade, kind: "number" },
+  { id: "endereco", label: "Endereço", value: (p) => p.endereco ?? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` },
+  { id: "lat", label: "Latitude", value: (p) => p.lat, kind: "number", defaultHidden: true },
+  { id: "lng", label: "Longitude", value: (p) => p.lng, kind: "number", defaultHidden: true },
+  { id: "mapa", label: "Mapa", value: (p) => linkMapa(p), data: false },
+];
 
 const paraInput = (d: Date) => new Date(d.getTime() - 3 * 3600_000).toISOString().slice(0, 16); // horário de Brasília no datetime-local
 
@@ -361,12 +343,6 @@ function Historico() {
         <Button size="sm" className="h-8" onClick={gerar} disabled={carregando || placa.trim().length < 6}>
           {carregando ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Route className="h-3.5 w-3.5 mr-1" />}Gerar
         </Button>
-        {res && res.pontos.length > 0 && (
-          <Button size="sm" variant="outline" className="h-8" onClick={() => exportToXLSX(res.pontos.map((p) => ({
-            "Data/hora": dataHoraBR(p.quando), Latitude: p.lat, Longitude: p.lng, Ignição: p.ignicao == null ? "" : p.ignicao ? "Ligada" : "Desligada",
-            Velocidade: p.velocidade ?? "", Endereço: p.endereco ?? "",
-          })), `historico-${res.placa}`)}><Download className="h-3.5 w-3.5 mr-1" />Exportar .xlsx</Button>
-        )}
       </div>
       <p className="text-xs text-muted-foreground">Até 7 dias por consulta, lido na hora da Systemsat (a API da YUV usada hoje não tem histórico de posições).</p>
       {erro && <p className="text-sm text-destructive">{erro}</p>}
@@ -383,27 +359,12 @@ function Historico() {
                 <ReportKpiCard title="Velocidade máxima" value={`${res.resumo.velocidadeMaxima} km/h`} icon={Activity} />
                 <ReportKpiCard title="Paradas" value={res.resumo.paradas} icon={AlertTriangle} subtitle="ignição desligada" />
               </div>
-              <Card>
-                <CardContent className="p-0 max-h-[50vh] overflow-auto">
-                  <Table>
-                    <TableHeader><TableRow><TableHead>Data/hora</TableHead><TableHead>Ignição</TableHead><TableHead className="text-right">Velocidade</TableHead><TableHead>Endereço</TableHead><TableHead /></TableRow></TableHeader>
-                    <TableBody>
-                      {res.pontos.slice(0, 1000).map((p, i) => {
-                        const mapa = linkMapa(p);
-                        return (
-                          <TableRow key={i}>
-                            <TableCell className="text-xs whitespace-nowrap">{dataHoraBR(p.quando)}</TableCell>
-                            <TableCell className="text-xs">{p.ignicao == null ? "—" : p.ignicao ? "Ligada" : "Desligada"}</TableCell>
-                            <TableCell className="text-right text-xs">{p.velocidade ?? "—"}</TableCell>
-                            <TableCell className="text-xs">{p.endereco ?? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}`}</TableCell>
-                            <TableCell className="text-xs">{mapa && <a href={mapa} target="_blank" rel="noreferrer" className="text-primary underline">mapa</a>}</TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
+              <TabelaFiltrada chave="rastreio-historico" colunas={COLUNAS_PONTO} linhas={res.pontos} arquivo={`historico-${res.placa}`} vazio="Nenhuma posição."
+                celula={(c, p) => {
+                  if (c.id === "quando") return dataHoraBR(p.quando);
+                  if (c.id === "mapa") { const m = linkMapa(p); return m ? <a href={m} target="_blank" rel="noreferrer" className="text-primary underline">mapa</a> : null; }
+                  return undefined;
+                }} />
             </>
           )}
         </>
