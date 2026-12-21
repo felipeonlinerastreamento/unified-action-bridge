@@ -4,7 +4,7 @@ import {
   detectHeaderRow, buildRowsFromMatrix, autoDetect, parseDaysOffline, getCriticality, normalizeClientKey,
   planImport, buildNotificationMessage, placaEntraNoEnvio, type VehicleRow,
   chaveEmpresa, vincularCarteira, riscoPorCarteira, metricasReconnect,
-  extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO,
+  extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO, enviadosNaSessao,
 } from "./reconnect";
 
 const NOW = new Date("2026-11-21T15:00:00Z"); // 21/11 12:00 em São Paulo
@@ -198,5 +198,23 @@ describe("placaEntraNoEnvio", () => {
   it("placa comum segue a faixa", () => {
     assert.equal(placaEntraNoEnvio({ days_offline: 40, status: "Offline" }, ["red"], true), true);
     assert.equal(placaEntraNoEnvio({ days_offline: 5, status: "Offline" }, ["red"], true), false);
+  });
+});
+
+describe("envio em massa: quem já recebeu", () => {
+  it("conta só envios com sucesso a partir do dia da importação (horário de SP)", () => {
+    const m = enviadosNaSessao([
+      { client_id: "c1", sent_at: "2026-12-21T13:00:00Z", status: "success", plates: ["ABC1D23 - modelo X"] },
+      { client_id: "c1", sent_at: "2026-12-21T16:00:00Z", status: "partial", plates: ["XYZ9A87"] },
+      { client_id: "c2", sent_at: "2026-12-21T14:00:00Z", status: "error", plates: ["DEF4G56"] },
+      { client_id: "c3", sent_at: "2026-12-21T02:30:00Z", status: "success", plates: ["GHI7J89"] }, // 20/12 23:30 em SP
+      { client_id: "c4", sent_at: "2026-12-21T12:00:00Z", status: "resolvido", plates: [] },
+    ], "2026-12-21");
+    assert.deepEqual([...m.keys()].sort(), ["c1", "c4"]);
+    assert.equal(m.get("c1")!.em, "2026-12-21T16:00:00Z");
+    assert.deepEqual(m.get("c1")!.placas.sort(), ["ABC1D23", "XYZ9A87"]);
+  });
+  it("sem importação não marca ninguém", () => {
+    assert.equal(enviadosNaSessao([{ client_id: "c1", sent_at: "2026-12-21T13:00:00Z", status: "success" }], "").size, 0);
   });
 });

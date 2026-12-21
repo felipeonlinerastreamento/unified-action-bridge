@@ -16,13 +16,14 @@ import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/use-auth";
 import { canaisReconnect, enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
-import { buildNotificationMessage, extrairPlaca, getCriticality, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
+import { buildNotificationMessage, enviadosNaSessao, extrairPlaca, getCriticality, normalizeClientKey, placaEntraNoEnvio, STATUS_SEM_COMUNICACAO, sessaoAtual, todaySP, type Criticidade, type VehicleRow } from "@/lib/reconnect";
 import { destinosCliente, motivoSemEnvioCliente, logRc, rc, upsertEmBlocos, useRcInvalidate, type RcClient, type RcImportTemplate, type RcRecovered, type RcTemplate } from "./use-rc";
 import { Crit } from "./painel-tab";
 import { UnificacaoEmpresas } from "./unificacao-empresas";
 import { HistoricoNotificacoes } from "./historico-notificacoes";
 
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
+const fmtCurto = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const lista = (s: string) => s.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
 
 // ---------------------------------------------------------------------------
@@ -48,6 +49,8 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
   const [foraClientes, setForaClientes] = useState<Set<string>>(new Set());
   const [foraPlacas, setForaPlacas] = useState<Set<string>>(new Set());
   const [resultados, setResultados] = useState<{ nome: string; ok: boolean; detalhe: string }[] | null>(null);
+  // Quem já recebeu nesta importação sai da lista (filtro "Pendentes"); dá para ver e reenviar em "Enviados".
+  const [verEnvio, setVerEnvio] = useState<"pendentes" | "enviados" | "todos">("pendentes");
   const { data: historico = [] } = useQuery({
     queryKey: ["rc-notifications"],
     queryFn: async () => ((await rc.from("rc_notification_logs").select("*").order("sent_at", { ascending: false }).limit(5000)).data || []) as any[],
@@ -67,9 +70,16 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
     return clients.filter((c) => m.has(c.id)).map((c) => ({ c, placas: [...m.get(c.id)!.values()].sort((x, y) => y.dias - x.dias) }));
   }, [sessao, clients, crits, semCom]);
   const placasComAnotacao = todos.reduce((s, a) => s + a.placas.filter((p) => p.anotacao).length, 0);
-  const alvo = useMemo<Alvo[]>(
+  const enviados = useMemo(() => enviadosNaSessao(historico, dataSessao), [historico, dataSessao]);
+  const candidatos = useMemo<Alvo[]>(
     () => (pularAnotacao ? todos.map((a) => ({ ...a, placas: a.placas.filter((p) => !p.anotacao) })).filter((a) => a.placas.length) : todos),
     [todos, pularAnotacao],
+  );
+  const qtdEnviados = candidatos.filter((a) => enviados.has(a.c.id)).length;
+  const qtdPendentes = candidatos.length - qtdEnviados;
+  const alvo = useMemo<Alvo[]>(
+    () => candidatos.filter((a) => verEnvio === "todos" || (verEnvio === "enviados") === enviados.has(a.c.id)),
+    [candidatos, enviados, verEnvio],
   );
   const usaveis = templates.filter((t) => !t.is_closing_template);
   const selecionados = alvo.filter((a) => sel.includes(a.c.id));
@@ -123,8 +133,8 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
     setProgresso(null);
     const ok = res.filter((x) => x.ok).length;
     (ok === res.length ? toast.success : toast.error)(`Envio concluído: ${ok} de ${res.length} cliente(s) notificado(s).`);
-    const enviados = new Set(itens.filter((it) => res.some((r) => r.ok && r.nome === it.c.name)).map((it) => it.c.id));
-    if (enviados.size) setSel((x) => x.filter((id) => !enviados.has(id)));
+    const okIds = new Set(itens.filter((it) => res.some((r) => r.ok && r.nome === it.c.name)).map((it) => it.c.id));
+    if (okIds.size) setSel((x) => x.filter((id) => !okIds.has(id)));
     invalidate();
   };
 
@@ -148,7 +158,15 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
             <label className="flex items-center gap-1"><Checkbox checked={canais.includes("email")} onCheckedChange={(v) => setCanais((x) => (v ? [...x, "email"] : x.filter((y) => y !== "email")))} />E-mail</label>
             <label className="flex items-center gap-1" title="Placas com texto na coluna Anotação do Painel"><Checkbox checked={pularAnotacao} onCheckedChange={(v) => setPularAnotacao(v === true)} />Não enviar placas com anotação{placasComAnotacao ? ` (${placasComAnotacao})` : ""}</label>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={verEnvio} onValueChange={(v) => { setVerEnvio(v as typeof verEnvio); setSel([]); }}>
+              <SelectTrigger className="h-8 w-[190px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pendentes">Pendentes ({qtdPendentes})</SelectItem>
+                <SelectItem value="enviados">Já enviados ({qtdEnviados})</SelectItem>
+                <SelectItem value="todos">Todos ({candidatos.length})</SelectItem>
+              </SelectContent>
+            </Select>
             <Button size="sm" variant="outline" disabled={!alvo.length} onClick={() => setSel(selecionados.length === alvo.length ? [] : alvo.map((a) => a.c.id))}>{selecionados.length === alvo.length && alvo.length ? "Desmarcar todos" : "Marcar todos"}</Button>
             <span className="text-xs text-muted-foreground">{selecionados.length} de {alvo.length} cliente(s){dataSessao && ` · importação de ${dataSessao === hoje ? "hoje" : dataSessao.split("-").reverse().join("/")}`}</span>
             {motivo && !progresso && <span className="text-xs text-amber-600">{motivo}</span>}
@@ -160,15 +178,22 @@ export function NotificacoesTab({ clients, vehicles, templates }: { clients: RcC
             {alvo.map(({ c, placas }) => {
               const d = destinosCliente(c);
               const m = motivoSemEnvioCliente(c, canais);
+              const env = enviados.get(c.id);
+              const novas = env ? placas.filter((p) => !env.placas.includes(p.plate)).length : 0;
               return (
                 <label key={c.id} className="flex items-center gap-2 px-2 py-1.5 text-xs">
                   <Checkbox checked={sel.includes(c.id)} onCheckedChange={(v) => setSel((x) => (v ? [...x, c.id] : x.filter((y) => y !== c.id)))} />
                   <span className="font-medium flex-1">{c.empresa_nome || c.name}{c.empresa_nome && c.empresa_nome !== c.name && <span className="font-normal text-muted-foreground"> (planilha: {c.name})</span>}</span>
                   {m ? <span className="text-amber-600">{m}</span> : <span className="text-muted-foreground">{placas.length} placa(s) · {d.phones.length} tel · {d.emails.length} e-mail</span>}
+                  <span className="w-44 shrink-0 text-right">
+                    {env
+                      ? <Badge variant="outline" className="text-green-700 border-green-600" title={novas ? `${novas} placa(s) desta importação ainda não foram no envio` : undefined}>Enviado {fmtCurto(env.em)}{novas ? ` · ${novas} nova(s)` : ""}</Badge>
+                      : <Badge variant="secondary">Pendente</Badge>}
+                  </span>
                 </label>
               );
             })}
-            {alvo.length === 0 && <p className="p-3 text-xs text-muted-foreground">{sessao.length ? "Nenhum cliente com placas nessas faixas na última importação." : "Nenhuma planilha importada ainda — importe no Painel."}</p>}
+            {alvo.length === 0 && <p className="p-3 text-xs text-muted-foreground">{!sessao.length ? "Nenhuma planilha importada ainda — importe no Painel." : candidatos.length && verEnvio === "pendentes" ? "Todos os clientes desta importação já receberam o envio. Veja em \"Já enviados\"." : candidatos.length && verEnvio === "enviados" ? "Nenhum cliente desta importação recebeu o envio ainda." : "Nenhum cliente com placas nessas faixas na última importação."}</p>}
           </div>
         </CardContent>
       </Card>
