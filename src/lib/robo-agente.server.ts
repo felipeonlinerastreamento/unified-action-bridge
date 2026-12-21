@@ -74,6 +74,7 @@ import {
   mensagemHumana,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
+import { chaveEmpresa } from "@/lib/reconnect";
 import {
   FERRAMENTAS_AGENDAMENTO,
   NOME_SERVICO,
@@ -423,6 +424,35 @@ async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promis
   return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor };
 }
 
+/**
+ * Situação de um veículo do cliente (mesma leitura do teste de instalação). A placa precisa ser da empresa:
+ * o cliente do veículo no GSystem bate com o nome da empresa ou de um cliente do Reconnect ligado a ela.
+ */
+async function situacaoDoVeiculo(entrada: any, cliente: NonNullable<ClienteIdentificado>): Promise<unknown> {
+  const placa = String(entrada?.placa ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (placa.length < 6) return { erro: "Peça a placa do veículo." };
+  const { findVeiculoByPlaca } = await import("@/lib/estoque-vinculos.server");
+  const v: any = await findVeiculoByPlaca(placa).catch(() => null);
+  if (!v) return { erro: "Placa não encontrada no cadastro. Confirme a placa com o cliente." };
+  const { data: emp } = await db.from("companies").select("name").eq("id", cliente.empresaId).maybeSingle();
+  const { data: rcs } = await db.from("rc_clients").select("name").eq("company_id", cliente.empresaId).limit(20);
+  const nomes = [emp?.name, ...((rcs ?? []) as any[]).map((x) => x.name)].filter(Boolean).map((n) => chaveEmpresa(String(n)));
+  const dono = chaveEmpresa(String(v.Cliente ?? ""));
+  if (!dono || !nomes.includes(dono)) return { erro: "Essa placa não está no cadastro deste cliente. Confirme a placa; se o cliente insistir, chame o operador." };
+  const { executarTeste } = await import("@/lib/teste-instalacao.server");
+  const { resultado } = await executarTeste({ placa, equipamento: null, retirado: null });
+  const r = resultado.rastreador;
+  if (!r) return { placa, situacao: resultado.semPosicao ? "Sem posição nas últimas horas" : "Não consegui ler a plataforma agora", detalhe: resultado.erroRastreador };
+  const min = r.ultimaEm ? Math.max(0, Math.round((Date.now() - Date.parse(r.ultimaEm)) / 60_000)) : null;
+  return {
+    placa,
+    comunicando: min !== null && min <= 30,
+    ultima_comunicacao: r.ultimaEm ? `há ${min} min (${new Date(r.ultimaEm).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })})` : null,
+    ignicao: r.ignicao == null ? null : r.ignicao ? "ligada" : "desligada",
+    plataforma: r.plataforma,
+  };
+}
+
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
 async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado): Promise<unknown> {
   if (!cliente) return { erro: "Cliente não identificado pelo telefone. Pergunte a empresa ou o CNPJ; sem isso não informe dados." };
@@ -448,6 +478,7 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
     const lista = ((data ?? []) as any[]).filter((v) => !placa || String(v.plate ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").includes(placa));
     return { levantamento: dia ?? null, placas: lista.map((v) => ({ placa: v.plate, dias_sem_comunicar: v.days_offline, ultima_comunicacao: v.last_communication, situacao: v.status })) };
   }
+  if (nome === "situacao_do_veiculo") return situacaoDoVeiculo(entrada, cliente);
   if (nome === "faturas_em_aberto") {
     if (!cliente.cnpj) return { erro: "Empresa sem CNPJ cadastrado." };
     const { data } = await db.from("fin_lancamentos")

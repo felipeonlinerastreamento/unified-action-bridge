@@ -417,6 +417,8 @@ export async function processarTesteInstalacao(params: {
   }
 
   const texto2 = montarResposta(r.resultado);
+  // Fica no relatório Relatórios › Rastreamento › Testes do técnico (falha aqui não impede a resposta).
+  void import("@/lib/rastreio.server").then((m) => m.registrarTesteDoRobo(r.resultado, texto2.replace(ASSINATURA_TESTE, "").trim(), chat.contact_name ?? params.nomeContato ?? null, chatId)).catch(() => undefined);
   const { loadZapiChannel, zapiSendText } = await import("@/lib/zapi.server");
   const creds = await loadZapiChannel(supabaseAdmin, chat.channel_id);
   const env: any = await zapiSendText(creds, chat.phone, texto2, params.messageId ? { messageId: params.messageId } : undefined);
@@ -479,4 +481,73 @@ export async function definirTesteNaConversa(chatId: string, ativo: boolean, use
       ? `${quem} ligou o teste automático de instalação nesta conversa: quando o técnico mandar placa e ID com "iniciar teste" ou "ignição ligada", o robô confere a plataforma e responde.${aviso}`
       : `${quem} desligou o teste automático de instalação nesta conversa.`,
   });
+}
+
+// ------------------------------------------------------------------ frota inteira e histórico (Reconnect e Relatórios › Rastreamento)
+// Mesmo login e credenciais do teste de instalação. Só leitura.
+
+/** Todas as unidades da central na Systemsat (GetLastPositionsAllClients, páginas de até 5000). Precisa do usuário de integração da central. */
+export async function unidadesSystemsat(): Promise<Record<string, unknown>[]> {
+  const cfg = await configTesteInstalacao();
+  if (!cfg.systemsat) throw new Error("o Gestão ainda não tem o login da API da Systemsat (Configurações › Integrações)");
+  const todos: Record<string, unknown>[] = [];
+  for (let pagina = 1; pagina <= 10; pagina++) {
+    const r = await postarSystemsat(cfg.systemsat, "/Controlws/LastPosition/GetLastPositionsAllClients", { PageNumber: pagina, PageSize: 5000 });
+    if (r.status === 429) throw new Error("a Systemsat limitou as consultas agora; tenta de novo em 1 minuto");
+    if (r.status === 401 || r.status === 403) throw new Error("a Systemsat negou a lista de todas as unidades (só o usuário de integração da central tem acesso)");
+    if (r.status >= 400) throw new Error(`a Systemsat respondeu com erro ${r.status} na lista de unidades`);
+    const lista = maiorLista(r.json);
+    todos.push(...lista);
+    if (lista.length < 5000) break;
+  }
+  return todos;
+}
+
+/** Todos os equipamentos da YUV (/device paginado, 4 páginas por vez). */
+export async function dispositivosYuvTodos(): Promise<Record<string, unknown>[]> {
+  const cfg = await configTesteInstalacao();
+  if (!cfg.yuvToken) throw new Error("o Gestão ainda não tem o token da API da YUV (Configurações › Integrações)");
+  const { yuvGetWithBody } = await import("@/lib/ge/api-sync.server");
+  const pagina = async (page: number) => {
+    const r = await comTempo(yuvGetWithBody("https://api.cloud-services.yuv.com.br/device", cfg.yuvToken!, { page, perPage: 100 }, 25_000), 30_000, "A YUV");
+    if (r.status === 404) return { lista: [] as Record<string, unknown>[], ultima: page };
+    if (r.status === 401) throw new Error("a YUV recusou o token da API");
+    if (r.status === 429) throw new Error("a YUV limitou as consultas agora; tenta de novo em 1 minuto");
+    if (r.status < 200 || r.status >= 300) throw new Error(`a YUV respondeu com erro ${r.status}`);
+    let j: any = null;
+    try { j = JSON.parse(r.text); } catch { j = null; }
+    const lista: Record<string, unknown>[] = Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : [];
+    return { lista, ultima: Number(j?.lastPage ?? j?.last_page ?? j?.totalPages ?? page) || page };
+  };
+  const primeira = await pagina(1);
+  const todos = [...primeira.lista];
+  const ultima = Math.min(primeira.ultima, 300);
+  for (let p = 2; p <= ultima; p += 4) {
+    const lote = await Promise.all([p, p + 1, p + 2, p + 3].filter((x) => x <= ultima).map(pagina));
+    for (const l of lote) todos.push(...l.lista);
+  }
+  return todos;
+}
+
+/** Histórico de posições da placa na Systemsat (mesma consulta do teste, com o período pedido). */
+export async function historicoSystemsat(placa: string, inicio: Date, fim: Date): Promise<Record<string, unknown>[]> {
+  const cfg = await configTesteInstalacao();
+  if (!cfg.systemsat) throw new Error("o Gestão ainda não tem o login da API da Systemsat (Configurações › Integrações)");
+  const local = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 19);
+  const corpo = [
+    { PropertyName: "TrackedUnit", Condition: "Equal", Value: placa },
+    { PropertyName: "EventDate", Condition: "GreaterThan", Value: local(inicio) },
+    { PropertyName: "EventDate", Condition: "LessThan", Value: local(fim) },
+  ];
+  let ultimo = 0;
+  for (const rota of ["/v3/Tracking/PositionHistory/List", "/Tracking/PositionHistory/List"]) {
+    const r = await postarSystemsat(cfg.systemsat, rota, corpo);
+    ultimo = r.status;
+    if (r.status === 429) throw new Error("a Systemsat limitou as consultas agora; tenta de novo em 1 minuto");
+    if (r.status < 400) {
+      const dic = await dicionarioSystemsat(cfg.systemsat).catch(() => new Map<string, string>());
+      return nomearTelemetrias(maiorLista(r.json), dic);
+    }
+  }
+  throw new Error(`a Systemsat não devolveu o histórico da placa ${placa} (HTTP ${ultimo})`);
 }

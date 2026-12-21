@@ -453,6 +453,7 @@ Como conduzir:
 - Não peça de novo o que a pessoa já mandou. Se ela mandou a localização ou o endereço, aceite; se ainda faltar algo (número, ponto de referência, nome do local), peça tudo numa pergunta só, uma vez.
 - Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma ou duas opções; as 3 opções valem só para agendar com cliente.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
+- Cliente perguntando se um veículo está comunicando ou ligado agora: consulte situacao_do_veiculo (só responde placas da empresa do cliente).
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
 - Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
@@ -474,6 +475,11 @@ export const FERRAMENTAS_AGENTE = [
     name: "placas_sem_comunicacao",
     description: "Placas do cliente que estão sem comunicar (último levantamento), com dias sem comunicação.",
     input_schema: { type: "object", properties: { placa: { type: "string", description: "Filtrar por uma placa (opcional)." } }, required: [] },
+  },
+  {
+    name: "situacao_do_veiculo",
+    description: "Situação agora de um veículo do cliente identificado na plataforma de rastreamento: se está comunicando, há quanto tempo comunicou e a ignição. Só para placas da empresa do cliente.",
+    input_schema: { type: "object", properties: { placa: { type: "string", description: "Placa do veículo." } }, required: ["placa"] },
   },
   {
     name: "faturas_em_aberto",
