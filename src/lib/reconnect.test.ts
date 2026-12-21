@@ -5,7 +5,7 @@ import {
   planImport, buildNotificationMessage, placaEntraNoEnvio, type VehicleRow,
   chaveEmpresa, vincularCarteira, riscoPorCarteira, metricasReconnect,
   extrairPlaca, chavePlaca, detectarModelo, normalizarLinhas, MAPEAMENTO_PADRAO, enviadosNaSessao,
-  plataformaDoArquivo, juntarPlataformas,
+  plataformaDoArquivo, juntarPlataformas, diasDaCelula, ehColunaDeData,
 } from "./reconnect";
 
 const NOW = new Date("2026-11-21T15:00:00Z"); // 21/11 12:00 em São Paulo
@@ -284,5 +284,75 @@ describe("reimportação no mesmo dia", () => {
     assert.equal(v.client_id, antes[0].client_id);
     assert.equal(v.platform, "YUV");
     assert.ok(enviadosNaSessao(logs, v.import_date).has(v.client_id));
+  });
+});
+
+describe("data de comunicação da planilha (YUV e outras)", () => {
+  const now = new Date("2026-12-21T14:40:00-03:00");
+  it("lê datas, dias e tempo relativo; vazio ou ilegível é null", () => {
+    assert.equal(diasDaCelula("2026-12-21 14:02:22", now), 0);
+    assert.equal(diasDaCelula("2026-12-16 10:00:00", now), 5);
+    assert.equal(diasDaCelula("16/12/2026 10:00", now), 5);
+    assert.equal(diasDaCelula("há 38 minutos", now), 0);
+    assert.equal(diasDaCelula("3 horas", now), 0);
+    assert.equal(diasDaCelula("2d 4h", now), 2);
+    assert.equal(diasDaCelula("ontem", now), 1);
+    assert.equal(diasDaCelula("54:12", now), 2);
+    assert.equal(diasDaCelula("12 dias", now), 12);
+    assert.equal(diasDaCelula(new Date("2026-12-11T10:00:00-03:00"), now), 10);
+    assert.equal(diasDaCelula("", now), null);
+    assert.equal(diasDaCelula("-", now), null);
+    assert.equal(diasDaCelula("sem sinal", now), null);
+  });
+  it("reconhece colunas de data", () => {
+    assert.ok(ehColunaDeData("Último GPS"));
+    assert.ok(ehColunaDeData("Último Heartbeat"));
+    assert.ok(ehColunaDeData("Dias"));
+    assert.ok(!ehColunaDeData("Data de instalação"));
+    assert.ok(!ehColunaDeData("Cliente"));
+  });
+  it("coluna escolhida vazia usa outra coluna de data da linha; ilegível não é descartado", () => {
+    const headers = ["Placa", "Cliente", "Último Heartbeat", "Último GPS", "Dias"];
+    const modelo = { nome: "x", mapping: { plate: "Placa", client: "Cliente", lastCommunication: "Último Heartbeat", batteryVoltage: "" } };
+    void headers;
+    const rows = normalizarLinhas([
+      { Placa: "AAA1A11", Cliente: "Raja", "Último Heartbeat": "", "Último GPS": "2026-12-10 08:00:00", Dias: "" },
+      { Placa: "BBB2B22", Cliente: "Raja", "Último Heartbeat": "", "Último GPS": "", Dias: "" },
+      { Placa: "CCC3C33", Cliente: "Raja", "Último Heartbeat": "sem sinal", "Último GPS": "", Dias: "" },
+      { Placa: "DDD4D44", Cliente: "Raja", "Último Heartbeat": "há 5 minutos", "Último GPS": "", Dias: "" },
+    ], modelo, "YUV.xlsx", 2, "YUV");
+    const plan = planImport({ rows, mapping: MAPEAMENTO_PADRAO, discard: { enabled: true, maxDays: 2 }, vehicles: [], clients: [], recoveredPlates: new Map(), annotations: new Map(), now });
+    const por = Object.fromEntries(plan.vehiclesToUpsert.map((v) => [v.plate, v]));
+    assert.equal(por["AAA1A11"].days_offline, 11);
+    assert.equal(por["BBB2B22"].status, "Sem comunicação");
+    assert.ok(por["CCC3C33"], "ilegível entra com aviso, não é descartado");
+    assert.equal(plan.warnings.length, 1);
+    assert.equal(por["DDD4D44"], undefined);
+    assert.ok(plan.skipped.some((s) => s.rawPlate === "DDD4D44" && /Descartado: 0/.test(s.reason)));
+  });
+  it("reimportação no mesmo dia tira da lista quem voltou a comunicar na mesma plataforma", () => {
+    const modelo = detectarModelo(["Placa", "Cliente", "Data/Hora", "Serial"]);
+    const novoId = (() => { let i = 0; return () => `z${++i}`; })();
+    const primeira = planImport({
+      rows: [
+        ...normalizarLinhas([{ Placa: "TCJ2G40", Cliente: "Vmi", "Data/Hora": "", Serial: "1" }, { Placa: "SJD7E38", Cliente: "Erg", "Data/Hora": "", Serial: "2" }], modelo, "YUV.xlsx", 2, "YUV"),
+        ...normalizarLinhas([{ Placa: "SJD7E38", Cliente: "Erg", "Data/Hora": "", Serial: "3" }], modelo, "SSX.xlsx", 2, "Systemsat"),
+      ],
+      mapping: MAPEAMENTO_PADRAO, vehicles: [], clients: [], recoveredPlates: new Map(), annotations: new Map(),
+      now: new Date("2026-12-21T13:50:00-03:00"), newId: novoId,
+    });
+    const segunda = planImport({
+      rows: normalizarLinhas([
+        { Placa: "TCJ2G40", Cliente: "Vmi", "Data/Hora": "2026-12-21 14:02:22", Serial: "1" },
+        { Placa: "SJD7E38", Cliente: "Erg", "Data/Hora": "2026-12-21 14:40:25", Serial: "2" },
+      ], modelo, "YUV.xlsx", 2, "YUV"),
+      mapping: MAPEAMENTO_PADRAO, discard: { enabled: true, maxDays: 2 }, vehicles: primeira.vehiclesToUpsert, clients: primeira.newClients,
+      recoveredPlates: new Map(), annotations: new Map(), now, newId: novoId,
+    });
+    const tcj = primeira.vehiclesToUpsert.find((v) => v.plate === "TCJ2G40")!;
+    assert.deepEqual(segunda.sameDayIdsToRemove, [tcj.id]);
+    assert.deepEqual(segunda.recovered.map((r) => r.plate), ["TCJ2G40"]);
+    // SJD7E38 também estava parada no Systemsat: continua na lista.
+    assert.equal(segunda.clientCounts.get(tcj.client_id), 0);
   });
 });

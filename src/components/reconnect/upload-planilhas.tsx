@@ -40,6 +40,14 @@ async function lerPlanilha(file: File): Promise<Arquivo> {
     const dec = keys.map((k) => XLSX.utils.decode_cell(k));
     ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(...dec.map((d: any) => d.r)), c: Math.max(...dec.map((d: any) => d.c)) } });
   }
+  // Célula de data do Excel vira texto AAAA-MM-DD hh:mm:ss (sem a dúvida dia/mês do formato do arquivo).
+  for (const k of Object.keys(ws)) {
+    const c = ws[k];
+    if (k.startsWith("!") || !c || c.t !== "d" || !(c.v instanceof Date) || isNaN(c.v.getTime())) continue;
+    const d: Date = c.v;
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    c.w = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  }
   const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "" }) as unknown[][];
   const rows = buildRowsFromMatrix(matrix).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [String(k).trim(), v])));
   const headers = rows.length ? Object.keys(rows[0]) : [];
@@ -111,6 +119,11 @@ export function UploadPlanilhas({ vehicles, clients, importTemplates, onResumo }
         })), "name_key");
       }
       await upsertEmBlocos("rc_vehicles", plan.vehiclesToUpsert);
+      // Reimportação no mesmo dia: placas que voltaram a comunicar saem da lista de hoje.
+      for (let i = 0; i < plan.sameDayIdsToRemove.length; i += 300) {
+        const { error } = await rc.from("rc_vehicles").delete().in("id", plan.sameDayIdsToRemove.slice(i, i + 300));
+        if (error) throw new Error(error.message);
+      }
       for (let i = 0; i < plan.previousSessionIdsToRemove.length; i += 300) {
         const { error } = await rc.from("rc_vehicles").delete().in("id", plan.previousSessionIdsToRemove.slice(i, i + 300));
         if (error) throw new Error(error.message);
