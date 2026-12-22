@@ -28,7 +28,7 @@ import { TermoAnexoDialog } from "./novo-termo";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
-import { ContratosGsystemTab, ArquivoGsystem } from "./gsystem-tab";
+import { GsystemNaLista, ArquivoGsystem } from "./gsystem-tab";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
 import { ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
@@ -80,12 +80,10 @@ export function ContratosTela() {
         <TabsList>
           <TabsTrigger value="lista">Contratos</TabsTrigger>
           <TabsTrigger value="reajustes">Reajustes</TabsTrigger>
-          <TabsTrigger value="gsystem">Contratos no GSystem</TabsTrigger>
           {gestor && <TabsTrigger value="modelos">Modelos</TabsTrigger>}
         </TabsList>
-        <TabsContent value="lista" className="mt-4"><Lista /></TabsContent>
+        <TabsContent value="lista" className="mt-4"><Lista gestor={gestor} /></TabsContent>
         <TabsContent value="reajustes" className="mt-4"><ReajustesTab gestor={gestor} /></TabsContent>
-        <TabsContent value="gsystem" className="mt-4"><ContratosGsystemTab gestor={gestor} /></TabsContent>
         {gestor && <TabsContent value="modelos" className="mt-4"><Modelos /></TabsContent>}
       </Tabs>
     </div>
@@ -103,8 +101,9 @@ function FinBadge({ f }: { f?: { status: string; contrato: number | null; realiz
 }
 
 // ------------------------------------------------------------------ lista
-function Lista() {
+function Lista({ gestor }: { gestor: boolean }) {
   const hoje = hojeSP();
+  const [origem, setOrigem] = useState<"all" | "proprio" | "autentique" | "gsystem">("all");
   const [q, setQ] = useState("");
   const [f, setF] = useState("all");
   const [editar, setEditar] = useState<Contrato | "novo" | null>(null);
@@ -138,17 +137,19 @@ function Lista() {
     if (f !== "all" && s !== f) return false;
     if (cat !== "all" && (c.categoria ?? "cliente") !== cat) return false;
     if (tipoDoc !== "all" && tipoDoDocumento(c) !== tipoDoc) return false;
+    if (origem !== "all" && (c.provedor ?? "proprio") !== origem) return false;
     if (soDivergentes && !["abaixo", "acima"].includes(finPor[c.id]?.status ?? "")) return false;
     if (pasta === "sem" ? !!c.pasta : pasta !== "all" && c.pasta !== pasta) return false;
     const t = q.trim().toLowerCase();
     return !t || `${c.numero} ${c.cliente_nome} ${c.cliente_documento} ${c.modelo_termo_nome ?? ""}`.toLowerCase().includes(t);
-  }), [contratos, q, f, hoje, pasta, cat, tipoDoc, soDivergentes, finPor]);
+  }), [contratos, q, f, hoje, pasta, cat, tipoDoc, origem, soDivergentes, finPor]);
   const pastas = useMemo(() => [...new Set(contratos.map((c) => c.pasta).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [contratos]);
   const todosMarcados = linhas.length > 0 && linhas.every((c) => sel.includes(c.id));
   const contar = (s: SituacaoContrato) => contratos.filter((c) => situacao(c, hoje) === s).length;
 
   return (
     <div className="space-y-3">
+      <GsystemNaLista gestor={gestor} filtrarGsystem={() => setOrigem("gsystem")} />
       <div className="grid gap-2 grid-cols-2 sm:grid-cols-5">
         {(["enviado", "vigente", "vencendo", "rascunho", ...(contratos.some((c) => c.status === "nao_assinado") ? ["nao_assinado"] : [])] as SituacaoContrato[]).map((s) => (
           <Card key={s} className="cursor-pointer" onClick={() => setF(f === s ? "all" : s)}>
@@ -174,6 +175,15 @@ function Lista() {
             <SelectItem value="all">Contratos e termos</SelectItem>
             <SelectItem value="contrato">Contratos ({contratos.filter((c) => tipoDoDocumento(c) === "contrato").length})</SelectItem>
             <SelectItem value="termo">Termos ({contratos.filter((c) => tipoDoDocumento(c) === "termo").length})</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={origem} onValueChange={(v) => setOrigem(v as any)}>
+          <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas as origens</SelectItem>
+            <SelectItem value="proprio">Assinatura própria ({contratos.filter((c) => (c.provedor ?? "proprio") === "proprio").length})</SelectItem>
+            <SelectItem value="autentique">Autentique ({contratos.filter((c) => c.provedor === "autentique").length})</SelectItem>
+            <SelectItem value="gsystem">GSystem ({contratos.filter((c) => c.provedor === "gsystem").length})</SelectItem>
           </SelectContent>
         </Select>
         <Select value={cat} onValueChange={(v) => setCat(v as any)}>

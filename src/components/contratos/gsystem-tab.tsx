@@ -1,5 +1,7 @@
-// Contratos › Contratos no GSystem: lê os contratos anexados nos clientes do GSystem, mostra quem tem contrato
-// assinado, sem assinatura ou nenhum contrato, e importa os documentos para a lista de Contratos.
+// Contratos × GSystem (dentro da aba Contratos, que juntou a antiga aba "Contratos no GSystem"):
+// `GsystemNaLista` é a barra no topo da lista — "Atualizar do GSystem" lê os anexos dos clientes e traz os
+// documentos novos para a lista de uma vez — e abre a "Situação por cliente" (quem tem contrato assinado,
+// sem assinatura ou nenhum), que é a tabela de `ContratosGsystemTab` com `apenasSituacao`.
 // Servidor em src/lib/contratos-gsystem.server.ts; regras em src/lib/contratos-gsystem.ts.
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,7 +48,7 @@ const COLUNAS: TableColumn<ClienteResumo>[] = [
   { id: "codigo", label: "Código no GSystem", value: (l) => l.cliente_key, defaultHidden: true },
 ];
 
-export function ContratosGsystemTab({ gestor }: { gestor: boolean }) {
+export function ContratosGsystemTab({ gestor, apenasSituacao = false }: { gestor: boolean; apenasSituacao?: boolean }) {
   const qc = useQueryClient();
   const resumoFn = useServerFn(resumoContratosGsystemFn);
   const lerFn = useServerFn(lerContratosGsystemFn);
@@ -103,7 +105,8 @@ export function ContratosGsystemTab({ gestor }: { gestor: boolean }) {
 
   return (
     <div className="space-y-3">
-      <Card><CardContent className="p-3 flex flex-wrap items-center gap-3 text-sm">
+      {apenasSituacao && vazio && <p className="text-sm text-muted-foreground">Ainda não lemos os anexos dos clientes no GSystem. Use "Atualizar do GSystem" na lista de Contratos.</p>}
+      {!apenasSituacao && <Card><CardContent className="p-3 flex flex-wrap items-center gap-3 text-sm">
         <span className="flex-1 min-w-[260px] text-muted-foreground">
           {vazio
             ? "Ainda não lemos os anexos dos clientes no GSystem. A leitura só consulta o GSystem; nada é alterado lá."
@@ -118,7 +121,7 @@ export function ContratosGsystemTab({ gestor }: { gestor: boolean }) {
             {importando ?? (r!.paraImportar ? `Trazer ${r!.paraImportar} para a lista de Contratos` : `Todos já estão na lista (${r!.jaImportados})`)}
           </Button>
         )}
-      </CardContent></Card>
+      </CardContent></Card>}
 
       {!vazio && (
         <>
@@ -220,6 +223,79 @@ export function ArquivoGsystem({ c, onMudou }: { c: { id: string; status: string
       <span className="text-xs text-muted-foreground w-full">{d.evidencia || "—"}{d.anexado_por ? ` · anexado por ${d.anexado_por}` : ""}</span>
       {c.status === "nao_assinado" && <Button size="sm" variant="outline" onClick={() => doMarcar(true)} disabled={ocupado}><CheckCircle2 className="h-4 w-4 mr-1" />Marcar como assinado</Button>}
       {c.status === "assinado" && <Button size="sm" variant="outline" onClick={() => doMarcar(false)} disabled={ocupado}><XCircle className="h-4 w-4 mr-1" />Marcar como sem assinatura</Button>}
+    </CardContent></Card>
+  );
+}
+
+/**
+ * Barra do GSystem no topo da lista de Contratos: resumo, "Atualizar do GSystem" (admin/gestor: lê a lista
+ * e os arquivos e traz os documentos novos para a lista; PDF escaneado/foto conta como assinado, dá para
+ * corrigir um por um) e "Situação por cliente".
+ */
+export function GsystemNaLista({ gestor, filtrarGsystem }: { gestor: boolean; filtrarGsystem: () => void }) {
+  const qc = useQueryClient();
+  const resumoFn = useServerFn(resumoContratosGsystemFn);
+  const lerFn = useServerFn(lerContratosGsystemFn);
+  const importarFn = useServerFn(importarContratosGsystemFn);
+  const q = useQuery({ queryKey: ["contratos-gsystem"], queryFn: () => resumoFn(), staleTime: 60_000, retry: false });
+  const [andamento, setAndamento] = useState<string | null>(null);
+  const [situacaoAberta, setSituacaoAberta] = useState(false);
+  const r = q.data;
+  const semAssinatura = r ? r.totaisCarteira.sem_assinatura + r.totaisCarteira.sem_contrato : 0;
+
+  const atualizar = async () => {
+    setAndamento("Buscando a lista no GSystem…");
+    let total = 0, assinados = 0, sem = 0;
+    try {
+      let primeira = true;
+      for (let i = 0; i < 120; i++) {
+        const x = await lerFn({ data: { atualizarLista: primeira } });
+        primeira = false;
+        setAndamento(`Lendo os arquivos… faltam ${x.faltam}`);
+        if (!x.faltam) break;
+      }
+      for (let i = 0; i < 50; i++) {
+        const x = await importarFn({ data: { escaneadoComoAssinado: true } });
+        total += x.importados; assinados += x.assinados; sem += x.naoAssinados;
+        setAndamento(`Trazendo para a lista… ${total}`);
+        if (!x.faltam || !x.importados) break;
+      }
+      toast.success(total ? `${total} documento(s) novo(s) do GSystem na lista: ${assinados} assinado(s) e ${sem} sem assinatura.` : "GSystem conferido: nenhum documento novo.");
+    } catch (e: any) { toast.error(e?.message ?? "Falha ao atualizar do GSystem."); }
+    finally {
+      setAndamento(null);
+      qc.invalidateQueries({ queryKey: ["contratos-gsystem"] });
+      qc.invalidateQueries({ queryKey: ["contratos"] });
+    }
+  };
+
+  return (
+    <Card><CardContent className="p-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="flex-1 min-w-[260px] text-muted-foreground">
+        <span className="font-medium text-foreground">GSystem:</span>{" "}
+        {q.isLoading ? "carregando…" : q.error ? (q.error as Error).message : !r || r.anexosClientes === 0
+          ? "os contratos anexados nos clientes ainda não foram lidos."
+          : `${r.jaImportados} documento(s) já na lista · última leitura ${dia(r.ultimaLeitura)}${r.paraImportar ? ` · ${r.paraImportar} novo(s) para trazer` : ""}${r.faltamLer ? ` · ${r.faltamLer} arquivo(s) por ler` : ""}`}
+      </span>
+      {r && r.jaImportados > 0 && <Button size="sm" variant="ghost" onClick={filtrarGsystem}>Ver só os do GSystem</Button>}
+      {r && r.anexosClientes > 0 && (
+        <Button size="sm" variant="outline" onClick={() => setSituacaoAberta(true)}>
+          Situação por cliente{semAssinatura ? ` (${semAssinatura} sem contrato assinado)` : ""}
+        </Button>
+      )}
+      {gestor && (
+        <Button size="sm" variant="outline" onClick={atualizar} disabled={!!andamento}>
+          {andamento ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}{andamento ?? "Atualizar do GSystem"}
+        </Button>
+      )}
+      {situacaoAberta && (
+        <Dialog open onOpenChange={(o) => !o && setSituacaoAberta(false)}>
+          <DialogContent className="max-w-6xl max-h-[90vh] overflow-y-auto">
+            <DialogHeader><DialogTitle>Situação dos contratos por cliente (GSystem)</DialogTitle></DialogHeader>
+            <ContratosGsystemTab gestor={gestor} apenasSituacao />
+          </DialogContent>
+        </Dialog>
+      )}
     </CardContent></Card>
   );
 }
