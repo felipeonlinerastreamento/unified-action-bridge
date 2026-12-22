@@ -26,6 +26,8 @@ import {
   type DadosContrato, type Veiculo, type SituacaoContrato,
 } from "@/lib/contratos";
 import { TermoAnexoDialog } from "./novo-termo";
+import { BuscarEmpresa, GerarEmMassaDialog } from "./gerar-em-massa";
+import { contatosDaEmpresa, contatoPadrao, tipoPessoaDoDocumento, type ContatoContrato } from "@/lib/contratos-empresas";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
@@ -113,6 +115,7 @@ function Lista({ gestor }: { gestor: boolean }) {
   const [cat, setCat] = useState<"all" | "cliente" | "fornecedor">("all");
   const [tipoDoc, setTipoDoc] = useState<"all" | "contrato" | "termo">("all");
   const [novoTermo, setNovoTermo] = useState(false);
+  const [emMassa, setEmMassa] = useState(false);
   const qcLista = useQueryClient();
   const abrirPorId = async (id: string) => {
     const { data } = await db.from("contratos").select(`${COLS}, pasta, categoria`).eq("id", id).maybeSingle();
@@ -211,6 +214,7 @@ function Lista({ gestor }: { gestor: boolean }) {
           </Button>
         )}
         <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Anexar termo para assinatura</Button>
+        <Button variant="outline" onClick={() => setEmMassa(true)}><Send className="h-4 w-4 mr-1" />Gerar em massa</Button>
         <Button onClick={() => setEditar("novo")}><Plus className="h-4 w-4 mr-1" />Novo contrato</Button>
       </div>
       <AcoesLote selecionados={contratos.filter((c) => sel.includes(c.id))} pastasLocais={pastas} onLimpar={() => setSel([])} />
@@ -238,6 +242,7 @@ function Lista({ gestor }: { gestor: boolean }) {
       </Card>
       {editar && <Editor contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
+      {emMassa && <GerarEmMassaDialog onClose={() => setEmMassa(false)} />}
       {novoTermo && <TermoAnexoDialog documentos={contratos.filter((c) => c.status !== "cancelado")} onClose={() => setNovoTermo(false)} onEnviado={(id) => { setNovoTermo(false); void abrirPorId(id); }} />}
     </div>
   );
@@ -263,6 +268,16 @@ function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | nu
   const [salvando, setSalvando] = useState(false);
   const [preview, setPreview] = useState<{ html: string; faltando: string[] } | null>(null);
   const set = <K extends keyof DadosContrato>(k: K, v: DadosContrato[K]) => setD((p) => ({ ...p, [k]: v }));
+  // Cliente puxado de Contatos › Empresas: nome, CPF/CNPJ e contatos (quem assina); contrato busca o resto no GSystem.
+  const [contatosEmpresa, setContatosEmpresa] = useState<ContatoContrato[]>([]);
+  const [buscarGsystemApos, setBuscarGsystemApos] = useState(false);
+  const usarContato = (c: ContatoContrato | null) => { if (c) setSig((s) => ({ ...s, nome: c.nome, telefone: c.telefone, email: c.email })); };
+  useEffect(() => {
+    if (!buscarGsystemApos) return;
+    setBuscarGsystemApos(false);
+    if (d.modelo !== "termo_ciencia") void doBuscar();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buscarGsystemApos]);
   // Termo de ciência (modelo termo_ciencia): só contratante, contrato citado, local e data.
   const ciencia = d.modelo === "termo_ciencia";
   const contratosDoCliente = useMemo(() => todos.filter((x) => soDigitos(x.cliente_documento) === soDigitos(d.cliente_documento) && soDigitos(d.cliente_documento).length >= 11
@@ -345,6 +360,24 @@ function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | nu
 
         <section className="space-y-3">
           <h3 className="font-semibold text-sm">Contratante</h3>
+          <BuscarEmpresa onEscolher={(e) => {
+            const tipo = tipoPessoaDoDocumento(e.cnpj);
+            if (!tipo) { toast.error("Essa empresa não tem CPF/CNPJ válido em Contatos › Empresas."); return; }
+            const lista = contatosDaEmpresa(e);
+            setContatosEmpresa(lista);
+            setD((p) => ({ ...p, cliente_nome: e.name, cliente_documento: soDigitos(e.cnpj), tipo_pessoa: tipo, contrato_referencia: null }));
+            usarContato(contatoPadrao(lista));
+            setBuscarGsystemApos(true);
+          }} />
+          {contatosEmpresa.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <Label>Quem assina</Label>
+              <Select value={contatosEmpresa.find((c) => c.nome === sig.nome && c.telefone === soDigitos(sig.telefone))?.chave ?? ""} onValueChange={(v) => usarContato(contatosEmpresa.find((c) => c.chave === v) ?? null)}>
+                <SelectTrigger className="w-[360px]"><SelectValue placeholder="Escolha o contato" /></SelectTrigger>
+                <SelectContent>{contatosEmpresa.map((c) => <SelectItem key={c.chave} value={c.chave}>{c.nome}{c.cargo ? ` · ${c.cargo}` : ""}{c.principal ? " · principal" : ""}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+          )}
           <div className="grid gap-3 sm:grid-cols-4">
             <div className="sm:col-span-2"><Label>CPF/CNPJ</Label>
               <div className="flex gap-2"><Input value={d.cliente_documento} onChange={(e) => set("cliente_documento", e.target.value)} />

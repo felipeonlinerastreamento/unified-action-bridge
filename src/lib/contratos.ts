@@ -151,6 +151,16 @@ export function contratoParaReferencia<T extends { id: string; numero: number; s
   return cand[0] ?? null;
 }
 
+/** Quem abre o link: o CPF do signatário; sem CPF salvo, o CPF/CNPJ do cliente. */
+export function conferirIdentificacao(c: { signatario_cpf?: string | null; cliente_documento?: string | null }, informado: string): boolean {
+  const v = soDigitos(informado);
+  if (!v) return false;
+  const cpf = soDigitos(c.signatario_cpf);
+  if (cpf) return v === cpf;
+  const doc = soDigitos(c.cliente_documento);
+  return doc.length >= 11 && v === doc;
+}
+
 /** Termo de ciência enviado há 5 dias corridos ou mais, ainda sem assinatura: vira "Aceito tacitamente". */
 export function tacitoVencido(c: { status: string; enviado_em: string | null; dados?: unknown }, agoraIso: string, prazoDias = PRAZO_CIENCIA_DIAS): boolean {
   if (!ehTermoCiencia(c) || c.status !== "enviado" || !c.enviado_em) return false;
@@ -280,6 +290,7 @@ export const EVENTO_LABEL: Record<string, string> = {
   criado: "Contrato criado",
   enviado: "Enviado para assinatura",
   reenviado: "Link reenviado",
+  link_enviado: "Link enviado",
   aceito_tacito: "Aceito tacitamente (prazo sem resposta)",
   visualizado: "Aberto pelo signatário (CPF conferido)",
   codigo_enviado: "Código de verificação enviado",
