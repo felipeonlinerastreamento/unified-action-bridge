@@ -265,3 +265,41 @@ export async function marcarAssinaturaGsystem(id: string, assinado: boolean, use
   await db.from("contratos_eventos").insert({ contrato_id: id, tipo: assinado ? "marcado_assinado" : "marcado_nao_assinado", user_id: userId, descricao: null });
   return { ok: true };
 }
+
+/**
+ * Liga um documento do GSystem a um contrato do Autentique que é o mesmo documento (ou desfaz, com autentiqueId null).
+ * O do GSystem guarda dados.mesmo_que e sai da lista; o do Autentique guarda o arquivo do GSystem em dados.gsystem
+ * e, se ainda não tem cliente (importado sem CNPJ), recebe o nome e o CPF/CNPJ do cliente do GSystem.
+ */
+export async function marcarMesmoContrato(gsystemId: string, autentiqueId: string | null, userId: string) {
+  const { data: g } = await db.from("contratos").select("id, numero, provedor, cliente_nome, cliente_documento, arquivo_assinado_url, dados").eq("id", gsystemId).maybeSingle();
+  if (!g || g.provedor !== "gsystem") throw new Error("Escolha um documento trazido do GSystem.");
+  const anterior: string | null = g.dados?.mesmo_que ?? null;
+  if (anterior === autentiqueId) return { ok: true };
+  if (autentiqueId) {
+    const { data: a } = await db.from("contratos").select("id, numero, provedor, cliente_documento, dados").eq("id", autentiqueId).maybeSingle();
+    if (!a || a.provedor !== "autentique") throw new Error("Escolha um contrato do Autentique.");
+    const extra: Record<string, unknown> = {
+      dados: { ...(a.dados || {}), gsystem: { contrato_id: g.id, numero: g.numero, arquivo: g.dados?.arquivo ?? null, url: g.arquivo_assinado_url, cliente_key: g.dados?.gsystem_cliente_key ?? null } },
+    };
+    if (a.dados?.importado && !String(a.cliente_documento ?? "").trim() && g.cliente_documento) {
+      Object.assign(extra, { cliente_nome: g.cliente_nome, cliente_documento: g.cliente_documento });
+    }
+    const { error: e1 } = await db.from("contratos").update(extra).eq("id", a.id);
+    if (e1) throw new Error(e1.message);
+    await db.from("contratos_eventos").insert({ contrato_id: a.id, tipo: "ligado_gsystem", user_id: userId, descricao: `Mesmo documento que o nº ${g.numero} do GSystem (${g.dados?.arquivo ?? "arquivo"})` });
+  }
+  if (anterior) {
+    const { data: velho } = await db.from("contratos").select("id, dados").eq("id", anterior).maybeSingle();
+    if (velho?.dados?.gsystem?.contrato_id === g.id) {
+      const { gsystem: _g, ...resto } = velho.dados;
+      await db.from("contratos").update({ dados: resto }).eq("id", velho.id);
+    }
+  }
+  const dados = { ...(g.dados || {}) };
+  if (autentiqueId) dados.mesmo_que = autentiqueId; else delete dados.mesmo_que;
+  const { error } = await db.from("contratos").update({ dados }).eq("id", g.id);
+  if (error) throw new Error(error.message);
+  await db.from("contratos_eventos").insert({ contrato_id: g.id, tipo: autentiqueId ? "ligado_autentique" : "desligado_autentique", user_id: userId, descricao: null });
+  return { ok: true };
+}
