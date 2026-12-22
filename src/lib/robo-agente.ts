@@ -1289,3 +1289,23 @@ export function lugarDoLinkMaps(url: string | null | undefined): string | null {
   const nome = m?.[1]?.replace(/\+/g, " ").trim();
   return nome && !/^-?\d/.test(nome) ? nome : null;
 }
+
+
+// ---------- 22/12: cliente reconhecido pelos chamados ----------
+
+/**
+ * Empresa do contato pelos chamados abertos com o telefone dele, quando o número não está no cadastro de
+ * telefones da empresa (ex.: Fóssil Limpeza, 22/12). Só vale quando todos os chamados recentes desse
+ * telefone são da mesma empresa; com empresas diferentes (técnico, parceiro) devolve null.
+ */
+export function empresaDosChamados(
+  chamados: { company_id: string | null; contact_name?: string | null; created_at?: string | null }[],
+): { empresaId: string; contato: string | null } | null {
+  const comEmpresa = chamados.filter((c) => !!c.company_id);
+  const empresas = new Set(comEmpresa.map((c) => c.company_id));
+  if (empresas.size !== 1) return null;
+  const recente = [...comEmpresa].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+  // "Talita l Fossil Limpeza" / "Talita | Fossil" → "Talita"
+  const nome = String(recente.contact_name ?? "").split(/\s+[l|I/–-]\s+|\s*\|\s*/)[0].trim();
+  return { empresaId: recente.company_id as string, contato: nome || null };
+}
