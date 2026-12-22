@@ -156,6 +156,7 @@ Agendamento de serviço técnico (instalação, manutenção ou retirada)${p.mod
 - Colete, um pouco por vez: o serviço; o endereço completo (rua, número, bairro, cidade); 3 opções de dia e horário em que o veículo estará disponível (a partir de ${p.hoje.split("-").reverse().join("/")}; dias úteis em horário comercial, salvo se o cliente pedir outro); a(s) placa(s); nome e telefone de quem vai receber o técnico.
 - Se o cliente mandar a localização pelo WhatsApp (aparece como "[localização enviada pelo cliente: lat,lng]"), use essas coordenadas em calcular_deslocamento, sem pedir o endereço por escrito; confirme só o que faltar (número, ponto de referência), numa pergunta só, e use o endereço que a ferramenta devolver na ficha.
 - Com o endereço (ou a localização), use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa. Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor (endereço fora da região de BH), NÃO fale de taxa, valor nem distância: diga que o agendamento confere o deslocamento e retorna, e chame o operador do Agendamento. Se o cliente não aceitar a taxa, disser que tem técnico na região ou que o contrato dele não cobra deslocamento, chame o operador sem discutir.
+- Se o cliente mandar um link do Google Maps, passe o link como está em calcular_deslocamento (a ferramenta lê o ponto do link), sem pedir o endereço por escrito.
 - Se a ferramenta não achar o endereço no mapa mas o cliente já passou rua, número e bairro ou cidade, NÃO peça o endereço de novo nem diga que não achou: siga com o endereço como ele passou.
 - Não confirme dia nem horário: diga que o agendamento vai confirmar a melhor opção com o técnico.
 - Com tudo coletado (e o aceite da taxa, quando houver), use registrar_agendamento. A mensagem_ao_cliente dele confirma o pedido, por exemplo: "Perfeito,\\nJá passei para o agendamento. Assim que confirmarmos o técnico, te aviso por aqui."`;
@@ -167,7 +168,7 @@ export const FERRAMENTAS_AGENDAMENTO = [
     description: "Calcula a distância (só ida, pela estrada) do marco zero de Belo Horizonte (Praça Sete) até o endereço e a taxa de deslocamento, se houver.",
     input_schema: {
       type: "object",
-      properties: { endereco: { type: "string", description: "Endereço completo (rua, número, bairro, cidade e UF) ou as coordenadas da localização enviada, no formato lat,lng." } },
+      properties: { endereco: { type: "string", description: "Endereço completo (rua, número, bairro, cidade e UF), as coordenadas da localização enviada (lat,lng) ou o link do Google Maps que o cliente mandou." } },
       required: ["endereco"],
     },
   },

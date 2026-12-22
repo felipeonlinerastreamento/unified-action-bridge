@@ -29,6 +29,12 @@ test("tipo do anexo pelo nome", () => {
   assert.equal(tipoDoAnexo("Notificaçao Extrajudicial-13042026"), "outro");
   assert.equal(tipoDoAnexo("COMPROVANTE PGTO REF. BOLETO DEZ/24"), "outro");
   assert.equal(tipoDoAnexo("Contrato", "COMUNICADO DE DISTRATO ENVIADO"), "distrato");
+  assert.equal(tipoDoAnexo("CONTRATO CONSTITUICAO REGISTRADO - CPL"), "documento_empresa");
+  assert.equal(tipoDoAnexo("CONTRATO DE CONSTITUICAO CONSORCIO RIACHO DOS MACHADOS REGISTRADO NA JUCEMG"), "documento_empresa");
+  assert.equal(tipoDoAnexo("E-MAIL REF. MINUTA_CONTRATO-TERMO-ONLINE_RASTREAMENTO x SYNERGIA"), "outro");
+  assert.equal(tipoDoAnexo("MINUTA_CONTRATO-TERMO-ONLINE_RASTREAMENTO x SYNERGIA"), "contrato");
+  assert.equal(tipoDoAnexo("Contrato J M Lubrificantes-revisado (autenticado) [conformidade]"), "outro");
+  assert.equal(tipoDoAnexo("Nº 07052021 - XLX Aditivo de Contrato de Locação de Veículo"), "outro");
 });
 
 test("nome que diz assinado", () => {
