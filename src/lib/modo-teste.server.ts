@@ -30,7 +30,7 @@ export class ModoTesteBloqueado extends Error {
 }
 
 export async function registrarPrevia(p: {
-  canal: "whatsapp" | "email" | "gsystem" | "autentique" | "1nce";
+  canal: "whatsapp" | "email" | "gsystem" | "autentique" | "1nce" | "kore";
   destino?: string | null;
   resumo: string;
   conteudo?: string | null;
