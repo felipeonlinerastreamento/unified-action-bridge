@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { FEATURES } from "@/lib/ge/features";
 import { FeatureGate } from "@/components/ge/feature-gate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -10,6 +10,15 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+
+const localDe = (x: { location_name: string | null; city: string | null; state: string | null }) =>
+  [x.location_name, [x.city, x.state].filter(Boolean).join("/")].filter(Boolean).join(" — ");
 
 export const Route = createFileRoute("/gestao-eventos/frotas")({
   component: ClientFleetsGated,
@@ -77,6 +86,28 @@ function ClientFleets() {
       .some((x) => String(x).toUpperCase().replace(/[^A-Z0-9]/g, "").includes(term)),
   );
 
+  type Frota = NonNullable<typeof fleets>[number];
+  type Veiculo = NonNullable<typeof vehicles>[number];
+  const listaFrotas = useMemo(() => fleets ?? [], [fleets]);
+  const colunasF = useMemo<TableColumn<Frota>[]>(() => [
+    { id: "frota", label: "Frota", value: (f) => f.name },
+    { id: "codigo", label: "Código", value: (f) => f.code },
+    { id: "local", label: "Local de atuação", value: localDe },
+    { id: "veiculos", label: "Veículos", value: (f) => (vehicles ?? []).filter((v) => v.fleet_id === f.id).length, kind: "number" },
+    { id: "status", label: "Status", value: (f) => (f.is_active ? "Ativa" : "Inativa") },
+  ], [vehicles]);
+  const tabelaF = useTableColumns("ge-frotas", colunasF, listaFrotas);
+  const paginacaoF = usePagination(tabelaF.filteredRows, { storageKey: "ge-frotas", resetKeys: [tabelaF.filters] });
+  const thF = (id: string) => <ColumnFilterHeader column={colunasF.find((c) => c.id === id)!} state={tabelaF} />;
+  const colunasV = useMemo<TableColumn<Veiculo>[]>(() => [
+    { id: "ident", label: "Identificação", value: (v) => v.license_plate ?? v.chassis ?? v.tag ?? v.internal_id },
+    { id: "frota", label: "Frota atual", value: (v) => (fleets ?? []).find((f) => f.id === v.fleet_id)?.name ?? "Sem frota" },
+    { id: "local", label: "Local de atuação", value: localDe },
+  ], [fleets]);
+  const tabelaV = useTableColumns("ge-frotas-veiculos", colunasV, filtered);
+  const paginacaoV = usePagination(tabelaV.filteredRows, { storageKey: "ge-frotas-veiculos", resetKeys: [tabelaV.filters, search] });
+  const thV = (id: string) => <ColumnFilterHeader column={colunasV.find((c) => c.id === id)!} state={tabelaV} />;
+
   return (
     <div className="space-y-6">
       <div>
@@ -89,21 +120,22 @@ function ClientFleets() {
       <Card>
         <CardHeader><CardTitle>Minhas frotas</CardTitle></CardHeader>
         <CardContent className="p-0">
+          <div className="px-4 pb-2"><TableToolbar state={tabelaF} fileName="frotas" count={tabelaF.filteredRows.length} semColunas /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Frota</TableHead>
-                <TableHead>Código</TableHead>
-                <TableHead>Local de atuação</TableHead>
-                <TableHead>Veículos</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{thF("frota")}</TableHead>
+                <TableHead>{thF("codigo")}</TableHead>
+                <TableHead>{thF("local")}</TableHead>
+                <TableHead>{thF("veiculos")}</TableHead>
+                <TableHead>{thF("status")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(fleets ?? []).length === 0 && (
-                <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">Nenhuma frota disponível para o seu acesso.</TableCell></TableRow>
+              {tabelaF.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">{(fleets ?? []).length === 0 ? "Nenhuma frota disponível para o seu acesso." : "Nenhuma frota com esses filtros."}</TableCell></TableRow>
               )}
-              {(fleets ?? []).map((f) => (
+              {paginacaoF.linhas.map((f) => (
                 <TableRow key={f.id}>
                   <TableCell className="font-medium">{f.name}</TableCell>
                   <TableCell className="text-sm">{f.code ?? "—"}</TableCell>
@@ -116,6 +148,7 @@ function ClientFleets() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacaoF} />
         </CardContent>
       </Card>
 
@@ -130,21 +163,22 @@ function ClientFleets() {
             onChange={(e) => setSearch(e.target.value)}
             className="max-w-md"
           />
+          <TableToolbar state={tabelaV} fileName="frotas-veiculos" count={tabelaV.filteredRows.length} semColunas />
           <div className="rounded border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Identificação</TableHead>
-                  <TableHead>Frota atual</TableHead>
-                  <TableHead>Local de atuação</TableHead>
+                  <TableHead>{thV("ident")}</TableHead>
+                  <TableHead>{thV("frota")}</TableHead>
+                  <TableHead>{thV("local")}</TableHead>
                   <TableHead>Transferir para</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.length === 0 && (
+                {tabelaV.filteredRows.length === 0 && (
                   <TableRow><TableCell colSpan={4} className="py-6 text-center text-muted-foreground">Nenhum veículo encontrado.</TableCell></TableRow>
                 )}
-                {filtered.map((v) => (
+                {paginacaoV.linhas.map((v) => (
                   <TableRow key={v.id}>
                     <TableCell className="font-medium">
                       {v.license_plate ?? v.chassis ?? v.tag ?? v.internal_id ?? "—"}
@@ -169,6 +203,7 @@ function ClientFleets() {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacaoV} />
           </div>
         </CardContent>
       </Card>

@@ -18,6 +18,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSectors } from "@/components/gamificacao/gamif-data";
 import { INDICADORES_META, indicadorMeta, textoRegrasMeta, validarOpcaoMeta } from "@/lib/gamif-metas";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 type Opcao = {
   id?: string;
@@ -44,6 +50,21 @@ const NOVA: Opcao = {
 
 const db = supabase as any;
 
+function textoIndicador(o: Opcao): string {
+  const ind = indicadorMeta(o.indicador);
+  return `${ind?.rotulo ?? ""}: ${ind?.sentido === "menor" ? "até " : ""}${o.alvo} ${ind?.unidade ?? ""}`.trim();
+}
+
+const COLUNAS_METAS: TableColumn<Opcao>[] = [
+  { id: "meta", label: "Meta", value: (o) => o.titulo },
+  { id: "indicador", label: "Indicador e alvo", value: textoIndicador },
+  { id: "prazo", label: "Prazo", value: (o) => o.prazo_dias, kind: "number" },
+  { id: "recompensa", label: "Recompensa", value: (o) => `${o.recompensa_moedas} moedas · ${o.recompensa_xp} XP` },
+  { id: "parcial", label: "Parcial", value: (o) => (o.parcial_minimo_pct != null ? `a partir de ${o.parcial_minimo_pct}%` : "não") },
+  { id: "penalidade", label: "Penalidade", value: (o) => (o.penalidade_moedas > 0 ? `−${o.penalidade_moedas} abaixo de ${o.penalidade_abaixo_pct}%` : "não") },
+  { id: "situacao", label: "Situação", value: (o) => (o.ativo ? "Ativa" : "Inativa") },
+];
+
 export function MetasOpcionaisAdmin() {
   const qc = useQueryClient();
   const { data: sectors = [] } = useSectors();
@@ -60,6 +81,9 @@ export function MetasOpcionaisAdmin() {
     queryFn: async () => ((await db.from("gamif_metas_opcoes").select("*").order("ativo", { ascending: false }).order("titulo")).data ?? []) as Opcao[],
   });
   const [editando, setEditando] = useState<Opcao | null>(null);
+  const tabela = useTableColumns("gamif-metas-opcoes", COLUNAS_METAS, opcoes);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "gamif-metas-opcoes", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={COLUNAS_METAS.find((c) => c.id === id)!} state={tabela} />;
 
   async function salvarConfig(patch: Partial<{ liberado: boolean; max_simultaneas: number; saldo_nunca_negativo: boolean }>) {
     const { data: u } = await supabase.auth.getUser();
@@ -118,15 +142,16 @@ export function MetasOpcionaisAdmin() {
           <CardTitle className="text-base">Cardápio de metas</CardTitle>
           <Button size="sm" onClick={() => setEditando({ ...NOVA })}><Plus className="h-4 w-4 mr-1" />Nova meta</Button>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-2">
+          <TableToolbar state={tabela} fileName="metas-opcionais" count={tabela.filteredRows.length} semColunas />
           <Table>
             <TableHeader><TableRow>
-              <TableHead>Meta</TableHead><TableHead>Indicador e alvo</TableHead><TableHead>Prazo</TableHead>
-              <TableHead>Recompensa</TableHead><TableHead>Parcial</TableHead><TableHead>Penalidade</TableHead><TableHead>Situação</TableHead><TableHead />
+              <TableHead>{th("meta")}</TableHead><TableHead>{th("indicador")}</TableHead><TableHead>{th("prazo")}</TableHead>
+              <TableHead>{th("recompensa")}</TableHead><TableHead>{th("parcial")}</TableHead><TableHead>{th("penalidade")}</TableHead><TableHead>{th("situacao")}</TableHead><TableHead />
             </TableRow></TableHeader>
             <TableBody>
-              {opcoes.length === 0 && <TableRow><TableCell colSpan={8} className="text-muted-foreground">Nenhuma meta cadastrada.</TableCell></TableRow>}
-              {opcoes.map((o) => {
+              {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={8} className="text-muted-foreground">Nenhuma meta cadastrada.</TableCell></TableRow>}
+              {paginacao.linhas.map((o) => {
                 const ind = indicadorMeta(o.indicador);
                 return (
                   <TableRow key={o.id}>
@@ -143,6 +168,7 @@ export function MetasOpcionaisAdmin() {
               })}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
 

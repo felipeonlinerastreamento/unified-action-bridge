@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useTicketCategories } from "@/hooks/use-ticket-categories";
@@ -19,6 +19,12 @@ import {
 } from "@/components/ui/table";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Loader2, GitBranch, Search } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 type Flow = {
   id: string;
@@ -137,6 +143,16 @@ export function FlowList({ onSelectFlow, selectedFlowId }: Props) {
     !categorySearch || (t.Descricao || t.Key || "").toLowerCase().includes(categorySearch.toLowerCase())
   );
 
+  const colunas = useMemo<TableColumn<Flow>[]>(() => [
+    { id: "nome", label: "Nome", value: (f) => f.name },
+    { id: "descricao", label: "Descrição", value: (f) => f.description },
+    { id: "categorias", label: "Categorias Vinculadas", value: (f) => (f.trigger_categories || []).join(", ") },
+    { id: "status", label: "Status", value: (f) => (f.is_active ? "Ativo" : "Inativo") },
+  ], []);
+  const tabela = useTableColumns("fluxos-atendimento", colunas, flows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "fluxos-atendimento", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <>
       <Card>
@@ -158,18 +174,23 @@ export function FlowList({ onSelectFlow, selectedFlowId }: Props) {
               Nenhum fluxo cadastrado. Crie o primeiro fluxo para começar.
             </p>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName="tipos-de-fluxo" semColunas count={tabela.filteredRows.length} />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Nome</TableHead>
-                  <TableHead>Descrição</TableHead>
-                  <TableHead>Categorias Vinculadas</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{th("nome")}</TableHead>
+                  <TableHead>{th("descricao")}</TableHead>
+                  <TableHead>{th("categorias")}</TableHead>
+                  <TableHead>{th("status")}</TableHead>
                   <TableHead className="w-[120px]">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {flows.map((flow) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="text-center py-6 text-sm text-muted-foreground">Nenhum fluxo com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((flow) => (
                   <TableRow
                     key={flow.id}
                     className={`cursor-pointer ${selectedFlowId === flow.id ? "bg-accent" : ""}`}
@@ -221,6 +242,8 @@ export function FlowList({ onSelectFlow, selectedFlowId }: Props) {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>

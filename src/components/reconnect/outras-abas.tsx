@@ -21,6 +21,12 @@ import { destinosCliente, motivoSemEnvioCliente, logRc, rc, upsertEmBlocos, useR
 import { Crit } from "./painel-tab";
 import { UnificacaoEmpresas } from "./unificacao-empresas";
 import { HistoricoNotificacoes } from "./historico-notificacoes";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 const fmt = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
 const fmtCurto = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -381,6 +387,15 @@ export function RecuperadosTab({ recovered }: { recovered: RcRecovered[] }) {
     return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 12);
   }, [recovered]);
   const max = Math.max(1, ...porSemana.map(([, n]) => n));
+  const colunas = useMemo<TableColumn<RcRecovered>[]>(() => [
+    { id: "quando", label: "Recuperado em", kind: "date", value: (r) => fmt(r.recovered_at), range: (r) => String(r.recovered_at ?? "").slice(0, 10) },
+    { id: "placa", label: "Placa", value: (r) => r.plate },
+    { id: "cliente", label: "Cliente", value: (r) => r.client_name },
+    { id: "dias", label: "Estava sem comunicação", kind: "number", value: (r) => r.last_days_offline },
+  ], []);
+  const tabela = useTableColumns("reconnect-recuperados", colunas, recovered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "reconnect-recuperados", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_2fr]">
       <Card>
@@ -393,10 +408,12 @@ export function RecuperadosTab({ recovered }: { recovered: RcRecovered[] }) {
         </CardContent>
       </Card>
       <Card>
+        <div className="p-2"><TableToolbar state={tabela} fileName="reconnect-recuperados" semColunas count={tabela.filteredRows.length} /></div>
         <Table>
-          <TableHeader><TableRow><TableHead>Recuperado em</TableHead><TableHead>Placa</TableHead><TableHead>Cliente</TableHead><TableHead>Estava sem comunicação</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{th("quando")}</TableHead><TableHead>{th("placa")}</TableHead><TableHead>{th("cliente")}</TableHead><TableHead>{th("dias")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {recovered.slice(0, 500).map((r) => (
+            {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={4} className="text-center text-xs text-muted-foreground">Nenhum veículo recuperado{recovered.length ? " com esses filtros" : ""}.</TableCell></TableRow>}
+            {paginacao.linhas.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="text-xs">{fmt(r.recovered_at)}</TableCell>
                 <TableCell className="font-mono">{r.plate}</TableCell>
@@ -406,6 +423,7 @@ export function RecuperadosTab({ recovered }: { recovered: RcRecovered[] }) {
             ))}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </Card>
     </div>
   );

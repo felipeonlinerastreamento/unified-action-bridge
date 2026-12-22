@@ -56,6 +56,12 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Checkbox } from "@/components/ui/checkbox";
 import { lerTodasAsPaginas, telefonesRemovidos } from "@/lib/empresa-telefones";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 const PLAN_TIERS = ["Prime", "Plus", "Core"] as const;
 
@@ -630,6 +636,17 @@ function EmpresasPage() {
     );
   });
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "nome", label: "Nome", value: (c) => c.name },
+    { id: "cnpj", label: "CNPJ", value: (c) => c.cnpj || "" },
+    { id: "plano", label: "Plano", value: (c) => c.plan_tier || "" },
+    { id: "segmento", label: "Segmento", value: (c) => c.segmento || "" },
+    { id: "emails", label: "E-mails", value: (c) => (c.emails || []).join(", ") },
+  ], []);
+  const tabela = useTableColumns<any>("empresas", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "empresas", resetKeys: [tabela.filters, searchTerm, aba] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   if (authLoading || !isAuthenticated) return null;
 
   return (
@@ -682,14 +699,19 @@ function EmpresasPage() {
           />
         </div>
 
+        {hasSearch && (
+          <TableToolbar state={tabela} fileName="empresas" semColunas count={tabela.filteredRows.length}>
+            <div className="mr-auto flex items-center gap-4 text-xs">{th("plano")}{th("segmento")}</div>
+          </TableToolbar>
+        )}
         <Card>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>CNPJ</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("cnpj")}</TableHead>
                 
-                <TableHead>E-mails</TableHead>
+                <TableHead>{th("emails")}</TableHead>
                 <TableHead className="w-24">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -701,14 +723,14 @@ function EmpresasPage() {
                     Use o campo de busca acima para consultar empresas.
                   </TableCell>
                 </TableRow>
-              ) : filtered.length === 0 ? (
+              ) : tabela.filteredRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
                     {isLoading ? "Carregando..." : "Nenhuma empresa encontrada"}
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((company) => {
+                paginacao.linhas.map((company: any) => {
                   return (
                     <TableRow key={company.id}>
                       <TableCell className="font-medium">
@@ -775,6 +797,7 @@ function EmpresasPage() {
               )}
             </TableBody>
           </Table>
+          {hasSearch && <TablePagination state={paginacao} />}
         </Card>
       </div>
 

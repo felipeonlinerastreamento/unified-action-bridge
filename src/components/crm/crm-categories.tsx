@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { Plus, Edit, Trash2, Loader2, Tag, Search } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const brl = (v: any) => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -99,6 +105,17 @@ export function CrmCategories() {
     cat.description?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "produto", label: "Produto", value: (c) => c.name },
+    { id: "descricao", label: "Descrição", value: (c) => c.description },
+    { id: "minimo", label: "Valor mínimo", value: (c) => (c.valor_minimo != null ? Number(c.valor_minimo) : null), kind: "number" },
+    { id: "ideal", label: "Valor ideal", value: (c) => (c.valor_ideal != null ? Number(c.valor_ideal) : null), kind: "number" },
+    { id: "situacao", label: "Situação", value: (c) => (c.ativo === false ? "Inativo" : "Ativo") },
+  ], []);
+  const tabela = useTableColumns("crm-produtos", colunas, filteredCategories);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "crm-produtos", resetKeys: [tabela.filters, searchTerm] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -112,23 +129,24 @@ export function CrmCategories() {
           />
         </div>
         <p className="text-sm text-muted-foreground">
-          {filteredCategories.length} produto(s)
+          {tabela.filteredRows.length} produto(s)
         </p>
         <Button onClick={openNew} size="sm">
           <Plus className="h-4 w-4 mr-1" /> Novo produto
         </Button>
       </div>
 
+      <TableToolbar state={tabela} fileName="crm-produtos" semColunas />
       <Card>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Produto</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead className="text-right">Valor mínimo</TableHead>
-                <TableHead className="text-right">Valor ideal</TableHead>
-                <TableHead>Situação</TableHead>
+                <TableHead>{th("produto")}</TableHead>
+                <TableHead>{th("descricao")}</TableHead>
+                <TableHead className="text-right">{th("minimo")}</TableHead>
+                <TableHead className="text-right">{th("ideal")}</TableHead>
+                <TableHead>{th("situacao")}</TableHead>
                 <TableHead className="w-24">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -139,7 +157,7 @@ export function CrmCategories() {
                     <Loader2 className="h-5 w-5 animate-spin mx-auto" />
                   </TableCell>
                 </TableRow>
-              ) : filteredCategories.length === 0 ? (
+              ) : tabela.filteredRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                     <Tag className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -147,7 +165,7 @@ export function CrmCategories() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredCategories.map((cat: any) => (
+                paginacao.linhas.map((cat: any) => (
                   <TableRow key={cat.id}>
                     <TableCell className="font-medium">{cat.name}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">{cat.description || "—"}</TableCell>
@@ -175,6 +193,7 @@ export function CrmCategories() {
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
 

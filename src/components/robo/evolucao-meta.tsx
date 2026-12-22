@@ -7,6 +7,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { META_PADRAO, coberturaPorAssunto, evolucaoSemanal, resumoAvaliacoes, type LogRobo } from "@/lib/bot-meta";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 const db = supabase as any;
 const SEMANAS = 12;
@@ -46,6 +52,30 @@ export function EvolucaoMeta() {
   const atual = semanas[semanas.length - 1];
   const anterior = semanas[semanas.length - 2];
   const cfg: ChartConfig = { pct: { label: "Robô resolveu (%)", color: "hsl(var(--primary))" } };
+
+  const semanasDesc = useMemo(() => [...semanas].reverse(), [semanas]);
+  type LinhaSemana = (typeof semanas)[number];
+  const colSemanas = useMemo<TableColumn<LinhaSemana>[]>(() => [
+    { id: "semana", label: "Semana", kind: "date", value: (s) => s.semana.split("-").reverse().join("/"), range: (s) => s.semana },
+    { id: "avaliadas", label: "Avaliadas", kind: "number", value: (s) => s.avaliadas },
+    { id: "resolvidas", label: "Resolvidas", kind: "number", value: (s) => s.resolvidas },
+    { id: "padrao", label: "Resp. padrão", kind: "number", value: (s) => s.padrao },
+    { id: "semAssunto", label: "Não entendeu", kind: "number", value: (s) => s.semAssunto },
+    { id: "chamou", label: "Chamou alguém", kind: "number", value: (s) => s.chamouOperador },
+    { id: "pct", label: "%", kind: "number", value: (s) => s.pct },
+  ], []);
+  const tSemanas = useTableColumns("robo-meta-semanas", colSemanas, semanasDesc);
+  const pSemanas = usePagination(tSemanas.filteredRows, { storageKey: "robo-meta-semanas", resetKeys: [tSemanas.filters] });
+  const thS = (id: string) => <ColumnFilterHeader column={colSemanas.find((c) => c.id === id)!} state={tSemanas} />;
+  type LinhaAssunto = (typeof ultimas4)[number];
+  const colAssuntos = useMemo<TableColumn<LinhaAssunto>[]>(() => [
+    { id: "assunto", label: "Assunto", value: (a) => a.assunto },
+    { id: "qtd", label: "Mensagens", kind: "number", value: (a) => a.qtd },
+    { id: "pct", label: "%", kind: "number", value: (a) => a.pct },
+  ], []);
+  const tAssuntos = useTableColumns("robo-meta-assuntos", colAssuntos, ultimas4);
+  const pAssuntos = usePagination(tAssuntos.filteredRows, { storageKey: "robo-meta-assuntos", resetKeys: [tAssuntos.filters] });
+  const thA = (id: string) => <ColumnFilterHeader column={colAssuntos.find((c) => c.id === id)!} state={tAssuntos} />;
 
   if (isLoading) return <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Calculando…</div>;
 
@@ -96,10 +126,13 @@ export function EvolucaoMeta() {
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Por semana</CardTitle></CardHeader>
-          <CardContent>
+          <CardContent className="space-y-2">
+            <TableToolbar state={tSemanas} fileName="robo-meta-por-semana" semColunas count={tSemanas.filteredRows.length} />
             <Table>
-              <TableHeader><TableRow><TableHead>Semana</TableHead><TableHead className="text-right">Avaliadas</TableHead><TableHead className="text-right">Resolvidas</TableHead><TableHead className="text-right">Resp. padrão</TableHead><TableHead className="text-right">Não entendeu</TableHead><TableHead className="text-right">Chamou alguém</TableHead><TableHead className="text-right">%</TableHead></TableRow></TableHeader>
-              <TableBody>{[...semanas].reverse().map((s) => (
+              <TableHeader><TableRow><TableHead>{thS("semana")}</TableHead><TableHead className="text-right">{thS("avaliadas")}</TableHead><TableHead className="text-right">{thS("resolvidas")}</TableHead><TableHead className="text-right">{thS("padrao")}</TableHead><TableHead className="text-right">{thS("semAssunto")}</TableHead><TableHead className="text-right">{thS("chamou")}</TableHead><TableHead className="text-right">{thS("pct")}</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {tSemanas.filteredRows.length === 0 && <TableRow><TableCell colSpan={7} className="text-center text-xs text-muted-foreground">Sem semanas para mostrar.</TableCell></TableRow>}
+                {pSemanas.linhas.map((s) => (
                 <TableRow key={s.semana}>
                   <TableCell className="text-xs">{s.semana.split("-").reverse().join("/")}</TableCell>
                   <TableCell className="text-right text-xs">{s.avaliadas}</TableCell>
@@ -110,21 +143,26 @@ export function EvolucaoMeta() {
                   <TableCell className={`text-right text-xs font-semibold ${s.pct >= META_PADRAO ? "text-emerald-600" : ""}`}>{s.pct}%</TableCell>
                 </TableRow>))}</TableBody>
             </Table>
+            <TablePagination state={pSemanas} />
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">O que o robô cobre (últimas 4 semanas)</CardTitle>
             <CardDescription>"Não entendeu" e "Resposta padrão" são o espaço para novos assuntos.</CardDescription></CardHeader>
-          <CardContent>
+          <CardContent className="space-y-2">
+            <TableToolbar state={tAssuntos} fileName="robo-cobertura-assuntos" semColunas count={tAssuntos.filteredRows.length} />
             <Table>
-              <TableHeader><TableRow><TableHead>Assunto</TableHead><TableHead className="text-right">Mensagens</TableHead><TableHead className="text-right">%</TableHead></TableRow></TableHeader>
-              <TableBody>{ultimas4.map((a) => (
+              <TableHeader><TableRow><TableHead>{thA("assunto")}</TableHead><TableHead className="text-right">{thA("qtd")}</TableHead><TableHead className="text-right">{thA("pct")}</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {tAssuntos.filteredRows.length === 0 && <TableRow><TableCell colSpan={3} className="text-center text-xs text-muted-foreground">Sem mensagens nas últimas 4 semanas.</TableCell></TableRow>}
+                {pAssuntos.linhas.map((a) => (
                 <TableRow key={a.assunto}>
                   <TableCell className={`text-xs ${a.assunto === "Não entendeu" || a.assunto.startsWith("Dúvida") ? "text-amber-700" : ""}`}>{a.assunto}</TableCell>
                   <TableCell className="text-right text-xs">{a.qtd}</TableCell>
                   <TableCell className="text-right text-xs">{a.pct}%</TableCell>
                 </TableRow>))}</TableBody>
             </Table>
+            <TablePagination state={pAssuntos} />
           </CardContent>
         </Card>
       </div>

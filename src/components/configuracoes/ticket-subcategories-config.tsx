@@ -23,6 +23,12 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { Plus, Pencil, Trash2, ListTree, Loader2, Package } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -108,6 +114,16 @@ export function TicketSubcategoriesConfig() {
     if (filterCategoryKey === "all") return subcategories;
     return subcategories.filter((s) => s.category_key === filterCategoryKey);
   }, [subcategories, filterCategoryKey]);
+
+  const colunas = useMemo<TableColumn<Subcategory>[]>(() => [
+    { id: "categoria", label: "Categoria", value: (s) => s.category_label || s.category_key },
+    { id: "subitem", label: "Sub-item", value: (s) => s.name },
+    { id: "descricao", label: "Descrição", value: (s) => s.description || null },
+    { id: "ativo", label: "Ativo", value: (s) => (s.is_active ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns("config-subitens-chamado", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-subitens-chamado", resetKeys: [tabela.filters, filterCategoryKey] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const resetForm = () => {
     setEditing(null);
@@ -250,19 +266,23 @@ export function TicketSubcategoriesConfig() {
           <div className="text-center py-6 text-sm text-muted-foreground">
             Nenhum sub-item cadastrado{filterCategoryKey !== "all" ? " para esta categoria" : ""}.
           </div>
-        ) : (
+        ) : (<div className="space-y-2">
+          <TableToolbar state={tabela} fileName="subitens-chamado" semColunas count={tabela.filteredRows.length} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Categoria</TableHead>
-                <TableHead>Sub-item</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead>Ativo</TableHead>
+                <TableHead>{th("categoria")}</TableHead>
+                <TableHead>{th("subitem")}</TableHead>
+                <TableHead>{th("descricao")}</TableHead>
+                <TableHead>{th("ativo")}</TableHead>
                 {isAdmin && <TableHead className="w-[100px]">Ações</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((s) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={isAdmin ? 5 : 4} className="text-center py-6 text-sm text-muted-foreground">Nenhum sub-item com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((s) => (
                 <TableRow key={s.id}>
                   <TableCell>
                     <Badge variant="outline">{s.category_label || s.category_key}</Badge>
@@ -317,7 +337,8 @@ export function TicketSubcategoriesConfig() {
               ))}
             </TableBody>
           </Table>
-        )}
+          <TablePagination state={paginacao} />
+        </div>)}
       </CardContent>
 
       <Dialog

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +21,12 @@ import {
   getLatestAiManagerReport,
 } from "@/lib/ai-manager.functions";
 import { ManagerInstructionsCard } from "./manager-instructions-card";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 function riskBadge(risk: string) {
   if (risk === "alto") return <Badge variant="destructive">Alto</Badge>;
@@ -78,6 +84,21 @@ export function CustomerAnalysisView() {
   const payload = (report?.payload as { aggregate: Aggregate; ai: AiPart } | undefined);
   const agg = payload?.aggregate;
   const ai = payload?.ai;
+
+  type TopCliente = Aggregate["topCustomers"][number];
+  const topClientes = useMemo(() => agg?.topCustomers ?? [], [agg]);
+  const colunas = useMemo<TableColumn<TopCliente>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (c) => c.name },
+    { id: "d30", label: "30d", value: (c) => c.ticketsLast30, kind: "number" },
+    { id: "d60", label: "60d", value: (c) => c.ticketsLast60, kind: "number" },
+    { id: "d90", label: "90d", value: (c) => c.ticketsLast90, kind: "number" },
+    { id: "reab", label: "Reab.", value: (c) => c.reopened, kind: "number" },
+    { id: "csat", label: "CSAT", value: (c) => (c.avgCsat == null ? null : Number(c.avgCsat.toFixed(1))), kind: "number" },
+    { id: "categoria", label: "Top categoria", value: (c) => c.topCategory || null },
+  ], []);
+  const tabela = useTableColumns("ia-clientes-top", colunas, topClientes);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ia-clientes-top", resetKeys: [tabela.filters, topClientes] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const generatedAt = report?.generated_at ? new Date(report.generated_at) : null;
 
@@ -172,21 +193,22 @@ export function CustomerAnalysisView() {
           {/* Top clientes */}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">Clientes com mais chamados</CardTitle></CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
+              <TableToolbar state={tabela} fileName="clientes-mais-chamados" semColunas count={tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead className="text-center">30d</TableHead>
-                    <TableHead className="text-center">60d</TableHead>
-                    <TableHead className="text-center">90d</TableHead>
-                    <TableHead className="text-center">Reab.</TableHead>
-                    <TableHead className="text-center">CSAT</TableHead>
-                    <TableHead>Top categoria</TableHead>
+                    <TableHead>{th("cliente")}</TableHead>
+                    <TableHead className="text-center">{th("d30")}</TableHead>
+                    <TableHead className="text-center">{th("d60")}</TableHead>
+                    <TableHead className="text-center">{th("d90")}</TableHead>
+                    <TableHead className="text-center">{th("reab")}</TableHead>
+                    <TableHead className="text-center">{th("csat")}</TableHead>
+                    <TableHead>{th("categoria")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {agg.topCustomers.slice(0, 15).map((c) => (
+                  {paginacao.linhas.map((c) => (
                     <TableRow key={c.phone}>
                       <TableCell className="font-medium">{c.name}</TableCell>
                       <TableCell className="text-center">{c.ticketsLast30}</TableCell>
@@ -197,11 +219,12 @@ export function CustomerAnalysisView() {
                       <TableCell className="text-sm text-muted-foreground">{c.topCategory || "—"}</TableCell>
                     </TableRow>
                   ))}
-                  {agg.topCustomers.length === 0 && (
-                    <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Sem dados no período</TableCell></TableRow>
+                  {tabela.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">{agg.topCustomers.length === 0 ? "Sem dados no período" : "Nenhum cliente com esses filtros"}</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacao} />
             </CardContent>
           </Card>
 

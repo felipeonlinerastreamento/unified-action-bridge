@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { withBrazilianDdi } from "@/lib/chat-utils";
@@ -18,6 +18,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { ContactChatActions } from "@/components/contatos/contact-chat-actions";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import {
   Search, UserPlus, Building2, Loader2, Trash2, Edit, Users, Phone, Check, ChevronsUpDown,
 } from "lucide-react";
@@ -142,6 +148,17 @@ export function SubClientsAdmin() {
     );
   });
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "nome", label: "Nome", value: (s) => s.name },
+    { id: "telefone", label: "Telefone", value: (s) => s.phone },
+    { id: "email", label: "E-mail", value: (s) => s.email || "" },
+    { id: "empresa", label: "Empresa", value: (s) => (s.companies as any)?.name || "" },
+    { id: "obs", label: "Observações", value: (s) => s.notes || "" },
+  ], []);
+  const tabela = useTableColumns<any>("contatos-sub-clientes", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "contatos-sub-clientes", resetKeys: [tabela.filters, search] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
@@ -163,16 +180,17 @@ export function SubClientsAdmin() {
         />
       </div>
 
+      <TableToolbar state={tabela} fileName="sub-clientes" semColunas count={tabela.filteredRows.length} />
       <Card>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Telefone</TableHead>
-                <TableHead>E-mail</TableHead>
-                <TableHead>Empresa</TableHead>
-                <TableHead>Observações</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("telefone")}</TableHead>
+                <TableHead>{th("email")}</TableHead>
+                <TableHead>{th("empresa")}</TableHead>
+                <TableHead>{th("obs")}</TableHead>
                 <TableHead className="w-24">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -183,7 +201,7 @@ export function SubClientsAdmin() {
                     <Loader2 className="h-5 w-5 animate-spin mx-auto" />
                   </TableCell>
                 </TableRow>
-              ) : filtered.length === 0 ? (
+              ) : tabela.filteredRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                     <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -191,7 +209,7 @@ export function SubClientsAdmin() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((sub: any) => (
+                paginacao.linhas.map((sub: any) => (
                   <TableRow key={sub.id}>
                     <TableCell className="font-medium">{sub.name}</TableCell>
                     <TableCell className="font-mono text-sm">{sub.phone}</TableCell>
@@ -228,6 +246,7 @@ export function SubClientsAdmin() {
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
 

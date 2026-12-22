@@ -17,6 +17,12 @@ import {
 } from "lucide-react";
 import { getSystemHealth, saveSystemHealthSettings, listSystemHealthAlerts } from "@/lib/system-health.functions";
 import { exportToCSV } from "./export-utils";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 type Status = "ok" | "warn" | "down" | "unknown";
 
@@ -49,6 +55,44 @@ function formatBytes(bytes: number | null | undefined) {
 function formatDateTime(iso?: string | null) {
   if (!iso) return "—";
   return new Date(iso).toLocaleString("pt-BR");
+}
+
+const statusTxt = (s: string) => STATUS_LABEL[s as Status] ?? s;
+const COL_CRON: TableColumn<any>[] = [
+  { id: "rotina", label: "Rotina", value: (j) => j.jobname },
+  { id: "frequencia", label: "Frequência", value: (j) => j.schedule },
+  { id: "ultima", label: "Última execução", kind: "date", value: (j) => formatDateTime(j.last_run), range: (j) => (j.last_run ? String(j.last_run).slice(0, 10) : null) },
+  { id: "resultado", label: "Resultado", value: (j) => statusTxt(!j.last_status ? "unknown" : j.last_status === "succeeded" ? "ok" : "down") },
+  { id: "falhas", label: "Falhas 24h", kind: "number", value: (j) => j.failures_24h ?? 0 },
+];
+const COL_INTEG: TableColumn<any>[] = [
+  { id: "servico", label: "Serviço", value: (i) => i.label },
+  { id: "situacao", label: "Situação", value: (i) => statusTxt(i.status) },
+  { id: "tempo", label: "Tempo de resposta (ms)", kind: "number", value: (i) => i.responseMs ?? null },
+  { id: "detalhe", label: "Detalhe", value: (i) => i.detail },
+];
+const COL_TABELAS: TableColumn<any>[] = [
+  { id: "tabela", label: "Tabela", value: (t) => t.table_name },
+  { id: "tamanho", label: "Tamanho", value: (t) => formatBytes(t.total_bytes) },
+  { id: "registros", label: "Registros", kind: "number", value: (t) => Number(t.live_rows || 0) },
+];
+const COL_LENTAS: TableColumn<any>[] = [
+  { id: "consulta", label: "Consulta", value: (q) => q.query },
+  { id: "execucoes", label: "Execuções", kind: "number", value: (q) => Number(q.calls || 0) },
+  { id: "media", label: "Média (ms)", kind: "number", value: (q) => q.mean_ms },
+];
+const COL_FALHAS: TableColumn<any>[] = [
+  { id: "servico", label: "Serviço/endpoint", value: (f) => f.service },
+  { id: "falhas", label: "Falhas", kind: "number", value: (f) => f.count },
+  { id: "ultimo", label: "Último erro", value: (f) => `${f.lastError ?? ""} · ${formatDateTime(f.lastAt)}` },
+];
+
+/** Filtros por coluna + páginas de 50/100/Todos de uma tabela. */
+function useTabela(chave: string, colunas: TableColumn<any>[], linhas: any[]) {
+  const tabela = useTableColumns<any>(chave, colunas, linhas);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: chave, resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+  return { tabela, paginacao, th };
 }
 
 function SummaryCard({ title, status, value, subtitle, icon: Icon }: {
@@ -119,6 +163,17 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const openAlerts = useMemo(() => (alerts as any[]).filter((a) => a.is_open), [alerts]);
+
+  const cronRows = useMemo<any[]>(() => health?.cron?.rows || [], [health]);
+  const integRows = useMemo<any[]>(() => health?.integrations || [], [health]);
+  const tabelasRows = useMemo<any[]>(() => health?.tables?.rows || [], [health]);
+  const lentasRows = useMemo<any[]>(() => health?.slowQueries?.rows || [], [health]);
+  const falhasRows = useMemo<any[]>(() => health?.failures?.byService || [], [health]);
+  const tCron = useTabela("saude-rotinas", COL_CRON, cronRows);
+  const tInteg = useTabela("saude-integracoes", COL_INTEG, integRows);
+  const tTabelas = useTabela("saude-maiores-tabelas", COL_TABELAS, tabelasRows);
+  const tLentas = useTabela("saude-consultas-lentas", COL_LENTAS, lentasRows);
+  const tFalhas = useTabela("saude-falhas-integracao", COL_FALHAS, falhasRows);
 
   if (isLoading) {
     return (
@@ -261,18 +316,23 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
               Não foi possível ler as rotinas automáticas{health.cron.error ? `: ${health.cron.error}` : "."}
             </div>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tCron.tabela} fileName="rotinas-automaticas" semColunas count={tCron.tabela.filteredRows.length} />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Rotina</TableHead>
-                  <TableHead>Frequência</TableHead>
-                  <TableHead>Última execução</TableHead>
-                  <TableHead>Resultado</TableHead>
-                  <TableHead className="text-right">Falhas 24h</TableHead>
+                  <TableHead>{tCron.th("rotina")}</TableHead>
+                  <TableHead>{tCron.th("frequencia")}</TableHead>
+                  <TableHead>{tCron.th("ultima")}</TableHead>
+                  <TableHead>{tCron.th("resultado")}</TableHead>
+                  <TableHead className="text-right">{tCron.th("falhas")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(health.cron.rows || []).map((j: any) => (
+                {tCron.tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="text-sm text-muted-foreground">Nenhuma rotina encontrada.</TableCell></TableRow>
+                )}
+                {tCron.paginacao.linhas.map((j: any) => (
                   <TableRow key={j.jobid}>
                     <TableCell className="font-medium">{j.jobname}</TableCell>
                     <TableCell className="font-mono text-xs">{j.schedule}</TableCell>
@@ -285,6 +345,8 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={tCron.paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>
@@ -294,18 +356,19 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm flex items-center gap-2"><Plug className="h-4 w-4" /> Integrações externas</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-2">
+          <TableToolbar state={tInteg.tabela} fileName="integracoes-externas" semColunas count={tInteg.tabela.filteredRows.length} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Serviço</TableHead>
-                <TableHead>Situação</TableHead>
-                <TableHead>Tempo de resposta</TableHead>
-                <TableHead>Detalhe</TableHead>
+                <TableHead>{tInteg.th("servico")}</TableHead>
+                <TableHead>{tInteg.th("situacao")}</TableHead>
+                <TableHead>{tInteg.th("tempo")}</TableHead>
+                <TableHead>{tInteg.th("detalhe")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(health.integrations || []).map((i: any) => (
+              {tInteg.paginacao.linhas.map((i: any) => (
                 <TableRow key={i.key}>
                   <TableCell className="font-medium">{i.label}</TableCell>
                   <TableCell><StatusBadge status={i.status} /></TableCell>
@@ -313,11 +376,12 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
                   <TableCell className="text-xs text-muted-foreground">{i.detail}</TableCell>
                 </TableRow>
               ))}
-              {!(health.integrations || []).length && (
+              {!tInteg.tabela.filteredRows.length && (
                 <TableRow><TableCell colSpan={4} className="text-sm text-muted-foreground">Nenhuma integração ativa encontrada.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={tInteg.paginacao} />
         </CardContent>
       </Card>
 
@@ -331,12 +395,17 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
             {health.tables.error ? (
               <div className="text-sm text-destructive">Não foi possível verificar: {health.tables.error}</div>
             ) : (
+              <div className="space-y-2">
+              <TableToolbar state={tTabelas.tabela} fileName="maiores-tabelas" semColunas count={tTabelas.tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
-                  <TableRow><TableHead>Tabela</TableHead><TableHead className="text-right">Tamanho</TableHead><TableHead className="text-right">Registros</TableHead></TableRow>
+                  <TableRow><TableHead>{tTabelas.th("tabela")}</TableHead><TableHead className="text-right">{tTabelas.th("tamanho")}</TableHead><TableHead className="text-right">{tTabelas.th("registros")}</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(health.tables.rows || []).map((t: any) => (
+                  {tTabelas.tabela.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={3} className="text-sm text-muted-foreground">Nenhuma tabela encontrada.</TableCell></TableRow>
+                  )}
+                  {tTabelas.paginacao.linhas.map((t: any) => (
                     <TableRow key={t.table_name}>
                       <TableCell className="font-mono text-xs">{t.table_name}</TableCell>
                       <TableCell className="text-right">{formatBytes(t.total_bytes)}</TableCell>
@@ -345,6 +414,8 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={tTabelas.paginacao} />
+              </div>
             )}
           </CardContent>
         </Card>
@@ -373,12 +444,17 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
               A medição de consultas lentas não está disponível neste banco{health.slowQueries.error ? `: ${health.slowQueries.error}` : "."}
             </div>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tLentas.tabela} fileName="consultas-lentas" semColunas count={tLentas.tabela.filteredRows.length} />
             <Table>
               <TableHeader>
-                <TableRow><TableHead>Consulta</TableHead><TableHead className="text-right">Execuções</TableHead><TableHead className="text-right">Média</TableHead></TableRow>
+                <TableRow><TableHead>{tLentas.th("consulta")}</TableHead><TableHead className="text-right">{tLentas.th("execucoes")}</TableHead><TableHead className="text-right">{tLentas.th("media")}</TableHead></TableRow>
               </TableHeader>
               <TableBody>
-                {(health.slowQueries.rows || []).map((q: any, idx: number) => (
+                {tLentas.tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={3} className="text-sm text-muted-foreground">Nenhuma consulta encontrada.</TableCell></TableRow>
+                )}
+                {tLentas.paginacao.linhas.map((q: any, idx: number) => (
                   <TableRow key={idx}>
                     <TableCell className="font-mono text-[11px] max-w-[520px] truncate">{q.query}</TableCell>
                     <TableCell className="text-right">{Number(q.calls || 0).toLocaleString("pt-BR")}</TableCell>
@@ -387,6 +463,8 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={tLentas.paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>
@@ -396,24 +474,26 @@ export function SystemHealthTab({ isAdmin }: { isAdmin: boolean }) {
         <CardHeader className="pb-2">
           <CardTitle className="text-sm">Falhas de integração (7 dias)</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-2">
+          <TableToolbar state={tFalhas.tabela} fileName="falhas-integracao-7-dias" semColunas count={tFalhas.tabela.filteredRows.length} />
           <Table>
             <TableHeader>
-              <TableRow><TableHead>Serviço/endpoint</TableHead><TableHead className="text-right">Falhas</TableHead><TableHead>Último erro</TableHead></TableRow>
+              <TableRow><TableHead>{tFalhas.th("servico")}</TableHead><TableHead className="text-right">{tFalhas.th("falhas")}</TableHead><TableHead>{tFalhas.th("ultimo")}</TableHead></TableRow>
             </TableHeader>
             <TableBody>
-              {(health.failures.byService || []).map((f: any) => (
+              {tFalhas.paginacao.linhas.map((f: any) => (
                 <TableRow key={f.service}>
                   <TableCell className="font-mono text-xs">{f.service}</TableCell>
                   <TableCell className="text-right">{f.count}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">{f.lastError} · {formatDateTime(f.lastAt)}</TableCell>
                 </TableRow>
               ))}
-              {!(health.failures.byService || []).length && (
+              {!tFalhas.tabela.filteredRows.length && (
                 <TableRow><TableCell colSpan={3} className="text-sm text-muted-foreground">Nenhuma falha registrada no período.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={tFalhas.paginacao} />
         </CardContent>
       </Card>
 

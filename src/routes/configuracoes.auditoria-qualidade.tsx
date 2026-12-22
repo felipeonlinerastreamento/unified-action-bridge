@@ -20,6 +20,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CRITERIOS_PADRAO, type Criterio } from "@/lib/auditoria-qualidade";
 import { auditarConversasFn, conversaAuditadaFn } from "@/lib/auditoria-qualidade.functions";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/configuracoes/auditoria-qualidade")({
   head: () => ({ meta: [{ title: "Auditoria de qualidade | Gestão Online" }] }),
@@ -97,7 +103,7 @@ function Resultados() {
       const nf = notaFinal(a);
       if (nf == null) continue;
       const k = a.operador_id ?? "—";
-      const r = m.get(k) ?? { id: k, n: 0, soma: 0, baixas: 0, crit: {} };
+      const r = m.get(k) ?? { id: k, n: 0, soma: 0, baixas: 0, crit: {} as Record<string, { s: number; n: number }> };
       r.n++; r.soma += Number(nf); if (nf < 6) r.baixas++;
       for (const c of criterios) { const v = a.notas?.[c.id]; if (typeof v === "number") { r.crit[c.id] = r.crit[c.id] ?? { s: 0, n: 0 }; r.crit[c.id].s += v; r.crit[c.id].n++; } }
       m.set(k, r);
@@ -105,6 +111,31 @@ function Resultados() {
     return [...m.values()].sort((a, b) => b.soma / b.n - a.soma / a.n);
   }, [lista, criterios]);
   const media = lista.length ? lista.reduce((s, a) => s + Number(notaFinal(a) ?? 0), 0) / lista.filter((a) => notaFinal(a) != null).length : null;
+
+  type LinhaOp = (typeof porOperador)[number];
+  const colunasOp = useMemo<TableColumn<LinhaOp>[]>(() => [
+    { id: "operador", label: "Operador", value: (o) => nomes.get(o.id) ?? "Sem operador" },
+    { id: "conversas", label: "Conversas", value: (o) => o.n, kind: "number" },
+    { id: "nota", label: "Nota", value: (o) => Number((o.soma / o.n).toFixed(1)), kind: "number" },
+    ...criterios.map((c): TableColumn<LinhaOp> => ({ id: `crit_${c.id}`, label: c.nome, value: (o) => { const x = o.crit[c.id]; return x ? Number((x.s / x.n).toFixed(1)) : null; }, kind: "number" })),
+    { id: "baixas", label: "Abaixo de 6", value: (o) => o.baixas, kind: "number" },
+  ], [nomes, criterios]);
+  const tabelaOp = useTableColumns("auditoria-por-operador", colunasOp, porOperador);
+  const paginacaoOp = usePagination(tabelaOp.filteredRows, { storageKey: "auditoria-por-operador", resetKeys: [tabelaOp.filters, dias] });
+  const thOp = (id: string) => <ColumnFilterHeader column={colunasOp.find((c) => c.id === id)!} state={tabelaOp} />;
+
+  const ordenada = useMemo(() => [...filtrada].sort((a, b) => Number(notaFinal(a) ?? 99) - Number(notaFinal(b) ?? 99)), [filtrada]);
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "encerrada", label: "Encerrada", value: (a) => dataHora(a.encerrada_em), kind: "date", range: (a) => (a.encerrada_em ? new Date(a.encerrada_em).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) : null) },
+    { id: "operador", label: "Operador", value: (a) => nomes.get(a.operador_id) ?? "" },
+    { id: "contato", label: "Contato", value: (a) => a.contato },
+    { id: "setor", label: "Setor", value: (a) => a.setor },
+    { id: "nota", label: "Nota", value: (a) => notaFinal(a), kind: "number" },
+    { id: "resumo", label: "Resumo", value: (a) => a.resumo },
+  ], [nomes]);
+  const tabela = useTableColumns("auditoria-conversas", colunas, ordenada);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "auditoria-conversas", resetKeys: [tabela.filters, dias, operador] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const rodar = async () => {
     setBusy(true);
@@ -136,11 +167,12 @@ function Resultados() {
       {porOperador.length > 0 && (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">Por operador</CardTitle><CardDescription>Média de 0 a 10 por critério. Clique para ver só as conversas do operador.</CardDescription></CardHeader>
-          <CardContent className="overflow-x-auto">
+          <CardContent className="overflow-x-auto space-y-2">
+            <TableToolbar state={tabelaOp} fileName="auditoria-por-operador" count={tabelaOp.filteredRows.length} semColunas />
             <Table>
-              <TableHeader><TableRow><TableHead>Operador</TableHead><TableHead className="text-right">Conversas</TableHead><TableHead className="text-right">Nota</TableHead>
-                {criterios.map((c) => <TableHead key={c.id} className="text-right text-xs">{c.nome}</TableHead>)}<TableHead className="text-right">Abaixo de 6</TableHead></TableRow></TableHeader>
-              <TableBody>{porOperador.map((o) => (
+              <TableHeader><TableRow><TableHead>{thOp("operador")}</TableHead><TableHead className="text-right">{thOp("conversas")}</TableHead><TableHead className="text-right">{thOp("nota")}</TableHead>
+                {criterios.map((c) => <TableHead key={c.id} className="text-right text-xs">{thOp(`crit_${c.id}`)}</TableHead>)}<TableHead className="text-right">{thOp("baixas")}</TableHead></TableRow></TableHeader>
+              <TableBody>{tabelaOp.filteredRows.length === 0 && <TableRow><TableCell colSpan={criterios.length + 4} className="text-center text-sm text-muted-foreground py-6">Nenhum operador com esses filtros.</TableCell></TableRow>}{paginacaoOp.linhas.map((o) => (
                 <TableRow key={o.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setOperador(o.id)}>
                   <TableCell className="font-medium">{nomes.get(o.id) ?? "Sem operador"}</TableCell>
                   <TableCell className="text-right">{o.n}</TableCell>
@@ -149,6 +181,7 @@ function Resultados() {
                   <TableCell className="text-right">{o.baixas}</TableCell>
                 </TableRow>))}</TableBody>
             </Table>
+            <TablePagination state={paginacaoOp} />
           </CardContent>
         </Card>
       )}
@@ -157,9 +190,11 @@ function Resultados() {
         <CardHeader className="pb-2"><CardTitle className="text-sm">Conversas auditadas</CardTitle><CardDescription>As mais baixas pedem revisão. Abra para ver as notas, os trechos e corrigir a nota se a IA errou.</CardDescription></CardHeader>
         <CardContent>
           {isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : !filtrada.length ? <p className="text-sm text-muted-foreground">Nenhuma conversa auditada no período. Clique em "Auditar conversas do período".</p> : (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName="auditoria-conversas" count={tabela.filteredRows.length} semColunas />
             <Table>
-              <TableHeader><TableRow><TableHead>Encerrada</TableHead><TableHead>Operador</TableHead><TableHead>Contato</TableHead><TableHead>Setor</TableHead><TableHead className="text-right">Nota</TableHead><TableHead>Resumo</TableHead></TableRow></TableHeader>
-              <TableBody>{[...filtrada].sort((a, b) => Number(notaFinal(a) ?? 99) - Number(notaFinal(b) ?? 99)).map((a) => (
+              <TableHeader><TableRow><TableHead>{th("encerrada")}</TableHead><TableHead>{th("operador")}</TableHead><TableHead>{th("contato")}</TableHead><TableHead>{th("setor")}</TableHead><TableHead className="text-right">{th("nota")}</TableHead><TableHead>{th("resumo")}</TableHead></TableRow></TableHeader>
+              <TableBody>{tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhuma conversa com esses filtros.</TableCell></TableRow>}{paginacao.linhas.map((a) => (
                 <TableRow key={a.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setAberta(a)}>
                   <TableCell className="whitespace-nowrap text-xs">{dataHora(a.encerrada_em)}</TableCell>
                   <TableCell className="text-xs">{nomes.get(a.operador_id) ?? "—"}</TableCell>
@@ -169,6 +204,8 @@ function Resultados() {
                   <TableCell className="max-w-[420px] truncate text-xs text-muted-foreground">{a.resumo}</TableCell>
                 </TableRow>))}</TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>

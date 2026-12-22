@@ -16,6 +16,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { aggregateEntries, DEFAULT_GAMIF_SETTINGS, type GamifSettings } from "@/lib/gamif-rules";
 import { gerarAnaliseGamificacao } from "@/lib/gamif-ai.functions";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import { useGamifSettings, useMyUserId, useRanking, useSectors, fmtDate, fmtDateTime, DUEL_STATUS, MD_CLASS } from "./gamif-data";
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -49,6 +55,18 @@ export function Relatorios() {
   const total = rows.reduce((a, r) => ({ coins: a.coins + r.coins, xp: a.xp + r.xp, count: a.count + r.count }), { coins: 0, xp: 0, count: 0 });
   const redeemed = redemptions.filter((r) => r.status !== "recusado").reduce((a, r) => a + r.cost_coins, 0);
   const header = { pessoa: "Colaborador", setor: "Setor", metrica: "Métrica", origem: "Origem" }[group];
+  type LinhaR = (typeof rows)[number];
+  const colunasR = useMemo<TableColumn<LinhaR>[]>(() => [
+    { id: "key", label: header, value: (r) => r.key },
+    { id: "count", label: "Lançamentos", kind: "number", value: (r) => r.count },
+    { id: "earned", label: "Ganhas", kind: "number", value: (r) => r.earned },
+    { id: "spent", label: "Perdidas", kind: "number", value: (r) => r.spent },
+    { id: "coins", label: "Saldo", kind: "number", value: (r) => r.coins },
+    { id: "xp", label: "XP", kind: "number", value: (r) => r.xp },
+  ], [header]);
+  const tabelaR = useTableColumns("gamif-relatorios", colunasR, rows);
+  const paginacaoR = usePagination(tabelaR.filteredRows, { storageKey: "gamif-relatorios", resetKeys: [tabelaR.filters, group, from, to] });
+  const thR = (id: string) => <ColumnFilterHeader column={colunasR.find((c) => c.id === id)!} state={tabelaR} />;
 
   const exportXlsx = async () => {
     if (!rows.length) return toast.error("Sem dados para exportar");
@@ -76,16 +94,18 @@ export function Relatorios() {
         <Kpi label="XP no período" value={total.xp} />
         <Kpi label="Moedas em resgates" value={redeemed} />
       </div>
-      <Card><CardContent className="pt-4">
+      <Card><CardContent className="pt-4 space-y-2">
+        <TableToolbar state={tabelaR} fileName={`gamificacao-${group}`} semColunas count={tabelaR.filteredRows.length} />
         <Table>
-          <TableHeader><TableRow><TableHead>{header}</TableHead><TableHead className="text-right">Lançamentos</TableHead><TableHead className="text-right">Ganhas</TableHead><TableHead className="text-right">Perdidas</TableHead><TableHead className="text-right">Saldo</TableHead><TableHead className="text-right">XP</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{thR("key")}</TableHead><TableHead className="text-right">{thR("count")}</TableHead><TableHead className="text-right">{thR("earned")}</TableHead><TableHead className="text-right">{thR("spent")}</TableHead><TableHead className="text-right">{thR("coins")}</TableHead><TableHead className="text-right">{thR("xp")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">Sem lançamentos no período.</TableCell></TableRow>}
-            {rows.map((r) => (
+            {tabelaR.filteredRows.length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">{rows.length === 0 ? "Sem lançamentos no período." : "Nenhuma linha com esses filtros."}</TableCell></TableRow>}
+            {paginacaoR.linhas.map((r) => (
               <TableRow key={r.key}><TableCell>{r.key}</TableCell><TableCell className="text-right">{r.count}</TableCell><TableCell className="text-right">{r.earned}</TableCell><TableCell className="text-right">{r.spent}</TableCell><TableCell className="text-right font-medium">{r.coins}</TableCell><TableCell className="text-right">{r.xp}</TableCell></TableRow>
             ))}
           </TableBody>
         </Table>
+        <TablePagination state={paginacaoR} />
       </CardContent></Card>
     </div>
   );
@@ -290,14 +310,25 @@ export function Auditoria() {
   const name = (id: string | null) => users.find((u) => u.user_id === id)?.name ?? (id ? "Usuário removido" : "Sistema");
   const term = q.trim().toLowerCase();
   const list = term ? data.filter((r) => `${r.action} ${r.entity ?? ""} ${name(r.actor_id)} ${JSON.stringify(r.details)}`.toLowerCase().includes(term)) : data;
+  type LinhaA = (typeof data)[number];
+  const colunasA = useMemo<TableColumn<LinhaA>[]>(() => [
+    { id: "quando", label: "Quando", kind: "date", value: (r) => fmtDateTime(r.created_at), range: (r) => String(r.created_at ?? "").slice(0, 10) },
+    { id: "quem", label: "Quem", value: (r) => users.find((u) => u.user_id === r.actor_id)?.name ?? (r.actor_id ? "Usuário removido" : "Sistema") },
+    { id: "acao", label: "Ação", value: (r) => r.action },
+    { id: "detalhes", label: "Detalhes", value: (r) => `${r.entity ?? ""} ${JSON.stringify(r.details) === "{}" ? "" : JSON.stringify(r.details)}`.trim() },
+  ], [users]);
+  const tabelaA = useTableColumns("gamif-auditoria", colunasA, list);
+  const paginacaoA = usePagination(tabelaA.filteredRows, { storageKey: "gamif-auditoria", resetKeys: [tabelaA.filters, q] });
+  const thA = (id: string) => <ColumnFilterHeader column={colunasA.find((c) => c.id === id)!} state={tabelaA} />;
   return (
     <Card><CardContent className="space-y-3 pt-4">
       <Input placeholder="Filtrar por ação, pessoa ou detalhe" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" />
+      <TableToolbar state={tabelaA} fileName="gamificacao-auditoria" semColunas count={tabelaA.filteredRows.length} />
       <Table>
-        <TableHeader><TableRow><TableHead>Quando</TableHead><TableHead>Quem</TableHead><TableHead>Ação</TableHead><TableHead>Detalhes</TableHead></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHead>{thA("quando")}</TableHead><TableHead>{thA("quem")}</TableHead><TableHead>{thA("acao")}</TableHead><TableHead>{thA("detalhes")}</TableHead></TableRow></TableHeader>
         <TableBody>
-          {list.length === 0 && <TableRow><TableCell colSpan={4} className="text-muted-foreground">Nenhum registro.</TableCell></TableRow>}
-          {list.map((r) => (
+          {tabelaA.filteredRows.length === 0 && <TableRow><TableCell colSpan={4} className="text-muted-foreground">Nenhum registro.</TableCell></TableRow>}
+          {paginacaoA.linhas.map((r) => (
             <TableRow key={r.id}>
               <TableCell className="whitespace-nowrap">{fmtDateTime(r.created_at)}</TableCell>
               <TableCell>{name(r.actor_id)}</TableCell>
@@ -307,6 +338,7 @@ export function Auditoria() {
           ))}
         </TableBody>
       </Table>
+      <TablePagination state={paginacaoA} />
     </CardContent></Card>
   );
 }

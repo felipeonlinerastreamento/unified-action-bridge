@@ -14,6 +14,12 @@ import {
 import { ReportKpiCard } from "./report-kpi-card";
 import { ChartFrame } from "./chart-frame";
 import { formatTicketProtocol } from "@/lib/protocol-format";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import {
   Loader2, Ticket as TicketIcon, CheckCircle2, Clock, RotateCcw, Users, Search,
 } from "lucide-react";
@@ -254,6 +260,57 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
     return Array.from(map.entries()).map(([name, total]) => ({ name, total }));
   }, [rows]);
 
+  // Filtros por coluna + páginas 50/100/Todos (antes do retorno de carregamento: hooks sempre chamados)
+  type LinhaCat = (typeof byCategory)[number];
+  const colunasCat = useMemo<TableColumn<LinhaCat>[]>(() => [
+    { id: "categoria", label: "Categoria", value: (c) => c.name },
+    { id: "total", label: "Total", value: (c) => c.total, kind: "number" },
+    { id: "finalizados", label: "Finalizados", value: (c) => c.finalizados, kind: "number" },
+    { id: "abertos", label: "Em aberto", value: (c) => c.abertos, kind: "number" },
+    { id: "pct", label: "% do total", value: (c) => Number((kpis.total ? (c.total / kpis.total) * 100 : 0).toFixed(1)), kind: "number" },
+    { id: "tmr", label: "TMR médio (h)", value: (c) => fmtHours(c.tmr), range: (c) => c.tmr, kind: "number" },
+  ], [kpis.total]);
+  const tabelaCat = useTableColumns("relatorios-chamados-categorias", colunasCat, byCategory);
+  const paginacaoCat = usePagination(tabelaCat.filteredRows, { storageKey: "relatorios-chamados-categorias", resetKeys: [tabelaCat.filters, byCategory] });
+  const thCat = (id: string) => <ColumnFilterHeader column={colunasCat.find((c) => c.id === id)!} state={tabelaCat} />;
+
+  type LinhaOp = (typeof byOperator)[number];
+  const colunasOp = useMemo<TableColumn<LinhaOp>[]>(() => [
+    { id: "operador", label: "Operador", value: (o) => o.name },
+    { id: "atribuidos", label: "Atribuídos", value: (o) => o.atribuidos, kind: "number" },
+    { id: "finalizados", label: "Finalizados", value: (o) => o.finalizados, kind: "number" },
+    { id: "abertos", label: "Em aberto", value: (o) => o.abertos, kind: "number" },
+    { id: "taxa", label: "Taxa de resolução (%)", value: (o) => (o.taxa === null ? null : Number(o.taxa.toFixed(0))), kind: "number" },
+    { id: "tmr", label: "TMR médio (h)", value: (o) => fmtHours(o.tmr), range: (o) => o.tmr, kind: "number" },
+    { id: "reaberturas", label: "Reaberturas", value: (o) => o.reaberturas, kind: "number" },
+  ], []);
+  const tabelaOp = useTableColumns("relatorios-chamados-operadores", colunasOp, byOperator);
+  const paginacaoOp = usePagination(tabelaOp.filteredRows, { storageKey: "relatorios-chamados-operadores", resetKeys: [tabelaOp.filters, byOperator] });
+  const thOp = (id: string) => <ColumnFilterHeader column={colunasOp.find((c) => c.id === id)!} state={tabelaOp} />;
+
+  type LinhaChamado = (typeof rows)[number];
+  const duracaoHoras = (t: LinhaChamado) => (t.status === "finalizado"
+    ? hoursBetween(t.created_at, t.closed_at)
+    : (Date.now() - new Date(t.created_at).getTime()) / 3_600_000);
+  const colunasDet = useMemo<TableColumn<LinhaChamado>[]>(() => [
+    { id: "protocolo", label: "Protocolo", value: (t) => `#${formatTicketProtocol(t.protocol_number ?? t.attendance_id)}` },
+    { id: "cliente", label: "Cliente", value: (t) => t.companies?.name || t.contact_name || null },
+    { id: "categoria", label: "Categoria", value: (t) => t.category || null },
+    { id: "setor", label: "Setor", value: (t) => t.sector || null },
+    { id: "responsavel", label: "Responsável", value: (t) => nameOf(t.assigned_to) },
+    { id: "status", label: "Status", value: (t) => t.status },
+    {
+      id: "abertura", label: "Abertura", kind: "date",
+      value: (t) => new Date(t.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }),
+      range: (t) => new Date(t.created_at).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }),
+    },
+    { id: "duracao", label: "Duração (h)", value: (t) => fmtHours(duracaoHoras(t)), range: (t) => duracaoHoras(t), kind: "number" },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [nameOf]);
+  const tabelaDet = useTableColumns("relatorios-chamados-detalhe", colunasDet, rows);
+  const paginacaoDet = usePagination(tabelaDet.filteredRows, { storageKey: "relatorios-chamados-detalhe", resetKeys: [tabelaDet.filters, rows] });
+  const thDet = (id: string) => <ColumnFilterHeader column={colunasDet.find((c) => c.id === id)!} state={tabelaDet} />;
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -399,19 +456,20 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">Quantitativo por categoria</CardTitle></CardHeader>
         <CardContent className="p-0">
+          <div className="px-4 pb-2"><TableToolbar state={tabelaCat} fileName={`chamados-por-categoria-${dateFrom}_${dateTo}`} semColunas count={tabelaCat.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Categoria</TableHead>
-                <TableHead className="text-right">Total</TableHead>
-                <TableHead className="text-right">Finalizados</TableHead>
-                <TableHead className="text-right">Em aberto</TableHead>
-                <TableHead className="text-right">% do total</TableHead>
-                <TableHead className="text-right">TMR médio</TableHead>
+                <TableHead>{thCat("categoria")}</TableHead>
+                <TableHead className="text-right">{thCat("total")}</TableHead>
+                <TableHead className="text-right">{thCat("finalizados")}</TableHead>
+                <TableHead className="text-right">{thCat("abertos")}</TableHead>
+                <TableHead className="text-right">{thCat("pct")}</TableHead>
+                <TableHead className="text-right">{thCat("tmr")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {byCategory.map((c) => (
+              {paginacaoCat.linhas.map((c) => (
                 <TableRow key={c.name}>
                   <TableCell className="font-medium">{c.name}</TableCell>
                   <TableCell className="text-right">{c.total}</TableCell>
@@ -421,11 +479,12 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
                   <TableCell className="text-right">{fmtHours(c.tmr)}</TableCell>
                 </TableRow>
               ))}
-              {byCategory.length === 0 && (
-                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-6">Sem dados no período</TableCell></TableRow>
+              {tabelaCat.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-6">{byCategory.length === 0 ? "Sem dados no período" : "Nenhuma categoria com esses filtros"}</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacaoCat} />
         </CardContent>
       </Card>
 
@@ -435,20 +494,21 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
           <CardTitle className="text-sm flex items-center gap-2"><Users className="h-4 w-4" /> Resolução por operador</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
+          <div className="px-4 pb-2"><TableToolbar state={tabelaOp} fileName={`chamados-por-operador-${dateFrom}_${dateTo}`} semColunas count={tabelaOp.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Operador</TableHead>
-                <TableHead className="text-right">Atribuídos</TableHead>
-                <TableHead className="text-right">Finalizados</TableHead>
-                <TableHead className="text-right">Em aberto</TableHead>
-                <TableHead className="text-right">Taxa de resolução</TableHead>
-                <TableHead className="text-right">TMR médio</TableHead>
-                <TableHead className="text-right">Reaberturas</TableHead>
+                <TableHead>{thOp("operador")}</TableHead>
+                <TableHead className="text-right">{thOp("atribuidos")}</TableHead>
+                <TableHead className="text-right">{thOp("finalizados")}</TableHead>
+                <TableHead className="text-right">{thOp("abertos")}</TableHead>
+                <TableHead className="text-right">{thOp("taxa")}</TableHead>
+                <TableHead className="text-right">{thOp("tmr")}</TableHead>
+                <TableHead className="text-right">{thOp("reaberturas")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {byOperator.map((o) => (
+              {paginacaoOp.linhas.map((o) => (
                 <TableRow key={o.id}>
                   <TableCell className="font-medium">{o.name}</TableCell>
                   <TableCell className="text-right">{o.atribuidos}</TableCell>
@@ -465,11 +525,12 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
                   <TableCell className="text-right">{o.reaberturas}</TableCell>
                 </TableRow>
               ))}
-              {byOperator.length === 0 && (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Sem dados no período</TableCell></TableRow>
+              {tabelaOp.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">{byOperator.length === 0 ? "Sem dados no período" : "Nenhum operador com esses filtros"}</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacaoOp} />
         </CardContent>
       </Card>
 
@@ -515,24 +576,25 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
       {/* Detalhamento */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Detalhamento ({rows.length} chamados — exibindo até 200)</CardTitle>
+          <CardTitle className="text-sm">Detalhamento ({rows.length} chamados)</CardTitle>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
+          <div className="px-4 pb-2"><TableToolbar state={tabelaDet} fileName={`chamados-detalhe-${dateFrom}_${dateTo}`} semColunas count={tabelaDet.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Protocolo</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Categoria</TableHead>
-                <TableHead>Setor</TableHead>
-                <TableHead>Responsável</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Abertura</TableHead>
-                <TableHead className="text-right">Duração</TableHead>
+                <TableHead>{thDet("protocolo")}</TableHead>
+                <TableHead>{thDet("cliente")}</TableHead>
+                <TableHead>{thDet("categoria")}</TableHead>
+                <TableHead>{thDet("setor")}</TableHead>
+                <TableHead>{thDet("responsavel")}</TableHead>
+                <TableHead>{thDet("status")}</TableHead>
+                <TableHead>{thDet("abertura")}</TableHead>
+                <TableHead className="text-right">{thDet("duracao")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.slice(0, 200).map((t) => (
+              {paginacaoDet.linhas.map((t) => (
                 <TableRow key={t.id}>
                   <TableCell className="font-mono text-xs">#{formatTicketProtocol(t.protocol_number ?? t.attendance_id)}</TableCell>
                   <TableCell className="text-xs">{t.companies?.name || t.contact_name || "—"}</TableCell>
@@ -552,11 +614,12 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
                   </TableCell>
                 </TableRow>
               ))}
-              {rows.length === 0 && (
+              {tabelaDet.filteredRows.length === 0 && (
                 <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-6">Nenhum chamado encontrado</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacaoDet} />
         </CardContent>
       </Card>
     </div>

@@ -11,10 +11,26 @@ import { toast } from "sonner";
 import { atualizarRiscoReconnect, resultadoReconnect } from "@/lib/reconnect.functions";
 import { CRITICIDADE_LABEL, todaySP, type Criticidade } from "@/lib/reconnect";
 import { Crit, COR } from "./painel-tab";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const brl = (n: number | null | undefined) => (n ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const menosDias = (iso: string, d: number) => { const x = new Date(`${iso}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - d); return x.toISOString().slice(0, 10); };
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");
+
+type ClienteDemora = { clientId: string; nome: string; placas: number; diasMax: number; notificadas: number; receita: number | null };
+
+const COLUNAS_DEMORA: TableColumn<ClienteDemora>[] = [
+  { id: "cliente", label: "Cliente", value: (c) => c.nome },
+  { id: "placas", label: "Placas paradas", value: (c) => c.placas, kind: "number" },
+  { id: "pior", label: "Pior placa", value: (c) => c.diasMax, kind: "number", optionLabel: (k) => `${k}d` },
+  { id: "avisadas", label: "Avisadas sem retorno", value: (c) => c.notificadas, kind: "number" },
+  { id: "receita", label: "Receita mensal", value: (c) => c.receita, kind: "number" },
+];
 
 function Kpi({ titulo, valor, detalhe }: { titulo: string; valor: string; detalhe?: string }) {
   return (
@@ -47,6 +63,9 @@ export function ResultadosTab() {
   };
 
   const maxSem = Math.max(1, ...(m?.semanas ?? []).map((s) => s.recuperados));
+  const tabela = useTableColumns<ClienteDemora>("reconnect-clientes-demora", COLUNAS_DEMORA, m?.clientesQueMaisDemoram ?? []);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "reconnect-clientes-demora", resetKeys: [tabela.filters, de, ate] });
+  const th = (id: string) => <ColumnFilterHeader column={COLUNAS_DEMORA.find((c) => c.id === id)!} state={tabela} />;
 
   return (
     <div className="space-y-4">
@@ -114,10 +133,11 @@ export function ResultadosTab() {
 
             <Card>
               <CardHeader className="pb-2"><CardTitle className="text-sm">Clientes que mais demoram para voltar</CardTitle></CardHeader>
+              <div className="px-3 pb-2"><TableToolbar state={tabela} fileName="reconnect-clientes-que-mais-demoram" count={tabela.filteredRows.length} semColunas /></div>
               <Table>
-                <TableHeader><TableRow><TableHead>Cliente</TableHead><TableHead>Placas paradas</TableHead><TableHead>Pior placa</TableHead><TableHead>Avisadas sem retorno</TableHead>{m.receita && <TableHead className="text-right">Receita mensal</TableHead>}</TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>{th("cliente")}</TableHead><TableHead>{th("placas")}</TableHead><TableHead>{th("pior")}</TableHead><TableHead>{th("avisadas")}</TableHead>{m.receita && <TableHead className="text-right">{th("receita")}</TableHead>}</TableRow></TableHeader>
                 <TableBody>
-                  {m.clientesQueMaisDemoram.map((c) => (
+                  {paginacao.linhas.map((c) => (
                     <TableRow key={c.clientId}>
                       <TableCell className="text-xs font-medium">{c.nome}</TableCell>
                       <TableCell>{c.placas}</TableCell>
@@ -126,9 +146,10 @@ export function ResultadosTab() {
                       {m.receita && <TableCell className="text-right text-xs">{c.receita ? brl(c.receita) : "—"}</TableCell>}
                     </TableRow>
                   ))}
-                  {!m.clientesQueMaisDemoram.length && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-6">Nenhuma placa sem comunicação.</TableCell></TableRow>}
+                  {!tabela.filteredRows.length && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-6">Nenhuma placa sem comunicação.</TableCell></TableRow>}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacao} />
             </Card>
           </div>
         </>

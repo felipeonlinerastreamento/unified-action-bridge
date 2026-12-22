@@ -16,6 +16,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import {
   Package,
   CalendarDays,
@@ -196,6 +202,25 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
     return "futuro";
   };
 
+  const URGENCIA_LABEL: Record<string, string> = { atrasado: "Atrasado", hoje: "Hoje", futuro: "Futuro", "sem-data": "Sem data" };
+  const colunas = useMemo<TableColumn<LabRow>[]>(() => [
+    {
+      id: "data", label: "Data liberação / retorno", kind: "date",
+      value: (r) => (r.ticket.liberacao_date ? String(r.ticket.liberacao_date).slice(0, 10) : null),
+      optionLabel: (k) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k),
+    },
+    { id: "urgencia", label: "Urgência", value: (r) => URGENCIA_LABEL[urgencyOf(r.ticket.liberacao_date)] },
+    { id: "item", label: "Item", value: (r) => r.item_name },
+    { id: "qtde", label: "Qtde", kind: "number", value: (r) => r.quantity },
+    { id: "cliente", label: "Cliente", value: (r) => r.ticket.company_name || r.ticket.contact_name || "" },
+    { id: "placa", label: "Placa", value: (r) => r.ticket.plate || "" },
+    { id: "status", label: "Status", value: (r) => (r.status === "liberado" ? "Liberado" : "Pendente") },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [today]);
+  const tabela = useTableColumns("laboratorio-liberacao", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "laboratorio-liberacao", resetKeys: [tabela.filters, statusFilter] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   const urgencyBadge = (u: string) => {
     if (u === "atrasado")
       return (
@@ -305,22 +330,31 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
             Nenhum item nesta visualização.
           </div>
         ) : view === "tabela" ? (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="laboratorio-liberacao" semColunas count={tabela.filteredRows.length} />
           <div className="rounded-md border bg-background">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data liberação / retorno</TableHead>
-                  <TableHead>Urgência</TableHead>
-                  <TableHead>Item</TableHead>
-                  <TableHead>Qtde</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Placa</TableHead>
-                  <TableHead>Status</TableHead>
+                  <TableHead>{th("data")}</TableHead>
+                  <TableHead>{th("urgencia")}</TableHead>
+                  <TableHead>{th("item")}</TableHead>
+                  <TableHead>{th("qtde")}</TableHead>
+                  <TableHead>{th("cliente")}</TableHead>
+                  <TableHead>{th("placa")}</TableHead>
+                  <TableHead>{th("status")}</TableHead>
                   <TableHead className="w-[160px]">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((r) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-6">
+                      Nenhum item com esses filtros.
+                    </TableCell>
+                  </TableRow>
+                )}
+                {paginacao.linhas.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-xs">
                       {r.ticket.liberacao_date
@@ -372,6 +406,8 @@ export function LaboratorioPanel({ tickets, onOpenTicket }: Props) {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+          </div>
           </div>
         ) : view === "kanban" ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

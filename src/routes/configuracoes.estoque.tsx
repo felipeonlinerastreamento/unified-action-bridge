@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/configuracoes/estoque")({
   component: EstoqueConfigPage,
@@ -67,6 +73,15 @@ function StockRulesConfig() {
     setSaving(false);
   };
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "item", label: "Item", value: (r) => r.item_name },
+    { id: "minimo", label: "Qtd. Mínima", value: (r) => r.min_quantity, kind: "number" },
+    { id: "auto", label: "Ticket Automático", value: (r) => (r.auto_ticket ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns("config-estoque-minimo", colunas, rules);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-estoque-minimo", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
@@ -89,10 +104,13 @@ function StockRulesConfig() {
         {rules.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4">Nenhuma regra configurada</p>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="estoque-minimo" semColunas count={tabela.filteredRows.length} />
           <Table>
-            <TableHeader><TableRow><TableHead>Item</TableHead><TableHead>Qtd. Mínima</TableHead><TableHead>Ticket Automático</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>{th("item")}</TableHead><TableHead>{th("minimo")}</TableHead><TableHead>{th("auto")}</TableHead></TableRow></TableHeader>
             <TableBody>
-              {rules.map((rule) => (
+              {!tabela.filteredRows.length && <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-4">Nenhuma regra com esses filtros</TableCell></TableRow>}
+              {paginacao.linhas.map((rule) => (
                 <TableRow key={rule.id}>
                   <TableCell className="font-medium">{rule.item_name}</TableCell>
                   <TableCell>{rule.min_quantity}</TableCell>
@@ -101,6 +119,8 @@ function StockRulesConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
     </Card>
@@ -132,6 +152,14 @@ function CategoriesConfig() {
     setSaving(false);
   };
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "nome", label: "Nome", value: (c) => c.name },
+    { id: "descricao", label: "Descrição", value: (c) => c.description },
+  ], []);
+  const tabela = useTableColumns("config-estoque-categorias", colunas, categories);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-estoque-categorias", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
@@ -154,10 +182,13 @@ function CategoriesConfig() {
         {categories.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4">Nenhuma categoria criada</p>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="estoque-categorias" semColunas count={tabela.filteredRows.length} />
           <Table>
-            <TableHeader><TableRow><TableHead>Nome</TableHead><TableHead>Descrição</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>{th("nome")}</TableHead><TableHead>{th("descricao")}</TableHead></TableRow></TableHeader>
             <TableBody>
-              {categories.map((cat) => (
+              {!tabela.filteredRows.length && <TableRow><TableCell colSpan={2} className="text-center text-sm text-muted-foreground py-4">Nenhuma categoria com esses filtros</TableCell></TableRow>}
+              {paginacao.linhas.map((cat) => (
                 <TableRow key={cat.id}>
                   <TableCell className="font-medium">{cat.name}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{cat.description || "—"}</TableCell>
@@ -165,6 +196,8 @@ function CategoriesConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
     </Card>

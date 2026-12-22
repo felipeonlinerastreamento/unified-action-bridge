@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { FEATURES } from "@/lib/ge/features";
 import { FeatureGate } from "@/components/ge/feature-gate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,12 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Badge } from "@/components/ui/badge";
 import { Pencil, Power, Plus } from "lucide-react";
 import { toast } from "sonner";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 export const Route = createFileRoute("/gestao-eventos/admin/drivers")({
   component: DriversPageGated,
@@ -181,6 +187,18 @@ function DriversPage() {
     return fleetName === fleetFilter;
   });
 
+  const colunas = useMemo<TableColumn<Driver>[]>(() => [
+    { id: "nome", label: "Nome", value: (d) => d.full_name },
+    { id: "cpf", label: "CPF", value: (d) => formatCpf(d.cpf) },
+    { id: "placa", label: "Placa do veículo", value: (d) => d.license_plate ?? null },
+    { id: "frota", label: "Frota", value: (d) => fleetNameForPlate(d.license_plate) },
+    { id: "status", label: "Status", value: (d) => (d.is_active ? "Ativo" : "Inativo") },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [vehicles, fleets]);
+  const tabela = useTableColumns("ge-motoristas", colunas, visibleDrivers);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ge-motoristas", resetKeys: [tabela.filters, fleetFilter] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
 
 
   const openCreate = (prefill?: { name?: string; plate?: string | null }) => {
@@ -319,14 +337,15 @@ function DriversPage() {
           <CardTitle>Lista</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
+          <div className="px-4 pb-2"><TableToolbar state={tabela} fileName="motoristas" semColunas count={tabela.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>CPF</TableHead>
-                <TableHead>Placa do veículo</TableHead>
-                <TableHead>Frota</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("cpf")}</TableHead>
+                <TableHead>{th("placa")}</TableHead>
+                <TableHead>{th("frota")}</TableHead>
+                <TableHead>{th("status")}</TableHead>
                 <TableHead className="w-24"></TableHead>
               </TableRow>
             </TableHeader>
@@ -334,10 +353,10 @@ function DriversPage() {
               {isLoading && (
                 <TableRow><TableCell colSpan={6} className="py-6 text-center text-muted-foreground">Carregando...</TableCell></TableRow>
               )}
-              {!isLoading && visibleDrivers.length === 0 && (
-                <TableRow><TableCell colSpan={6} className="py-6 text-center text-muted-foreground">Nenhum motorista cadastrado.</TableCell></TableRow>
+              {!isLoading && tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="py-6 text-center text-muted-foreground">{visibleDrivers.length === 0 ? "Nenhum motorista cadastrado." : "Nenhum motorista com esses filtros."}</TableCell></TableRow>
               )}
-              {visibleDrivers.map((d) => (
+              {paginacao.linhas.map((d) => (
                 <TableRow key={d.id}>
                   <TableCell>{d.full_name}</TableCell>
                   <TableCell className="font-mono text-sm">{formatCpf(d.cpf)}</TableCell>
@@ -359,6 +378,7 @@ function DriversPage() {
 
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
 

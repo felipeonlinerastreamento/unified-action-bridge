@@ -16,6 +16,12 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { TicketAssignmentAlertConfig } from "@/components/configuracoes/ticket-assignment-alert-config";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import { Send, Megaphone, Users, User, Building2, Globe, CheckCheck, MessageCircle, Lock, BellOff } from "lucide-react";
 
 export const REMINDER_NOTIF_PREF_KEY = (uid: string) => `pref:reminder-notifications:${uid}`;
@@ -343,6 +349,20 @@ function CampaignsHistoryCard() {
     },
   });
 
+  const lidas = (c: any) => (readStats as any)[c.id] || { total: c.recipients_count, read: 0 };
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "quando", label: "Quando", value: (c) => new Date(c.created_at).toLocaleString("pt-BR"), kind: "date", range: (c) => new Date(c.created_at).toLocaleDateString("en-CA") },
+    { id: "titulo", label: "Título", value: (c) => c.title },
+    { id: "destino", label: "Destino", value: (c) => c.target_label },
+    { id: "popup", label: "Pop-up", value: (c) => (c.show_as_popup ? "Sim" : "Não") },
+    { id: "lidas", label: "Lidas", value: (c) => { const st = lidas(c); return `${st.read}/${st.total}`; } },
+    { id: "por", label: "Por", value: (c) => c.created_by_name || "" },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [readStats]);
+  const tabela = useTableColumns("config-notificacoes-historico", colunas, campaigns as any[]);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-notificacoes-historico", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <Card>
       <CardHeader>
@@ -352,20 +372,25 @@ function CampaignsHistoryCard() {
         {campaigns.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-6">Nenhum envio até o momento.</p>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="historico-notificacoes" count={tabela.filteredRows.length} semColunas />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Quando</TableHead>
-                <TableHead>Título</TableHead>
-                <TableHead>Destino</TableHead>
-                <TableHead>Pop-up</TableHead>
-                <TableHead>Lidas</TableHead>
-                <TableHead>Por</TableHead>
+                <TableHead>{th("quando")}</TableHead>
+                <TableHead>{th("titulo")}</TableHead>
+                <TableHead>{th("destino")}</TableHead>
+                <TableHead>{th("popup")}</TableHead>
+                <TableHead>{th("lidas")}</TableHead>
+                <TableHead>{th("por")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {campaigns.map((c: any) => {
-                const stats = (readStats as any)[c.id] || { total: c.recipients_count, read: 0 };
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhum envio com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((c: any) => {
+                const stats = lidas(c);
                 return (
                   <TableRow key={c.id}>
                     <TableCell className="text-xs whitespace-nowrap">
@@ -388,6 +413,8 @@ function CampaignsHistoryCard() {
               })}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
     </Card>

@@ -13,6 +13,12 @@ import { ROTULO_CES, resumoCes } from "@/lib/ces";
 import { exportToCSV } from "@/components/relatorios/export-utils";
 import { Loader2, Star, Download, MessageSquare, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 interface Props {
   dateFrom: string;
@@ -72,9 +78,22 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
     [rows, scoreFilter, respondeu],
   );
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "data", label: "Data", value: (r) => new Date(r.created_at).toLocaleString("pt-BR"), kind: "date", range: (r) => new Date(r.created_at).toLocaleDateString("sv-SE") },
+    { id: "contato", label: "Contato", value: (r) => r.contact_name },
+    { id: "telefone", label: "Telefone", value: (r) => r.phone },
+    { id: "operador", label: "Operador", value: (r) => r.operator_name },
+    { id: "protocolo", label: "Protocolo", value: (r) => r.protocol },
+    { id: "avaliacao", label: "Avaliação", value: (r) => (r.score == null ? "Não respondeu" : ({ 1: "Ruim", 2: "Bom", 3: "Ótimo" } as Record<number, string>)[r.score] ?? String(r.score)) },
+    { id: "ces", label: "CES", value: (r) => (r.ces_score ? `${r.ces_score} · ${ROTULO_CES[r.ces_score]}` : r.created_at < CES_INICIO ? "Antes do CES" : "Não respondeu") },
+  ], []);
+  const tabela = useTableColumns("relatorios-csat", colunas, filteredRows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorios-csat", resetKeys: [tabela.filters, scoreFilter, respondeu, dateFrom, dateTo, operatorFilter] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   const handleExport = () => {
     exportToCSV(
-      filteredRows.map((r: any) => ({
+      tabela.filteredRows.map((r: any) => ({
         Data: new Date(r.created_at).toLocaleString("pt-BR"),
         Contato: r.contact_name || "",
         Telefone: r.phone || "",
@@ -170,7 +189,7 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
               </Badge>
             )}
           </div>
-          <Button size="sm" variant="outline" onClick={handleExport} disabled={!filteredRows.length}>
+          <Button size="sm" variant="outline" onClick={handleExport} disabled={!tabela.filteredRows.length}>
             <Download className="h-4 w-4 mr-1" /> Exportar CSV
           </Button>
         </CardHeader>
@@ -180,21 +199,26 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
               Nenhuma avaliação registrada no período.
             </p>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName={`csat_${dateFrom}_${dateTo}`} semColunas count={tabela.filteredRows.length} />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Contato</TableHead>
-                  <TableHead>Telefone</TableHead>
-                  <TableHead>Operador</TableHead>
-                  <TableHead>Protocolo</TableHead>
-                  <TableHead>Avaliação</TableHead>
-                  <TableHead>CES</TableHead>
+                  <TableHead>{th("data")}</TableHead>
+                  <TableHead>{th("contato")}</TableHead>
+                  <TableHead>{th("telefone")}</TableHead>
+                  <TableHead>{th("operador")}</TableHead>
+                  <TableHead>{th("protocolo")}</TableHead>
+                  <TableHead>{th("avaliacao")}</TableHead>
+                  <TableHead>{th("ces")}</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRows.map((r: any) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={8} className="text-center py-6 text-sm text-muted-foreground">Nenhuma avaliação com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((r: any) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-xs">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>
                     <TableCell>{r.contact_name || "—"}</TableCell>
@@ -225,6 +249,8 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>

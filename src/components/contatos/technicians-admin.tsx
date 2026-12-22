@@ -42,6 +42,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { ContactChatActions } from "@/components/contatos/contact-chat-actions";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import {
   criarIndiceMunicipios,
   mesmoMunicipio,
@@ -144,6 +150,18 @@ export function TechniciansAdmin() {
       (a.name || "").localeCompare(b.name || "", "pt-BR", { sensitivity: "base" }),
     );
   }, [data, search]);
+
+  const colunas = useMemo<TableColumn<Technician>[]>(() => [
+    { id: "nome", label: "Nome", value: (t) => t.name },
+    { id: "telefone", label: "Telefone", value: (t) => t.phone },
+    { id: "cidade", label: "Cidade/Estado", value: (t) => t.city_state },
+    { id: "padrao", label: "Padrão da cidade", value: (t) => (t.is_city_default ? "Padrão" : "") },
+    { id: "obs", label: "Observação", value: (t) => t.notes },
+    { id: "contato", label: "Tel. do contato", value: (t) => t.contact_phone },
+  ], []);
+  const tabela = useTableColumns("contatos-tecnicos", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "contatos-tecnicos", resetKeys: [tabela.filters, search] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   // Tabela de municípios do IBGE (com coordenadas), baixada só quando a busca começa.
   const precisaMunicipios = search.trim().length >= 3;
@@ -452,7 +470,7 @@ export function TechniciansAdmin() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">{filtered.length} técnico(s)</p>
+        <p className="text-sm text-muted-foreground">{tabela.filteredRows.length} técnico(s)</p>
         <div className="flex items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
             <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
@@ -475,6 +493,8 @@ export function TechniciansAdmin() {
           }}
         />
       </div>
+
+      <TableToolbar state={tabela} fileName="tecnicos" semColunas />
 
       {proximos && (
         <Card className="border-amber-200 bg-amber-50/50">
@@ -560,12 +580,12 @@ export function TechniciansAdmin() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Telefone</TableHead>
-                <TableHead>Cidade/Estado</TableHead>
-                <TableHead>Padrão da cidade</TableHead>
-                <TableHead>Observação</TableHead>
-                <TableHead>Tel. do contato</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("telefone")}</TableHead>
+                <TableHead>{th("cidade")}</TableHead>
+                <TableHead>{th("padrao")}</TableHead>
+                <TableHead>{th("obs")}</TableHead>
+                <TableHead>{th("contato")}</TableHead>
                 <TableHead className="w-32">Ações</TableHead>
               </TableRow>
             </TableHeader>
@@ -576,15 +596,15 @@ export function TechniciansAdmin() {
                     <Loader2 className="h-5 w-5 animate-spin mx-auto" />
                   </TableCell>
                 </TableRow>
-              ) : filtered.length === 0 ? (
+              ) : tabela.filteredRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-10 text-muted-foreground">
                     <Wrench className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                    {search.trim() ? "Nenhum técnico encontrado na busca." : "Nenhum técnico cadastrado."}
+                    {search.trim() || tabela.activeFilters > 0 ? "Nenhum técnico encontrado na busca." : "Nenhum técnico cadastrado."}
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((t) => (
+                paginacao.linhas.map((t) => (
                   <TableRow key={t.id}>
                     <TableCell className="font-medium">{t.name}</TableCell>
                     <TableCell className="font-mono text-sm">{t.phone || "—"}</TableCell>
@@ -639,6 +659,7 @@ export function TechniciansAdmin() {
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
 

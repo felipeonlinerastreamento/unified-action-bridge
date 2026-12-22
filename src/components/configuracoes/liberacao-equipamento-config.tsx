@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -29,6 +29,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Package, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
 import { disponibilidadeDoItem, textoDisponibilidade } from "@/lib/laboratorio-itens";
 
@@ -146,6 +152,16 @@ export function LiberacaoEquipamentoConfig() {
     onError: (e: any) => toast.error(e?.message || "Erro ao excluir"),
   });
 
+  const colunas = useMemo<TableColumn<CatalogItem>[]>(() => [
+    { id: "nome", label: "Nome", value: (it) => it.name },
+    { id: "descricao", label: "Descrição", value: (it) => it.description || "" },
+    { id: "disponibilidade", label: "Disponibilidade física", value: (it) => textoDisponibilidade(disponibilidadeDoItem(it, estoque.data ?? [])).texto },
+    { id: "ativo", label: "Ativo", value: (it) => (it.is_active ? "Sim" : "Não") },
+  ], [estoque.data]);
+  const tabela = useTableColumns("config-liberacao-itens", colunas, items);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-liberacao-itens", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-start justify-between gap-2">
@@ -174,18 +190,25 @@ export function LiberacaoEquipamentoConfig() {
             Nenhum item cadastrado. Clique em "Novo item" para começar.
           </div>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="itens-liberacao-equipamento" semColunas count={tabela.filteredRows.length} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead>Disponibilidade física</TableHead>
-                <TableHead>Ativo</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("descricao")}</TableHead>
+                <TableHead>{th("disponibilidade")}</TableHead>
+                <TableHead>{th("ativo")}</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((it) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-6">Nenhum item com esses filtros.</TableCell>
+                </TableRow>
+              )}
+              {paginacao.linhas.map((it) => (
                 <TableRow key={it.id}>
                   <TableCell className="font-medium">{it.name}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">
@@ -230,6 +253,8 @@ export function LiberacaoEquipamentoConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
 

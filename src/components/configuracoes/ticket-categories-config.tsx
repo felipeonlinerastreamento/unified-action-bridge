@@ -16,6 +16,12 @@ import { listTicketCategories, syncTicketCategoriesNow } from "@/lib/technical-t
 import { categoryRequirementOptions, serviceTypeLabel } from "@/lib/technical-terms";
 import { useTechnicalTermTypes } from "@/hooks/use-technical-term-types";
 import { TICKET_CATEGORIES_QUERY_KEY } from "@/hooks/use-ticket-categories";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const ADMIN_KEY = ["ticket-categories-admin"] as const;
 
@@ -77,6 +83,16 @@ export function TicketCategoriesConfig() {
     return q ? rows.filter((r) => String(r.label).toLowerCase().includes(q) || String(r.key).includes(q)) : rows;
   }, [rows, search]);
   const lastSync = rows.map((r) => r.last_synced_at).filter(Boolean).sort().pop();
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "categoria", label: "Categoria", value: (r) => r.label },
+    { id: "origem", label: "Origem", value: (r) => (r.source === "gsystem" ? "GSystem" : "Local") },
+    { id: "codigo", label: "Código GSystem", value: (r) => r.gsystem_key },
+    { id: "termo", label: "Termo técnico", value: (r) => serviceTypeLabel(r.technical_term_type, termTypes) },
+    { id: "ativa", label: "Ativa", value: (r) => (r.is_active ? "Sim" : "Não") },
+  ], [termTypes]);
+  const tabela = useTableColumns("config-categorias-chamado", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-categorias-chamado", resetKeys: [tabela.filters, search] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   return (
     <Card>
@@ -114,19 +130,21 @@ export function TicketCategoriesConfig() {
         {isLoading ? (
           <Loader2 className="h-5 w-5 animate-spin" />
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="categorias-chamado" count={tabela.filteredRows.length} semColunas />
           <div className="max-h-[480px] overflow-auto rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Categoria</TableHead>
-                  <TableHead>Origem</TableHead>
-                  <TableHead>Código GSystem</TableHead>
-                  <TableHead>Termo técnico</TableHead>
-                  <TableHead className="text-center">Ativa</TableHead>
+                  <TableHead>{th("categoria")}</TableHead>
+                  <TableHead>{th("origem")}</TableHead>
+                  <TableHead>{th("codigo")}</TableHead>
+                  <TableHead>{th("termo")}</TableHead>
+                  <TableHead className="text-center">{th("ativa")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((r) => (
+                {paginacao.linhas.map((r) => (
                   <TableRow key={r.id} className={r.is_active ? "" : "opacity-60"}>
                     <TableCell className="font-medium">{r.label}</TableCell>
                     <TableCell>
@@ -169,11 +187,13 @@ export function TicketCategoriesConfig() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {filtered.length === 0 && (
+                {tabela.filteredRows.length === 0 && (
                   <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground">Nenhuma categoria.</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
+          </div>
+          <TablePagination state={paginacao} />
           </div>
         )}
       </CardContent>

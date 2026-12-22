@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -10,6 +10,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { aplicarReajusteFn, listarReajustesFn } from "@/lib/contratos-automacao.functions";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 const brl = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
 const data = (iso: string) => iso.split("-").reverse().join("/");
@@ -24,6 +30,17 @@ export function ReajustesTab({ gestor }: { gestor: boolean }) {
   const [avisar, setAvisar] = useState<Record<string, { w: boolean; e: boolean }>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const r = q.data;
+  const itens = useMemo(() => r?.itens ?? [], [r]);
+  type ItemR = (typeof itens)[number];
+  const colunas = useMemo<TableColumn<ItemR>[]>(() => [
+    { id: "numero", label: "Nº", value: (it) => it.numero },
+    { id: "cliente", label: "Cliente", value: (it) => it.cliente },
+    { id: "aniversario", label: "Aniversário", value: (it) => it.data, kind: "date", optionLabel: (k) => (/^\d{4}-\d{2}-\d{2}/.test(k) ? data(k.slice(0, 10)) : k) },
+    { id: "valor", label: "Valor atual", value: (it) => it.valorAtual ?? null, kind: "number" },
+  ], []);
+  const tabela = useTableColumns("contratos-reajustes", colunas, itens);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "contratos-reajustes", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const doAplicar = async (id: string, dataAniv: string, base: number | null, temW: boolean, temE: boolean) => {
     const p = Number(String(pct[id] ?? base ?? "").replace(",", "."));
@@ -52,12 +69,13 @@ export function ReajustesTab({ gestor }: { gestor: boolean }) {
         {r.pct != null ? <Badge variant="outline">{r.pct.toLocaleString("pt-BR")}%{r.info?.ate ? ` acumulado até ${r.info.ate.split("-").reverse().join("/")}` : ""}</Badge> : <span className="text-amber-700">índice ainda não buscado (Configurações › Contratos)</span>}
         <span className="text-xs text-muted-foreground ml-auto">Aniversários dos contratos com clientes assinados. Ajuste o percentual se negociou outro.</span>
       </CardContent></Card>
+      <TableToolbar state={tabela} fileName="contratos-reajustes" semColunas count={tabela.filteredRows.length} />
       <Card>
         <Table>
-          <TableHeader><TableRow><TableHead>Nº</TableHead><TableHead>Cliente</TableHead><TableHead>Aniversário</TableHead><TableHead className="text-right">Valor atual</TableHead><TableHead>%</TableHead><TableHead className="text-right">Novo valor</TableHead><TableHead>Avisar</TableHead><TableHead /></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{th("numero")}</TableHead><TableHead>{th("cliente")}</TableHead><TableHead>{th("aniversario")}</TableHead><TableHead className="text-right">{th("valor")}</TableHead><TableHead>%</TableHead><TableHead className="text-right">Novo valor</TableHead><TableHead>Avisar</TableHead><TableHead /></TableRow></TableHeader>
           <TableBody>
-            {r.itens.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-8">Nenhum reajuste nos próximos dias.</TableCell></TableRow>}
-            {r.itens.map((it) => {
+            {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-8">{r.itens.length === 0 ? "Nenhum reajuste nos próximos dias." : "Nenhum reajuste com esses filtros."}</TableCell></TableRow>}
+            {paginacao.linhas.map((it) => {
               const p = Number(String(pct[it.id] ?? r.pct ?? "").replace(",", "."));
               const novo = it.valorAtual != null && Number.isFinite(p) ? Math.round(it.valorAtual * (1 + p / 100) * 100) / 100 : null;
               const av = avisar[it.id] ?? { w: true, e: true };
@@ -83,6 +101,7 @@ export function ReajustesTab({ gestor }: { gestor: boolean }) {
             })}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </Card>
     </div>
   );

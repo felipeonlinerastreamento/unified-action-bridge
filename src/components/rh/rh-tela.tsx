@@ -26,6 +26,14 @@ import {
   brl, dataBR, hojeSP, rh, useAbrirArquivoRh, useRhDados, useRhRecarregar,
   type AusenciaRh, type ChecklistRh, type ColabRh, type DocumentoRh, type FeriasRh, type OcorrenciaRh,
 } from "./use-rh";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+
+const isoBR = (iso?: string | null) => (iso ? dataBR(iso) : null);
 
 type Dados = NonNullable<ReturnType<typeof useRhDados>["data"]>;
 type Modal =
@@ -223,6 +231,18 @@ function Colaboradores({ d, setModal }: { d: Dados; setModal: (m: Modal) => void
   const q = busca.toLowerCase();
   const lista = d.colabs.filter((c) => (sit === "todos" || (sit === "ativos" ? c.situacao !== "desligado" : c.situacao === sit)) && (!q || c.nome.toLowerCase().includes(q) || (c.cargo ?? "").toLowerCase().includes(q)))
     .sort((a, b) => a.nome.localeCompare(b.nome));
+  const colunas = useMemo<TableColumn<ColabRh>[]>(() => { const sb = saldoBancoHoras(d.horas); return [
+    { id: "nome", label: "Nome", value: (c) => c.nome },
+    { id: "cargo", label: "Cargo", value: (c) => c.cargo },
+    { id: "setor", label: "Setor", value: (c) => d.setores.find((s) => s.id === c.setor_id)?.name ?? null },
+    { id: "contrato", label: "Contrato", value: (c) => TIPOS_CONTRATO[c.tipo_contrato ?? "clt"] },
+    { id: "admissao", label: "Admissão", value: (c) => isoBR(c.data_admissao), kind: "date", range: (c) => c.data_admissao?.slice(0, 10) },
+    { id: "situacao", label: "Situação", value: (c) => SIT_COLAB[c.situacao]?.texto ?? c.situacao },
+    { id: "banco", label: "Banco de horas", value: (c) => formatarMinutos(sb.get(c.id) ?? 0) },
+  ]; }, [d]);
+  const tabela = useTableColumns("rh-colaboradores", colunas, lista);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "rh-colaboradores", resetKeys: [tabela.filters, busca, sit] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   return (
     <Card>
       <CardHeader className="pb-3"><div className="flex flex-wrap items-end gap-2">
@@ -247,11 +267,12 @@ function Colaboradores({ d, setModal }: { d: Dados; setModal: (m: Modal) => void
           <Button size="sm" onClick={() => setModal({ t: "colab" })}><Plus className="h-4 w-4 mr-1" />Novo colaborador</Button>
         </div>
       </div></CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="overflow-x-auto space-y-2">
+        <TableToolbar state={tabela} fileName="rh-colaboradores" semColunas count={tabela.filteredRows.length} />
         <Table>
-          <TableHeader><TableRow><TableHead>Nome</TableHead><TableHead>Cargo</TableHead><TableHead>Setor</TableHead><TableHead>Contrato</TableHead><TableHead>Admissão</TableHead><TableHead>Situação</TableHead><TableHead className="text-right">Banco de horas</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>{th("nome")}</TableHead><TableHead>{th("cargo")}</TableHead><TableHead>{th("setor")}</TableHead><TableHead>{th("contrato")}</TableHead><TableHead>{th("admissao")}</TableHead><TableHead>{th("situacao")}</TableHead><TableHead className="text-right">{th("banco")}</TableHead></TableRow></TableHeader>
           <TableBody>
-            {lista.map((c) => (
+            {paginacao.linhas.map((c) => (
               <TableRow key={c.id} className="cursor-pointer" onClick={() => setModal({ t: "ficha", id: c.id })}>
                 <TableCell className="font-medium">{c.nome}
                   {c.si_tecnico_id && <Badge variant="outline" className="ml-2 text-[10px] border-sky-500 text-sky-700">Técnico Seu Instalador</Badge>}
@@ -264,9 +285,10 @@ function Colaboradores({ d, setModal }: { d: Dados; setModal: (m: Modal) => void
                 <TableCell className="text-right tabular-nums">{formatarMinutos(saldo.get(c.id) ?? 0)}</TableCell>
               </TableRow>
             ))}
-            {!lista.length && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Nenhum colaborador. Os usuários ativos do sistema entram aqui sozinhos; quem não usa o sistema entra por "Novo colaborador".</TableCell></TableRow>}
+            {!tabela.filteredRows.length && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Nenhum colaborador. Os usuários ativos do sistema entram aqui sozinhos; quem não usa o sistema entra por "Novo colaborador".</TableCell></TableRow>}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </CardContent>
     </Card>
   );
@@ -407,11 +429,24 @@ function TabelaAusencias({ lista, nome, setModal, semNome }: { lista: AusenciaRh
     const { error } = await rh.from("rh_ausencias").update({ situacao }).eq("id", a.id);
     if (error) toast.error(error.message); else recarregar();
   };
+  const colunas = useMemo<TableColumn<AusenciaRh>[]>(() => [
+    { id: "colaborador", label: "Colaborador", value: (a) => nome(a.colaborador_id) },
+    { id: "tipo", label: "Tipo", value: (a) => TIPOS_AUSENCIA[a.tipo]?.label ?? a.tipo },
+    { id: "periodo", label: "Período", value: (a) => (a.data_inicio === a.data_fim ? dataBR(a.data_inicio) : `${dataBR(a.data_inicio)} a ${dataBR(a.data_fim)}`), kind: "date", range: (a) => a.data_inicio?.slice(0, 10) },
+    { id: "situacao", label: "Situação", value: (a) => (a.situacao === "pendente" ? "Pendente" : a.situacao === "aprovada" ? "Aprovada" : "Recusada") },
+    { id: "obs", label: "Obs.", value: (a) => a.observacao },
+  ], [nome]);
+  const chave = semNome ? "rh-ficha-ausencias" : "rh-ausencias";
+  const tabela = useTableColumns(chave, colunas, lista);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: chave, resetKeys: [tabela.filters, lista.length] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   return (
+    <div className="space-y-2">
+    <TableToolbar state={tabela} fileName={chave} semColunas count={tabela.filteredRows.length} />
     <Table>
-      <TableHeader><TableRow>{!semNome && <TableHead>Colaborador</TableHead>}<TableHead>Tipo</TableHead><TableHead>Período</TableHead><TableHead>Situação</TableHead><TableHead>Obs.</TableHead><TableHead /></TableRow></TableHeader>
+      <TableHeader><TableRow>{!semNome && <TableHead>{th("colaborador")}</TableHead>}<TableHead>{th("tipo")}</TableHead><TableHead>{th("periodo")}</TableHead><TableHead>{th("situacao")}</TableHead><TableHead>{th("obs")}</TableHead><TableHead /></TableRow></TableHeader>
       <TableBody>
-        {lista.map((a) => {
+        {paginacao.linhas.map((a) => {
           const porMin = TIPOS_AUSENCIA[a.tipo]?.porMinutos;
           return (
             <TableRow key={a.id}>
@@ -429,9 +464,11 @@ function TabelaAusencias({ lista, nome, setModal, semNome }: { lista: AusenciaRh
             </TableRow>
           );
         })}
-        {!lista.length && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-4">Nenhuma ausência.</TableCell></TableRow>}
+        {!tabela.filteredRows.length && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-4">Nenhuma ausência.</TableCell></TableRow>}
       </TableBody>
     </Table>
+    <TablePagination state={paginacao} />
+    </div>
   );
 }
 
@@ -510,13 +547,24 @@ function FeriasAba({ d, nome, setModal }: { d: Dados; nome: (id: string) => stri
     .filter((p) => p.situacao !== "quitada" && p.situacao !== "em_aquisicao").map((p) => ({ c, p })))
     .sort((a, b) => a.p.concessivoFim.localeCompare(b.p.concessivoFim));
   const prox = d.ferias.filter((f) => f.situacao !== "cancelada" && f.data_fim >= hoje).sort((a, b) => a.data_inicio.localeCompare(b.data_inicio));
+  type LinhaFerias = (typeof linhas)[number];
+  const colunas = useMemo<TableColumn<LinhaFerias>[]>(() => [
+    { id: "colaborador", label: "Colaborador", value: ({ c }) => c.nome },
+    { id: "periodo", label: "Período", value: ({ p }) => `${dataBR(p.inicio)} a ${dataBR(p.fim)}`, kind: "date", range: ({ p }) => p.inicio?.slice(0, 10) },
+    { id: "tirar_ate", label: "Tirar até", value: ({ p }) => isoBR(p.concessivoFim), kind: "date", range: ({ p }) => p.concessivoFim?.slice(0, 10) },
+    { id: "saldo", label: "Saldo", value: ({ p }) => p.saldo, kind: "number" },
+    { id: "situacao", label: "Situação", value: ({ p }) => SIT_FERIAS[p.situacao]?.texto ?? p.situacao },
+  ], []);
+  const tabela = useTableColumns("rh-ferias-saldos", colunas, linhas);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "rh-ferias-saldos", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">Saldos a tirar</CardTitle><CardDescription>Períodos aquisitivos completos com saldo, pela ordem do prazo. Faltas injustificadas reduzem o direito (CLT, art. 130).</CardDescription></CardHeader>
-        <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Colaborador</TableHead><TableHead>Período</TableHead><TableHead>Tirar até</TableHead><TableHead className="text-right">Saldo</TableHead><TableHead>Situação</TableHead></TableRow></TableHeader>
-          <TableBody>{linhas.map(({ c, p }) => <TableRow key={c.id + p.inicio} className="cursor-pointer" onClick={() => setModal({ t: "ferias", colab: c.id })}><TableCell className="font-medium">{c.nome}</TableCell><TableCell className="text-xs">{dataBR(p.inicio)} a {dataBR(p.fim)}</TableCell><TableCell>{dataBR(p.concessivoFim)}</TableCell><TableCell className="text-right">{p.saldo} d</TableCell><TableCell><Badge variant="outline" className={SIT_FERIAS[p.situacao].cls}>{SIT_FERIAS[p.situacao].texto}</Badge></TableCell></TableRow>)}
-            {!linhas.length && <TableRow><TableCell colSpan={5} className="text-muted-foreground">Nenhum saldo pendente (ou faltam datas de admissão nas fichas).</TableCell></TableRow>}</TableBody></Table></CardContent>
+        <CardContent className="overflow-x-auto space-y-2"><TableToolbar state={tabela} fileName="rh-ferias-saldos" semColunas count={tabela.filteredRows.length} /><Table><TableHeader><TableRow><TableHead>{th("colaborador")}</TableHead><TableHead>{th("periodo")}</TableHead><TableHead>{th("tirar_ate")}</TableHead><TableHead className="text-right">{th("saldo")}</TableHead><TableHead>{th("situacao")}</TableHead></TableRow></TableHeader>
+          <TableBody>{paginacao.linhas.map(({ c, p }) => <TableRow key={c.id + p.inicio} className="cursor-pointer" onClick={() => setModal({ t: "ferias", colab: c.id })}><TableCell className="font-medium">{c.nome}</TableCell><TableCell className="text-xs">{dataBR(p.inicio)} a {dataBR(p.fim)}</TableCell><TableCell>{dataBR(p.concessivoFim)}</TableCell><TableCell className="text-right">{p.saldo} d</TableCell><TableCell><Badge variant="outline" className={SIT_FERIAS[p.situacao].cls}>{SIT_FERIAS[p.situacao].texto}</Badge></TableCell></TableRow>)}
+            {!tabela.filteredRows.length && <TableRow><TableCell colSpan={5} className="text-muted-foreground">Nenhum saldo pendente (ou faltam datas de admissão nas fichas).</TableCell></TableRow>}</TableBody></Table><TablePagination state={paginacao} /></CardContent>
       </Card>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center">Escala de férias<Button size="sm" className="ml-auto" onClick={() => setModal({ t: "ferias" })}><Plus className="h-4 w-4 mr-1" />Programar</Button></CardTitle></CardHeader>
@@ -555,16 +603,27 @@ function DocumentosAba({ d, nome, setModal }: { d: Dados; nome: (id: string) => 
   const lista = d.documentos.map((x) => ({ x, s: situacaoDocumento(x, hoje, d.config?.dias_aviso_documento ?? 30) }))
     .filter(({ x, s }) => ativos.has(x.colaborador_id) && (sit === "todos" || (sit === "atencao" ? s === "vencido" || s === "vencendo" : s === sit)))
     .sort((a, b) => (a.x.validade ?? "9999").localeCompare(b.x.validade ?? "9999"));
+  type LinhaDoc = (typeof lista)[number];
+  const colunas = useMemo<TableColumn<LinhaDoc>[]>(() => [
+    { id: "colaborador", label: "Colaborador", value: ({ x }) => nome(x.colaborador_id) },
+    { id: "documento", label: "Documento", value: ({ x }) => x.tipo },
+    { id: "numero", label: "Número", value: ({ x }) => x.numero },
+    { id: "validade", label: "Validade", value: ({ x }) => isoBR(x.validade), kind: "date", range: ({ x }) => x.validade?.slice(0, 10) },
+    { id: "situacao", label: "Situação", value: ({ s }) => SIT_DOC[s]?.texto ?? s },
+  ], [nome]);
+  const tabela = useTableColumns("rh-documentos", colunas, lista);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "rh-documentos", resetKeys: [tabela.filters, sit] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   return (
     <Card>
       <CardHeader className="pb-3"><div className="flex flex-wrap items-end gap-2">
         <div className="w-48"><Label className="text-xs">Mostrar</Label><Select value={sit} onValueChange={setSit}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="atencao">Vencidos e vencendo</SelectItem><SelectItem value="todos">Todos</SelectItem><SelectItem value="ok">Em dia</SelectItem><SelectItem value="sem_validade">Sem validade</SelectItem></SelectContent></Select></div>
         <Button size="sm" className="ml-auto" onClick={() => setModal({ t: "doc" })}><Plus className="h-4 w-4 mr-1" />Novo documento</Button>
       </div></CardHeader>
-      <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Colaborador</TableHead><TableHead>Documento</TableHead><TableHead>Número</TableHead><TableHead>Validade</TableHead><TableHead>Situação</TableHead><TableHead /></TableRow></TableHeader>
-        <TableBody>{lista.map(({ x, s }) => <TableRow key={x.id}><TableCell className="font-medium">{nome(x.colaborador_id)}</TableCell><TableCell>{x.tipo}</TableCell><TableCell>{x.numero ?? "—"}</TableCell><TableCell>{dataBR(x.validade)}</TableCell><TableCell><Badge variant="outline" className={SIT_DOC[s].cls}>{SIT_DOC[s].texto}</Badge></TableCell>
+      <CardContent className="overflow-x-auto space-y-2"><TableToolbar state={tabela} fileName="rh-documentos" semColunas count={tabela.filteredRows.length} /><Table><TableHeader><TableRow><TableHead>{th("colaborador")}</TableHead><TableHead>{th("documento")}</TableHead><TableHead>{th("numero")}</TableHead><TableHead>{th("validade")}</TableHead><TableHead>{th("situacao")}</TableHead><TableHead /></TableRow></TableHeader>
+        <TableBody>{paginacao.linhas.map(({ x, s }) => <TableRow key={x.id}><TableCell className="font-medium">{nome(x.colaborador_id)}</TableCell><TableCell>{x.tipo}</TableCell><TableCell>{x.numero ?? "—"}</TableCell><TableCell>{dataBR(x.validade)}</TableCell><TableCell><Badge variant="outline" className={SIT_DOC[s].cls}>{SIT_DOC[s].texto}</Badge></TableCell>
           <TableCell className="text-right whitespace-nowrap">{x.arquivo_path && <Button size="sm" variant="ghost" onClick={() => abrir(x.arquivo_path)}><Paperclip className="h-4 w-4" /></Button>}<Button size="sm" variant="ghost" onClick={() => setModal({ t: "doc", reg: x })}>Editar</Button></TableCell></TableRow>)}
-          {!lista.length && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-4">Nenhum documento.</TableCell></TableRow>}</TableBody></Table></CardContent>
+          {!tabela.filteredRows.length && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-4">Nenhum documento.</TableCell></TableRow>}</TableBody></Table><TablePagination state={paginacao} /></CardContent>
     </Card>
   );
 }
@@ -572,14 +631,24 @@ function DocumentosAba({ d, nome, setModal }: { d: Dados; nome: (id: string) => 
 function OcorrenciasAba({ d, nome, setModal }: { d: Dados; nome: (id: string) => string; setModal: (m: Modal) => void }) {
   const abrir = useAbrirArquivoRh();
   const lista = [...d.ocorrencias].sort((a, b) => b.data.localeCompare(a.data));
+  const colunas = useMemo<TableColumn<OcorrenciaRh>[]>(() => [
+    { id: "data", label: "Data", value: (o) => isoBR(o.data), kind: "date", range: (o) => o.data?.slice(0, 10) },
+    { id: "colaborador", label: "Colaborador", value: (o) => nome(o.colaborador_id) },
+    { id: "tipo", label: "Tipo", value: (o) => `${TIPOS_OCORRENCIA[o.tipo]}${o.tipo === "suspensao" ? ` (${o.dias_suspensao} d)` : ""}` },
+    { id: "motivo", label: "Motivo", value: (o) => o.motivo },
+    { id: "ciencia", label: "Ciência", value: (o) => isoBR(o.ciente_em) },
+  ], [nome]);
+  const tabela = useTableColumns("rh-ocorrencias", colunas, lista);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "rh-ocorrencias", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   return (
     <Card>
       <CardHeader className="pb-3"><div className="flex items-center"><CardTitle className="text-base">Advertências, suspensões e ocorrências</CardTitle><Button size="sm" className="ml-auto" onClick={() => setModal({ t: "oc" })}><Plus className="h-4 w-4 mr-1" />Nova</Button></div>
         <CardDescription>Gere o documento, colha a assinatura do colaborador e de testemunhas e anexe o arquivo assinado.</CardDescription></CardHeader>
-      <CardContent className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Colaborador</TableHead><TableHead>Tipo</TableHead><TableHead>Motivo</TableHead><TableHead>Ciência</TableHead><TableHead /></TableRow></TableHeader>
-        <TableBody>{lista.map((o) => <TableRow key={o.id}><TableCell>{dataBR(o.data)}</TableCell><TableCell className="font-medium">{nome(o.colaborador_id)}</TableCell><TableCell>{TIPOS_OCORRENCIA[o.tipo]}{o.tipo === "suspensao" ? ` (${o.dias_suspensao} d)` : ""}</TableCell><TableCell className="max-w-72 truncate">{o.motivo}</TableCell><TableCell>{o.ciente_em ? dataBR(o.ciente_em) : "—"}</TableCell>
+      <CardContent className="overflow-x-auto space-y-2"><TableToolbar state={tabela} fileName="rh-ocorrencias" semColunas count={tabela.filteredRows.length} /><Table><TableHeader><TableRow><TableHead>{th("data")}</TableHead><TableHead>{th("colaborador")}</TableHead><TableHead>{th("tipo")}</TableHead><TableHead>{th("motivo")}</TableHead><TableHead>{th("ciencia")}</TableHead><TableHead /></TableRow></TableHeader>
+        <TableBody>{paginacao.linhas.map((o) => <TableRow key={o.id}><TableCell>{dataBR(o.data)}</TableCell><TableCell className="font-medium">{nome(o.colaborador_id)}</TableCell><TableCell>{TIPOS_OCORRENCIA[o.tipo]}{o.tipo === "suspensao" ? ` (${o.dias_suspensao} d)` : ""}</TableCell><TableCell className="max-w-72 truncate">{o.motivo}</TableCell><TableCell>{o.ciente_em ? dataBR(o.ciente_em) : "—"}</TableCell>
           <TableCell className="text-right whitespace-nowrap">{o.arquivo_path && <Button size="sm" variant="ghost" onClick={() => abrir(o.arquivo_path)}><Paperclip className="h-4 w-4" /></Button>}<Button size="sm" variant="ghost" onClick={() => imprimirOcorrencia(o, d.colabs.find((c) => c.id === o.colaborador_id))}><Printer className="h-4 w-4" /></Button><Button size="sm" variant="ghost" onClick={() => setModal({ t: "oc", reg: o })}>Editar</Button></TableCell></TableRow>)}
-          {!lista.length && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-4">Nenhum registro.</TableCell></TableRow>}</TableBody></Table></CardContent>
+          {!tabela.filteredRows.length && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground py-4">Nenhum registro.</TableCell></TableRow>}</TableBody></Table><TablePagination state={paginacao} /></CardContent>
     </Card>
   );
 }

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -18,6 +18,12 @@ import { useMetrics, useRanking, useSectors, fmtDate, useMyUserId } from "@/comp
 import { Relatorios, Avisos, DuelosAdmin, Conquistas, Auditoria, Configuracoes, AnalisesIa } from "@/components/gamificacao/admin-extra";
 import { ImportacaoTop } from "@/components/gamificacao/admin-import";
 import { MetasOpcionaisAdmin } from "@/components/gamificacao/metas-opcionais-admin";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/gamificacao/admin")({
   head: () => ({ meta: [{ title: "Admin da Gamificação | Gestão Online" }, { name: "description", content: "Lançamentos, métricas, missões, loja, resgates, relatórios, duelos, auditoria e análises da IA." }, { property: "og:title", content: "Admin da Gamificação | Gestão Online" }, { property: "og:description", content: "Administração da gamificação." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -97,6 +103,19 @@ function Lancamentos() {
     queryFn: async () => ((await supabase.from("user_sector_assignments").select("user_id").eq("sector_id", sectorId)).data ?? []).map((r) => r.user_id),
   });
   const name = (id: string | null) => users.find((u) => u.user_id === id)?.name ?? id ?? "—";
+  const nomeLanc = (e: (typeof recent)[number]) => (name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id));
+  const colunas = useMemo<TableColumn<(typeof recent)[number]>[]>(() => [
+    { id: "data", label: "Data", value: (e) => fmtDate(e.entry_date), kind: "date", range: (e) => e.entry_date },
+    { id: "colaborador", label: "Colaborador", value: nomeLanc },
+    { id: "metrica", label: "Métrica", value: (e) => e.metric_name },
+    { id: "origem", label: "Origem", value: (e) => e.source },
+    { id: "moedas", label: "Moedas / XP", value: (e) => `${e.coins > 0 ? "+" : ""}${e.coins} / ${e.xp > 0 ? "+" : ""}${e.xp} XP`, kind: "number", range: (e) => e.coins },
+    { id: "obs", label: "Observação", value: (e) => e.notes },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [users]);
+  const tabela = useTableColumns("gamif-admin-lancamentos", colunas, recent);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "gamif-admin-lancamentos", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   const pickMetric = (id: string) => {
     setMetricId(id);
     const m = metrics.find((x) => x.id === id);
@@ -171,18 +190,19 @@ function Lancamentos() {
           </div>
         </CardContent>
       </Card>
-      <Card><CardContent className="pt-4 text-sm">
+      <Card><CardContent className="pt-4 text-sm space-y-2">
+        <TableToolbar state={tabela} fileName="gamificacao-lancamentos" count={tabela.filteredRows.length} semColunas />
         <Table>
           <TableHeader><TableRow>
-            <TableHead>Data</TableHead><TableHead>Colaborador</TableHead><TableHead>Métrica</TableHead><TableHead>Origem</TableHead>
-            <TableHead className="text-right">Moedas / XP</TableHead><TableHead>Observação</TableHead><TableHead />
+            <TableHead>{th("data")}</TableHead><TableHead>{th("colaborador")}</TableHead><TableHead>{th("metrica")}</TableHead><TableHead>{th("origem")}</TableHead>
+            <TableHead className="text-right">{th("moedas")}</TableHead><TableHead>{th("obs")}</TableHead><TableHead />
           </TableRow></TableHeader>
           <TableBody>
-            {recent.length === 0 && <TableRow><TableCell colSpan={7} className="text-muted-foreground">Nenhum lançamento.</TableCell></TableRow>}
-            {recent.map((e) => (
+            {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={7} className="text-muted-foreground">{recent.length === 0 ? "Nenhum lançamento." : "Nenhum lançamento com esses filtros."}</TableCell></TableRow>}
+            {paginacao.linhas.map((e) => (
               <TableRow key={e.id}>
                 <TableCell className="whitespace-nowrap">{fmtDate(e.entry_date)}</TableCell>
-                <TableCell>{name(e.user_id) === "—" && e.legacy_user_id ? `(pendente ${e.legacy_user_id})` : name(e.user_id)}</TableCell>
+                <TableCell>{nomeLanc(e)}</TableCell>
                 <TableCell>{e.metric_name}</TableCell>
                 <TableCell><Badge variant="outline">{e.source}</Badge></TableCell>
                 <TableCell className={`text-right whitespace-nowrap ${e.coins < 0 || e.xp < 0 ? "text-destructive" : "text-green-600"}`}>{e.coins > 0 ? "+" : ""}{e.coins} / {e.xp > 0 ? "+" : ""}{e.xp} XP</TableCell>
@@ -192,6 +212,7 @@ function Lancamentos() {
             ))}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </CardContent></Card>
     </div>
   );

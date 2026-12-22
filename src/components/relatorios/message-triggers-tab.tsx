@@ -10,6 +10,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, Zap, Download } from "lucide-react";
 import { exportToCSV } from "./export-utils";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+
+function acaoDe(l: any): string {
+  const a = l.action_taken || {};
+  const actionParts: string[] = [];
+  if (a.alert_recipients) actionParts.push(`alerta x${a.alert_recipients}`);
+  if (a.transferred_to) actionParts.push(`→ ${a.transferred_to}`);
+  if (a.ticket_attendance_id) actionParts.push(`chamado ${a.ticket_attendance_id}`);
+  return actionParts.join(" • ") || "Somente registro";
+}
 
 type Props = { dateFrom: string; dateTo: string };
 
@@ -57,6 +72,20 @@ export function MessageTriggersTab({ dateFrom, dateTo }: Props) {
     });
   }, [logs, keyword, keywordSearch]);
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "data", label: "Data", value: (l) => new Date(l.triggered_at).toLocaleString("pt-BR"), kind: "date", range: (l) => new Date(l.triggered_at).toLocaleDateString("sv-SE") },
+    { id: "regra", label: "Regra", value: (l) => l.rule_name },
+    { id: "palavra", label: "Palavra", value: (l) => l.matched_keyword },
+    { id: "contato", label: "Contato", value: (l) => l.contact_name || l.phone },
+    { id: "trecho", label: "Trecho", value: (l) => l.message_excerpt },
+    { id: "acao", label: "Ação", value: acaoDe },
+    { id: "destinatario", label: "Destinatário", value: (l) => l.recipient_name },
+    { id: "status", label: "Status", value: (l) => (!l.recipient_user_id ? "Registrado" : l.acknowledged_at ? "Visto" : "Pendente") },
+  ], []);
+  const tabela = useTableColumns("relatorios-gatilhos", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorios-gatilhos", resetKeys: [tabela.filters, keyword, keywordSearch, dateFrom, dateTo] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   const stats = useMemo(() => {
     const total = filtered.length;
     const ack = filtered.filter((l: any) => !!l.acknowledged_at).length;
@@ -71,7 +100,7 @@ export function MessageTriggersTab({ dateFrom, dateTo }: Props) {
   }, [filtered]);
 
   const exportCsv = () => {
-    const rows = filtered.map((l: any) => ({
+    const rows = tabela.filteredRows.map((l: any) => ({
       Data: new Date(l.triggered_at).toLocaleString("pt-BR"),
       Regra: l.rule_name,
       Palavra: l.matched_keyword,
@@ -146,22 +175,26 @@ export function MessageTriggersTab({ dateFrom, dateTo }: Props) {
               Nenhum gatilho disparado no período.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto space-y-2">
+              <TableToolbar state={tabela} fileName={`gatilhos-${dateFrom}-${dateTo}`} semColunas count={tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="text-xs">Data</TableHead>
-                    <TableHead className="text-xs">Regra</TableHead>
-                    <TableHead className="text-xs">Palavra</TableHead>
-                    <TableHead className="text-xs">Contato</TableHead>
-                    <TableHead className="text-xs">Trecho</TableHead>
-                    <TableHead className="text-xs">Ação</TableHead>
-                    <TableHead className="text-xs">Destinatário</TableHead>
-                    <TableHead className="text-xs">Status</TableHead>
+                    <TableHead className="text-xs">{th("data")}</TableHead>
+                    <TableHead className="text-xs">{th("regra")}</TableHead>
+                    <TableHead className="text-xs">{th("palavra")}</TableHead>
+                    <TableHead className="text-xs">{th("contato")}</TableHead>
+                    <TableHead className="text-xs">{th("trecho")}</TableHead>
+                    <TableHead className="text-xs">{th("acao")}</TableHead>
+                    <TableHead className="text-xs">{th("destinatario")}</TableHead>
+                    <TableHead className="text-xs">{th("status")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((l: any) => {
+                  {tabela.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={8} className="text-center py-6 text-xs text-muted-foreground">Nenhum gatilho com esses filtros.</TableCell></TableRow>
+                  )}
+                  {paginacao.linhas.map((l: any) => {
                     const a = l.action_taken || {};
                     const actionParts: string[] = [];
                     if (a.alert_recipients) actionParts.push(`alerta x${a.alert_recipients}`);
@@ -192,6 +225,7 @@ export function MessageTriggersTab({ dateFrom, dateTo }: Props) {
                   })}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacao} />
             </div>
           )}
         </CardContent>

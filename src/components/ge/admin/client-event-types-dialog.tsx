@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { geDb as supabase } from "@/lib/ge/db";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -7,6 +8,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 type ApiSource = "movias" | "yuv";
 
@@ -120,17 +127,61 @@ export function ClientEventTypesDialog({
                     Nenhum tipo detectado ainda. Execute uma sincronização para popular esta lista.
                   </p>
                 ) : (
+                  <TiposEventoTabela source={s} rows={grouped[s]} onToggle={toggle} />
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type TipoEventoLinha = {
+  api_source: string;
+  event_type: string;
+  last_seen_at: string | null;
+  occurrences: number;
+  is_enabled: boolean;
+};
+
+/** Tabela de uma fonte (aba): filtros por coluna e páginas 50/100/Todos. */
+function TiposEventoTabela<R extends TipoEventoLinha>({ source, rows, onToggle }: {
+  source: ApiSource;
+  rows: R[];
+  onToggle: (apiSource: ApiSource, eventType: string, value: boolean) => void;
+}) {
+  const colunas = useMemo<TableColumn<R>[]>(() => [
+    { id: "tipo", label: "Tipo", value: (r) => r.event_type },
+    {
+      id: "ultima", label: "Última ocorrência", kind: "date",
+      value: (r) => (r.last_seen_at ? new Date(r.last_seen_at).toLocaleDateString("pt-BR") : null),
+      range: (r) => (r.last_seen_at ? new Date(r.last_seen_at).toLocaleDateString("sv-SE") : null),
+    },
+    { id: "total", label: "Total", value: (r) => r.occurrences, kind: "number" },
+    { id: "ativo", label: "Ativo", value: (r) => (r.is_enabled ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns(`ge-tipos-evento-${source}`, colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: `ge-tipos-evento-${source}`, resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+  return (
+    <div className="space-y-2">
+      <TableToolbar state={tabela} fileName={`tipos-evento-${source}`} semColunas count={tabela.filteredRows.length} />
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Tipo</TableHead>
-                        <TableHead>Última ocorrência</TableHead>
-                        <TableHead className="text-right">Total</TableHead>
-                        <TableHead className="text-right">Ativo</TableHead>
+                        <TableHead>{th("tipo")}</TableHead>
+                        <TableHead>{th("ultima")}</TableHead>
+                        <TableHead className="text-right">{th("total")}</TableHead>
+                        <TableHead className="text-right">{th("ativo")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {grouped[s].map((r) => (
+                      {tabela.filteredRows.length === 0 && (
+                        <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground py-6">Nenhum tipo com esses filtros.</TableCell></TableRow>
+                      )}
+                      {paginacao.linhas.map((r) => (
                         <TableRow key={`${r.api_source}-${r.event_type}`}>
                           <TableCell className="font-mono text-sm">{r.event_type}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
@@ -140,19 +191,14 @@ export function ClientEventTypesDialog({
                           <TableCell className="text-right">
                             <Switch
                               checked={r.is_enabled}
-                              onCheckedChange={(v) => toggle(s, r.event_type, v)}
+                              onCheckedChange={(v) => onToggle(source, r.event_type, v)}
                             />
                           </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
-                )}
-              </TabsContent>
-            ))}
-          </Tabs>
-        </div>
-      </DialogContent>
-    </Dialog>
+      <TablePagination state={paginacao} />
+    </div>
   );
 }

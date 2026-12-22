@@ -18,6 +18,12 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Search, Loader2, Users, Building2, Plus, MessageSquare, Pencil } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const OPERATIONAL_ROLES = ["cliente", "funcionario", "tecnico", "outro"];
 
@@ -303,6 +309,17 @@ export function BaseContactsAdmin() {
     });
   }, [contacts, search, roleFilter, typeFilter, companyFilter]);
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "classificacao", label: "Classificação", value: (c) => `${ROLE_LABELS[c.contact_role || "cliente"] ?? ""} · ${c.contact_type || "PF"}` },
+    { id: "nome", label: "Nome", value: (c) => c.name },
+    { id: "telefone", label: "Telefone", value: (c) => c.phone },
+    { id: "email", label: "E-mail", value: (c) => c.email },
+    { id: "empresa", label: "Empresa", value: (c) => c.companies?.name },
+  ], []);
+  const tabela = useTableColumns("contatos-base", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "contatos-base", resetKeys: [tabela.filters, search, roleFilter, typeFilter, companyFilter] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-2">
@@ -361,16 +378,17 @@ export function BaseContactsAdmin() {
         </div>
       </Card>
 
+      <TableToolbar state={tabela} fileName="contatos-base" semColunas />
       <Card>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Classificação</TableHead>
-                <TableHead>Nome</TableHead>
-                <TableHead>Telefone</TableHead>
-                <TableHead>E-mail</TableHead>
-                <TableHead>Empresa</TableHead>
+                <TableHead>{th("classificacao")}</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("telefone")}</TableHead>
+                <TableHead>{th("email")}</TableHead>
+                <TableHead>{th("empresa")}</TableHead>
                 <TableHead className="w-44">Reclassificar</TableHead>
                 <TableHead className="w-28">Ações</TableHead>
               </TableRow>
@@ -382,7 +400,7 @@ export function BaseContactsAdmin() {
                     <Loader2 className="h-5 w-5 animate-spin mx-auto" />
                   </TableCell>
                 </TableRow>
-              ) : filtered.length === 0 ? (
+              ) : tabela.filteredRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                     <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -390,7 +408,7 @@ export function BaseContactsAdmin() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filtered.map((c: any) => (
+                paginacao.linhas.map((c: any) => (
                   <TableRow key={c.id}>
                     <TableCell>
                       <div className="flex flex-col gap-1">
@@ -465,10 +483,11 @@ export function BaseContactsAdmin() {
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
 
-      <p className="text-xs text-muted-foreground">{filtered.length} contato(s)</p>
+      <p className="text-xs text-muted-foreground">{tabela.filteredRows.length} contato(s)</p>
 
       <Dialog open={creating} onOpenChange={(o) => { if (!o) { setCreating(false); setForm(emptyForm); } }}>
         <DialogContent className="max-w-md">

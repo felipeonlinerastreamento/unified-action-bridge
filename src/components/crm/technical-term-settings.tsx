@@ -39,6 +39,12 @@ import {
   validateTermType,
   type TermType,
 } from "@/lib/technical-terms";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const DEFAULT_MESSAGES = {
   whatsapp_template: "Olá {responsavel}! A {empresa} precisa do seu aceite para o serviço de {servico} no veículo {placa}. Acesse: {link}",
@@ -47,6 +53,14 @@ const DEFAULT_MESSAGES = {
 };
 
 type Draft = Omit<TermType, "id" | "key" | "checklist"> & { id?: string; key?: string; checklistText: string };
+
+const COLUNAS_TERMOS: TableColumn<TermType>[] = [
+  { id: "termo", label: "Termo", value: (t) => t.label },
+  { id: "titulo", label: "Título do termo", value: (t) => t.title },
+  { id: "padrao", label: "Padrão para", value: (t) => (t.default_service_type ? fixedServiceLabel(t.default_service_type) : "") },
+  { id: "checklist", label: "Checklist", value: (t) => t.checklist.length, kind: "number" },
+  { id: "ativo", label: "Ativo", value: (t) => (t.is_active ? "Sim" : "Não") },
+];
 
 function emptyDraft(position: number): Draft {
   return {
@@ -74,6 +88,9 @@ export function TechnicalTermSettings() {
   const [editing, setEditing] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<{ type: TermType; used: boolean; categories: string[] } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const tabela = useTableColumns("crm-termos-servico", COLUNAS_TERMOS, types);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "crm-termos-servico", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={COLUNAS_TERMOS.find((c) => c.id === id)!} state={tabela} />;
 
   const refresh = () => {
     qc.invalidateQueries({ queryKey: TERM_TYPES_QUERY_KEY });
@@ -133,19 +150,21 @@ export function TechnicalTermSettings() {
         {isLoading ? (
           <Loader2 className="h-5 w-5 animate-spin" />
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="termos-servico-tecnico" count={tabela.filteredRows.length} semColunas />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Termo</TableHead>
-                <TableHead>Título do termo</TableHead>
-                <TableHead>Padrão para</TableHead>
-                <TableHead className="text-center">Checklist</TableHead>
-                <TableHead className="text-center">Ativo</TableHead>
+                <TableHead>{th("termo")}</TableHead>
+                <TableHead>{th("titulo")}</TableHead>
+                <TableHead>{th("padrao")}</TableHead>
+                <TableHead className="text-center">{th("checklist")}</TableHead>
+                <TableHead className="text-center">{th("ativo")}</TableHead>
                 <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {types.map((t) => (
+              {paginacao.linhas.map((t) => (
                 <TableRow key={t.id} className={t.is_active ? "" : "opacity-60"}>
                   <TableCell className="font-medium">
                     {t.label}
@@ -172,11 +191,13 @@ export function TechnicalTermSettings() {
                   </TableCell>
                 </TableRow>
               ))}
-              {types.length === 0 && (
+              {tabela.filteredRows.length === 0 && (
                 <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground">Nenhum termo cadastrado.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
 
         <GeneralOptions />

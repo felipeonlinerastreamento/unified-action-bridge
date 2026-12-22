@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +12,12 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { createClientUser, updateClientUser, updateUserPassword } from "@/lib/ge/users.functions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/gestao-eventos/admin/users")({
   component: AdminUsers,
@@ -146,6 +152,19 @@ function AdminUsers() {
     const { error } = await supabase.from("ge_profiles").update(patch).eq("id", userId);
     if (error) toast.error(error.message); else { toast.success("Escopo atualizado"); void qc.invalidateQueries({ queryKey: ["admin-users"] }); }
   };
+
+  type U = NonNullable<typeof users>[number];
+  const listaUsuarios = useMemo<U[]>(() => users ?? [], [users]);
+  const colunas = useMemo<TableColumn<U>[]>(() => [
+    { id: "nome", label: "Nome", value: (u) => u.full_name },
+    { id: "email", label: "Email", value: (u) => u.email },
+    { id: "escopo", label: "Escopo de acesso", value: (u) => u.client_name ?? u.group_name ?? (u.client_id || u.group_id ? null : "Plataforma / sem vínculo") },
+    { id: "papeis", label: "Papéis", value: (u) => u.roles.join(", ") },
+    { id: "frotas", label: "Frotas responsáveis", value: (u) => (fleetLinks ?? []).filter((l) => l.user_id === u.id).map((l) => (fleets ?? []).find((f) => f.id === l.fleet_id)?.name ?? "frota").join(", ") },
+  ], [fleetLinks, fleets]);
+  const tabela = useTableColumns("ge-usuarios", colunas, listaUsuarios);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ge-usuarios", resetKeys: [tabela.filters, scopedClientId] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   if (!canAccess) {
     return <div className="text-muted-foreground">Apenas administradores podem gerenciar usuários.</div>;
@@ -318,20 +337,24 @@ function AdminUsers() {
       </Card>
       <Card>
         <CardContent className="p-0">
+          <div className="px-3 pt-3 pb-2"><TableToolbar state={tabela} fileName="usuarios-gestao-eventos" semColunas count={tabela.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Escopo de acesso</TableHead>
-                <TableHead>Papéis</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("email")}</TableHead>
+                <TableHead>{th("escopo")}</TableHead>
+                <TableHead>{th("papeis")}</TableHead>
                 <TableHead>Adicionar papel</TableHead>
-                <TableHead>Frotas responsáveis</TableHead>
+                <TableHead>{th("frotas")}</TableHead>
                 <TableHead>Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(users ?? []).map((u) => {
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={7} className="py-6 text-center text-muted-foreground">Nenhum usuário.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((u) => {
                 const scopeValue = u.client_id ? `client:${u.client_id}` : u.group_id ? `group:${u.group_id}` : "";
                 return (
                   <TableRow key={u.id}>
@@ -406,6 +429,7 @@ function AdminUsers() {
               })}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>

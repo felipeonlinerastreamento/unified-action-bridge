@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -21,6 +21,12 @@ import {
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Building2, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 interface Sector {
   id: string;
@@ -122,6 +128,16 @@ export function SectorsManagement() {
     return groups.find((g) => g.id === gid)?.name || "—";
   };
 
+  const colunas = useMemo<TableColumn<Sector>[]>(() => [
+    { id: "nome", label: "Nome", value: (s) => s.name },
+    { id: "grupo", label: "Grupo", value: (s) => (s.group_id ? groups.find((g) => g.id === s.group_id)?.name ?? "" : "") },
+    { id: "descricao", label: "Descrição", value: (s) => s.description },
+    { id: "ativo", label: "Ativo", value: (s) => (s.is_active ? "Sim" : "Não") },
+  ], [groups]);
+  const tabela = useTableColumns("config-setores", colunas, sectors);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-setores", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <>
       <Card>
@@ -151,18 +167,23 @@ export function SectorsManagement() {
               Nenhum setor cadastrado. Clique em "Novo Setor" para começar.
             </div>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName="setores-locais" semColunas count={tabela.filteredRows.length} />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Nome</TableHead>
-                  <TableHead>Grupo</TableHead>
-                  <TableHead>Descrição</TableHead>
-                  <TableHead>Ativo</TableHead>
+                  <TableHead>{th("nome")}</TableHead>
+                  <TableHead>{th("grupo")}</TableHead>
+                  <TableHead>{th("descricao")}</TableHead>
+                  <TableHead>{th("ativo")}</TableHead>
                   <TableHead className="w-[100px]">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {sectors.map((s) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="text-center py-6 text-muted-foreground">Nenhum setor com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell className="font-medium">{s.name}</TableCell>
                     <TableCell>
@@ -193,6 +214,8 @@ export function SectorsManagement() {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>

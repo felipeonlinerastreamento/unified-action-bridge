@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,12 @@ import {
 import { Download, Pencil, Plus, Trash2, FileText } from "lucide-react";
 import { TratativaFormDialog, type TratativaRow, type Categoria } from "@/components/tratativas/tratativa-form-dialog";
 import { generateTratativaPDF } from "@/lib/tratativa-pdf";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/tratativas")({
   component: TratativasPage,
@@ -80,6 +86,23 @@ function TratativasPage() {
 
   const canDelete = hasRole("admin") || hasRole("gestor");
 
+  const colunas = useMemo<TableColumn<TratativaRow>[]>(() => [
+    { id: "numero", label: "Nº Ocorrência", value: (t) => t.numero_ocorrencia },
+    { id: "cliente", label: "Cliente", value: (t) => t.cliente },
+    { id: "identificador", label: "Identificador", value: (t) => t.identificador },
+    { id: "tipo", label: "Tipo", value: (t) => t.tipo },
+    { id: "situacao", label: "Situação", value: (t) => t.situacao },
+    { id: "responsavel", label: "Responsável", value: (t) => t.responsavel_email },
+    {
+      id: "data", label: "Data", kind: "date",
+      value: (t) => (t.data_tratativa ? new Date(t.data_tratativa).toLocaleString("pt-BR") : t.created_at ? new Date(t.created_at).toLocaleDateString("pt-BR") : null),
+      range: (t) => { const d = t.data_tratativa || t.created_at; return d ? new Date(d).toLocaleDateString("sv-SE") : null; },
+    },
+  ], []);
+  const tabela = useTableColumns("tratativas", colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "tratativas", resetKeys: [tabela.filters, categoria] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   if (authLoading || !isAuthenticated) return null;
 
   return (
@@ -106,26 +129,27 @@ function TratativasPage() {
           </TabsList>
         </Tabs>
 
+        <TableToolbar state={tabela} fileName={`tratativas-${categoria}`} semColunas count={tabela.filteredRows.length} />
         <Card>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nº Ocorrência</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Identificador</TableHead>
-                <TableHead>Tipo</TableHead>
-                <TableHead>Situação</TableHead>
-                <TableHead>Responsável</TableHead>
-                <TableHead>Data</TableHead>
+                <TableHead>{th("numero")}</TableHead>
+                <TableHead>{th("cliente")}</TableHead>
+                <TableHead>{th("identificador")}</TableHead>
+                <TableHead>{th("tipo")}</TableHead>
+                <TableHead>{th("situacao")}</TableHead>
+                <TableHead>{th("responsavel")}</TableHead>
+                <TableHead>{th("data")}</TableHead>
                 <TableHead className="w-40 text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">Carregando…</TableCell></TableRow>
-              ) : rows.length === 0 ? (
-                <TableRow><TableCell colSpan={8} className="text-center py-10 text-muted-foreground">Nenhuma tratativa registrada nesta categoria.</TableCell></TableRow>
-              ) : rows.map((t) => (
+              ) : tabela.filteredRows.length === 0 ? (
+                <TableRow><TableCell colSpan={8} className="text-center py-10 text-muted-foreground">{rows.length === 0 ? "Nenhuma tratativa registrada nesta categoria." : "Nenhuma tratativa com esses filtros."}</TableCell></TableRow>
+              ) : paginacao.linhas.map((t) => (
                 <TableRow key={t.id}>
                   <TableCell className="font-mono">{t.numero_ocorrencia}</TableCell>
                   <TableCell>{t.cliente || "—"}</TableCell>
@@ -160,6 +184,7 @@ function TratativasPage() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </Card>
       </div>
 

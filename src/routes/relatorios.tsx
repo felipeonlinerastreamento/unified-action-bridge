@@ -47,6 +47,15 @@ import { ServicesReportTab } from "@/components/relatorios/services-report-tab";
 import { CustomerRetentionTab } from "@/components/relatorios/customer-retention-tab";
 import { SystemHealthTab } from "@/components/relatorios/system-health-tab";
 import { RastreamentoTab } from "@/components/relatorios/rastreamento-tab";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
+
+/** Data local (aaaa-mm-dd) de um instante, para o filtro de/até das colunas. */
+const diaLocal = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("sv-SE") : null);
 
 export const Route = createFileRoute("/relatorios")({
   component: RelatoriosPage,
@@ -363,6 +372,43 @@ function RelatoriosPage() {
   };
 
 
+  // ============ Filtros por coluna + páginas 50/100/Todos (hooks antes do retorno antecipado) ============
+  const colunasTickets = useMemo<TableColumn<any>[]>(() => [
+    { id: "id", label: "ID", value: (t) => t.attendance_id?.slice(0, 8) ?? null },
+    { id: "contato", label: "Contato", value: (t) => t.contact_name || null },
+    { id: "empresa", label: "Empresa", value: (t) => t.companies?.name || null },
+    { id: "canal", label: "Canal", value: (t) => t.channels?.name || null },
+    { id: "placa", label: "Placa", value: (t) => t.plate || null },
+    { id: "status", label: "Status", value: (t) => statusLabel(t.status) },
+    { id: "data", label: "Data", value: (t) => new Date(t.created_at).toLocaleDateString("pt-BR"), range: (t) => diaLocal(t.created_at), kind: "date" },
+  ], []);
+  const tabelaTickets = useTableColumns("relatorios-atendimentos-detalhe", colunasTickets, tickets as any[]);
+  const paginacaoTickets = usePagination(tabelaTickets.filteredRows, { storageKey: "relatorios-atendimentos-detalhe", resetKeys: [tabelaTickets.filters, tickets] });
+  const thTickets = (id: string) => <ColumnFilterHeader column={colunasTickets.find((c) => c.id === id)!} state={tabelaTickets} />;
+
+  const colunasMov = useMemo<TableColumn<any>[]>(() => [
+    { id: "item", label: "Item", value: (m) => m.inventory_items?.name || null },
+    { id: "tipo", label: "Tipo", value: (m) => (m.type === "entrada" ? "Entrada" : "Saída") },
+    { id: "qtd", label: "Qtd", value: (m) => m.quantity, kind: "number" },
+    { id: "data", label: "Data", value: (m) => new Date(m.created_at).toLocaleDateString("pt-BR"), range: (m) => diaLocal(m.created_at), kind: "date" },
+    { id: "obs", label: "Obs", value: (m) => m.notes || null },
+  ], []);
+  const tabelaMov = useTableColumns("relatorios-movimentacoes-detalhe", colunasMov, inventoryMovements as any[]);
+  const paginacaoMov = usePagination(tabelaMov.filteredRows, { storageKey: "relatorios-movimentacoes-detalhe", resetKeys: [tabelaMov.filters, dateFrom, dateTo] });
+  const thMov = (id: string) => <ColumnFilterHeader column={colunasMov.find((c) => c.id === id)!} state={tabelaMov} />;
+
+  const colunasContatos = useMemo<TableColumn<any>[]>(() => [
+    { id: "nome", label: "Nome", value: (c) => c.name || null },
+    { id: "telefone", label: "Telefone", value: (c) => c.phone || null },
+    { id: "email", label: "E-mail", value: (c) => c.email || null },
+    { id: "empresa", label: "Empresa", value: (c) => c.companies?.name || null },
+    { id: "categoria", label: "Categoria", value: (c) => c.crm_categories?.name || null },
+    { id: "data", label: "Data", value: (c) => new Date(c.created_at).toLocaleDateString("pt-BR"), range: (c) => diaLocal(c.created_at), kind: "date" },
+  ], []);
+  const tabelaContatos = useTableColumns("relatorios-contatos-lista", colunasContatos, contacts as any[]);
+  const paginacaoContatos = usePagination(tabelaContatos.filteredRows, { storageKey: "relatorios-contatos-lista", resetKeys: [tabelaContatos.filters, dateFrom, dateTo] });
+  const thContatos = (id: string) => <ColumnFilterHeader column={colunasContatos.find((c) => c.id === id)!} state={tabelaContatos} />;
+
   if (authLoading || !isAuthenticated) return null;
 
   const isLoading = ticketsLoading;
@@ -593,22 +639,26 @@ function RelatoriosPage() {
                     <CardHeader className="pb-2">
                       <CardTitle className="text-sm">Detalhamento de Atendimentos</CardTitle>
                     </CardHeader>
-                    <CardContent>
+                    <CardContent className="space-y-2">
+                      <TableToolbar state={tabelaTickets} fileName={`atendimentos-${dateFrom}_${dateTo}`} semColunas count={tabelaTickets.filteredRows.length} />
                       <div className="max-h-[400px] overflow-auto">
                         <Table>
                           <TableHeader>
                             <TableRow>
-                              <TableHead className="text-xs">ID</TableHead>
-                              <TableHead className="text-xs">Contato</TableHead>
-                              <TableHead className="text-xs">Empresa</TableHead>
-                              <TableHead className="text-xs">Canal</TableHead>
-                              <TableHead className="text-xs">Placa</TableHead>
-                              <TableHead className="text-xs">Status</TableHead>
-                              <TableHead className="text-xs">Data</TableHead>
+                              <TableHead className="text-xs">{thTickets("id")}</TableHead>
+                              <TableHead className="text-xs">{thTickets("contato")}</TableHead>
+                              <TableHead className="text-xs">{thTickets("empresa")}</TableHead>
+                              <TableHead className="text-xs">{thTickets("canal")}</TableHead>
+                              <TableHead className="text-xs">{thTickets("placa")}</TableHead>
+                              <TableHead className="text-xs">{thTickets("status")}</TableHead>
+                              <TableHead className="text-xs">{thTickets("data")}</TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {tickets.slice(0, 50).map((t: any) => (
+                            {tabelaTickets.filteredRows.length === 0 && (
+                              <TableRow><TableCell colSpan={7} className="text-center text-xs text-muted-foreground py-6">Nenhum atendimento com esses filtros.</TableCell></TableRow>
+                            )}
+                            {paginacaoTickets.linhas.map((t: any) => (
                               <TableRow key={t.id}>
                                 <TableCell className="text-xs font-mono">{t.attendance_id?.slice(0, 8)}</TableCell>
                                 <TableCell className="text-xs">{t.contact_name || "—"}</TableCell>
@@ -626,6 +676,7 @@ function RelatoriosPage() {
                           </TableBody>
                         </Table>
                       </div>
+                      <TablePagination state={paginacaoTickets} />
                     </CardContent>
                   </Card>
                 </>
@@ -731,20 +782,24 @@ function RelatoriosPage() {
 
               <Card>
                 <CardHeader className="pb-2"><CardTitle className="text-sm">Detalhamento de Movimentações</CardTitle></CardHeader>
-                <CardContent>
+                <CardContent className="space-y-2">
+                  <TableToolbar state={tabelaMov} fileName={`movimentacoes-${dateFrom}_${dateTo}`} semColunas count={tabelaMov.filteredRows.length} />
                   <div className="max-h-[300px] overflow-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="text-xs">Item</TableHead>
-                          <TableHead className="text-xs">Tipo</TableHead>
-                          <TableHead className="text-xs">Qtd</TableHead>
-                          <TableHead className="text-xs">Data</TableHead>
-                          <TableHead className="text-xs">Obs</TableHead>
+                          <TableHead className="text-xs">{thMov("item")}</TableHead>
+                          <TableHead className="text-xs">{thMov("tipo")}</TableHead>
+                          <TableHead className="text-xs">{thMov("qtd")}</TableHead>
+                          <TableHead className="text-xs">{thMov("data")}</TableHead>
+                          <TableHead className="text-xs">{thMov("obs")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {inventoryMovements.slice(0, 50).map((m: any) => (
+                        {tabelaMov.filteredRows.length === 0 && (
+                          <TableRow><TableCell colSpan={5} className="text-center text-xs text-muted-foreground py-6">Nenhuma movimentação{inventoryMovements.length ? " com esses filtros" : " no período"}.</TableCell></TableRow>
+                        )}
+                        {paginacaoMov.linhas.map((m: any) => (
                           <TableRow key={m.id}>
                             <TableCell className="text-xs">{(m.inventory_items as any)?.name || "—"}</TableCell>
                             <TableCell>
@@ -760,6 +815,7 @@ function RelatoriosPage() {
                       </TableBody>
                     </Table>
                   </div>
+                  <TablePagination state={paginacaoMov} />
                 </CardContent>
               </Card>
             </TabsContent>
@@ -845,21 +901,25 @@ function RelatoriosPage() {
 
               <Card>
                 <CardHeader className="pb-2"><CardTitle className="text-sm">Lista de Contatos</CardTitle></CardHeader>
-                <CardContent>
+                <CardContent className="space-y-2">
+                  <TableToolbar state={tabelaContatos} fileName={`contatos-${dateFrom}_${dateTo}`} semColunas count={tabelaContatos.filteredRows.length} />
                   <div className="max-h-[300px] overflow-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead className="text-xs">Nome</TableHead>
-                          <TableHead className="text-xs">Telefone</TableHead>
-                          <TableHead className="text-xs">E-mail</TableHead>
-                          <TableHead className="text-xs">Empresa</TableHead>
-                          <TableHead className="text-xs">Categoria</TableHead>
-                          <TableHead className="text-xs">Data</TableHead>
+                          <TableHead className="text-xs">{thContatos("nome")}</TableHead>
+                          <TableHead className="text-xs">{thContatos("telefone")}</TableHead>
+                          <TableHead className="text-xs">{thContatos("email")}</TableHead>
+                          <TableHead className="text-xs">{thContatos("empresa")}</TableHead>
+                          <TableHead className="text-xs">{thContatos("categoria")}</TableHead>
+                          <TableHead className="text-xs">{thContatos("data")}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {contacts.slice(0, 50).map((c: any) => (
+                        {tabelaContatos.filteredRows.length === 0 && (
+                          <TableRow><TableCell colSpan={6} className="text-center text-xs text-muted-foreground py-6">Nenhum contato{contacts.length ? " com esses filtros" : " no período"}.</TableCell></TableRow>
+                        )}
+                        {paginacaoContatos.linhas.map((c: any) => (
                           <TableRow key={c.id}>
                             <TableCell className="text-xs">{c.name}</TableCell>
                             <TableCell className="text-xs">{c.phone}</TableCell>
@@ -872,6 +932,7 @@ function RelatoriosPage() {
                       </TableBody>
                     </Table>
                   </div>
+                  <TablePagination state={paginacaoContatos} />
                 </CardContent>
               </Card>
             </TabsContent>
@@ -1001,6 +1062,38 @@ function NotificationsReadReport({ dateFrom, dateTo }: { dateFrom: string; dateT
   const unread = total - read;
   const popups = notifications.filter((n: any) => n.show_as_popup).length;
 
+  // Filtros por coluna + páginas 50/100/Todos
+  const lidas = useMemo(() => notifications.filter((n: any) => n.is_read), [notifications]);
+  const naoLidas = useMemo(() => notifications.filter((n: any) => !n.is_read), [notifications]);
+  const minutosAteLer = (n: any) => (n.read_at ? Math.round((new Date(n.read_at).getTime() - new Date(n.created_at).getTime()) / 60000) : null);
+  const colunasLidas = useMemo<TableColumn<any>[]>(() => [
+    { id: "titulo", label: "Título", value: (n) => n.title || null },
+    { id: "usuario", label: "Usuário", value: (n) => nameMap[n.user_id] || n.user_id?.slice(0, 8) || null },
+    { id: "enviada", label: "Enviada em", value: (n) => new Date(n.created_at).toLocaleString("pt-BR"), range: (n) => diaLocal(n.created_at), kind: "date" },
+    { id: "lida", label: "Lida em", value: (n) => (n.read_at ? new Date(n.read_at).toLocaleString("pt-BR") : null), range: (n) => diaLocal(n.read_at), kind: "date" },
+    {
+      id: "tempo", label: "Tempo até leitura (min)", kind: "number",
+      value: (n) => {
+        const d = minutosAteLer(n);
+        return d === null ? null : d < 60 ? `${d} min` : `${Math.floor(d / 60)}h ${d % 60}m`;
+      },
+      range: (n) => minutosAteLer(n),
+    },
+    { id: "tipo", label: "Tipo", value: (n) => (n.show_as_popup ? "Pop-up" : n.type) },
+  ], [nameMap]);
+  const tabelaLidas = useTableColumns("relatorios-notificacoes-lidas", colunasLidas, lidas);
+  const paginacaoLidas = usePagination(tabelaLidas.filteredRows, { storageKey: "relatorios-notificacoes-lidas", resetKeys: [tabelaLidas.filters, dateFrom, dateTo] });
+  const thLidas = (id: string) => <ColumnFilterHeader column={colunasLidas.find((c) => c.id === id)!} state={tabelaLidas} />;
+
+  const colunasNaoLidas = useMemo<TableColumn<any>[]>(() => [
+    { id: "titulo", label: "Título", value: (n) => n.title || null },
+    { id: "usuario", label: "Usuário", value: (n) => nameMap[n.user_id] || n.user_id?.slice(0, 8) || null },
+    { id: "enviada", label: "Enviada em", value: (n) => new Date(n.created_at).toLocaleString("pt-BR"), range: (n) => diaLocal(n.created_at), kind: "date" },
+  ], [nameMap]);
+  const tabelaNaoLidas = useTableColumns("relatorios-notificacoes-nao-lidas", colunasNaoLidas, naoLidas);
+  const paginacaoNaoLidas = usePagination(tabelaNaoLidas.filteredRows, { storageKey: "relatorios-notificacoes-nao-lidas", resetKeys: [tabelaNaoLidas.filters, dateFrom, dateTo] });
+  const thNaoLidas = (id: string) => <ColumnFilterHeader column={colunasNaoLidas.find((c) => c.id === id)!} state={tabelaNaoLidas} />;
+
   if (isLoading) return <LoadingState />;
 
   return (
@@ -1020,20 +1113,24 @@ function NotificationsReadReport({ dateFrom, dateTo }: { dateFrom: string; dateT
           {notifications.filter((n: any) => n.is_read).length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-6">Nenhuma notificação lida no período.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto space-y-2">
+              <TableToolbar state={tabelaLidas} fileName={`notificacoes-lidas-${dateFrom}_${dateTo}`} semColunas count={tabelaLidas.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Título</TableHead>
-                    <TableHead>Usuário</TableHead>
-                    <TableHead>Enviada em</TableHead>
-                    <TableHead>Lida em</TableHead>
-                    <TableHead>Tempo até leitura</TableHead>
-                    <TableHead>Tipo</TableHead>
+                    <TableHead>{thLidas("titulo")}</TableHead>
+                    <TableHead>{thLidas("usuario")}</TableHead>
+                    <TableHead>{thLidas("enviada")}</TableHead>
+                    <TableHead>{thLidas("lida")}</TableHead>
+                    <TableHead>{thLidas("tempo")}</TableHead>
+                    <TableHead>{thLidas("tipo")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {notifications.filter((n: any) => n.is_read).map((n: any) => {
+                  {tabelaLidas.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhuma notificação com esses filtros.</TableCell></TableRow>
+                  )}
+                  {paginacaoLidas.linhas.map((n: any) => {
                     const sent = new Date(n.created_at);
                     const readAt = n.read_at ? new Date(n.read_at) : null;
                     const diffMin = readAt ? Math.round((readAt.getTime() - sent.getTime()) / 60000) : null;
@@ -1058,6 +1155,7 @@ function NotificationsReadReport({ dateFrom, dateTo }: { dateFrom: string; dateT
                   })}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacaoLidas} />
             </div>
           )}
         </CardContent>
@@ -1070,17 +1168,21 @@ function NotificationsReadReport({ dateFrom, dateTo }: { dateFrom: string; dateT
         <CardContent>
           {notifications.filter((n: any) => !n.is_read).length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-6">Todas foram lidas!</p>
-          ) : (
+          ) : (<div className="space-y-2">
+            <TableToolbar state={tabelaNaoLidas} fileName={`notificacoes-nao-lidas-${dateFrom}_${dateTo}`} semColunas count={tabelaNaoLidas.filteredRows.length} />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Título</TableHead>
-                  <TableHead>Usuário</TableHead>
-                  <TableHead>Enviada em</TableHead>
+                  <TableHead>{thNaoLidas("titulo")}</TableHead>
+                  <TableHead>{thNaoLidas("usuario")}</TableHead>
+                  <TableHead>{thNaoLidas("enviada")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {notifications.filter((n: any) => !n.is_read).map((n: any) => (
+                {tabelaNaoLidas.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-6">Nenhuma notificação com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacaoNaoLidas.linhas.map((n: any) => (
                   <TableRow key={n.id}>
                     <TableCell className="font-medium">{n.title}</TableCell>
                     <TableCell className="text-xs">{nameMap[n.user_id] || n.user_id?.slice(0, 8)}</TableCell>
@@ -1089,7 +1191,8 @@ function NotificationsReadReport({ dateFrom, dateTo }: { dateFrom: string; dateT
                 ))}
               </TableBody>
             </Table>
-          )}
+            <TablePagination state={paginacaoNaoLidas} />
+          </div>)}
         </CardContent>
       </Card>
     </>

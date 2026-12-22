@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -37,6 +37,12 @@ import {
 import { SubClientsAdmin } from "@/components/contatos/sub-clients-admin";
 import { TechniciansAdmin } from "@/components/contatos/technicians-admin";
 import { BaseContactsAdmin } from "@/components/contatos/base-contacts-admin";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 export const Route = createFileRoute("/contatos")({
   component: ContatosPage,
@@ -115,16 +121,33 @@ function ContatosPage() {
     retry: 1,
   });
 
-  if (isLoading || !isAuthenticated) return null;
-
   const hasSearch = search.trim().length > 0;
-  const filtered = !hasSearch ? [] : clientes.filter((c: any) => {
+  const filtered = useMemo<any[]>(() => !hasSearch ? [] : clientes.filter((c: any) => {
     const s = search.toLowerCase();
     const nome = (c.Nome || c.nome || c.RazaoSocial || c.razaoSocial || "").toLowerCase();
     const cpf = (c.CpfCnpj || c.cpfCnpj || c.CNPJ || c.cnpj || "").toLowerCase();
     const fantasia = (c.NomeFantasia || c.nomeFantasia || "").toLowerCase();
     return nome.includes(s) || cpf.includes(s) || fantasia.includes(s);
-  });
+  }), [clientes, search, hasSearch]);
+
+  // Filtros por coluna + páginas 50/100/Todos (hooks antes do retorno antecipado)
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "nome", label: "Nome / Razão Social", value: (c) => c.Nome || c.nome || c.RazaoSocial || c.razaoSocial || null },
+    { id: "fantasia", label: "Nome Fantasia", value: (c) => c.NomeFantasia || c.nomeFantasia || null },
+    { id: "cpf", label: "CPF/CNPJ", value: (c) => c.CpfCnpj || c.cpfCnpj || c.CNPJ || c.cnpj || null },
+    {
+      id: "status", label: "Status",
+      value: (c) => {
+        const st = c.Status || c.status;
+        return st === "Ativo" || st === 1 || st === "1" || st === true ? "Ativo" : "Inativo";
+      },
+    },
+  ], []);
+  const tabela = useTableColumns("contatos-clientes-gsystem", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "contatos-clientes-gsystem", resetKeys: [tabela.filters, search] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
+  if (isLoading || !isAuthenticated) return null;
 
   const openDetail = (client: any) => {
     setSelectedClient(client);
@@ -190,13 +213,16 @@ function ContatosPage() {
             ) : (
               <Card>
                 <CardContent className="p-0">
+                  {hasSearch && filtered.length > 0 && (
+                    <div className="px-4 pt-3 pb-2"><TableToolbar state={tabela} fileName="clientes-gsystem" semColunas count={tabela.filteredRows.length} /></div>
+                  )}
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Nome / Razão Social</TableHead>
-                        <TableHead>Nome Fantasia</TableHead>
-                        <TableHead>CPF/CNPJ</TableHead>
-                        <TableHead>Status</TableHead>
+                        <TableHead>{th("nome")}</TableHead>
+                        <TableHead>{th("fantasia")}</TableHead>
+                        <TableHead>{th("cpf")}</TableHead>
+                        <TableHead>{th("status")}</TableHead>
                         <TableHead className="w-16">Ações</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -214,7 +240,7 @@ function ContatosPage() {
                             Use o campo de busca acima para consultar clientes.
                           </TableCell>
                         </TableRow>
-                      ) : filtered.length === 0 ? (
+                      ) : tabela.filteredRows.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
                             <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -222,7 +248,7 @@ function ContatosPage() {
                           </TableCell>
                         </TableRow>
                       ) : (
-                        filtered.slice(0, 100).map((client: any, i: number) => {
+                        paginacao.linhas.map((client: any, i: number) => {
                           const nome = client.Nome || client.nome || client.RazaoSocial || client.razaoSocial || "—";
                           const fantasia = client.NomeFantasia || client.nomeFantasia || "—";
                           const cpf = client.CpfCnpj || client.cpfCnpj || client.CNPJ || client.cnpj || "—";
@@ -254,11 +280,7 @@ function ContatosPage() {
                       )}
                     </TableBody>
                   </Table>
-                  {filtered.length > 100 && (
-                    <p className="text-xs text-muted-foreground text-center py-2">
-                      Exibindo 100 de {filtered.length} resultados. Use a busca para refinar.
-                    </p>
-                  )}
+                  {hasSearch && filtered.length > 0 && <TablePagination state={paginacao} />}
                 </CardContent>
               </Card>
             )}

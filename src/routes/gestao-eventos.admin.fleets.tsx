@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { FEATURES } from "@/lib/ge/features";
 import { FeatureGate } from "@/components/ge/feature-gate";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,6 +20,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/gestao-eventos/admin/fleets")({
   component: AdminFleetsGated,
@@ -300,6 +306,45 @@ function AdminFleets() {
     void qc.invalidateQueries({ queryKey: ["vehicle-equipments", equipVehicle.id] });
   };
 
+  // ----- filtros por coluna e paginação das tabelas -----
+  const local = (x: { location_name: string | null; city: string | null; state: string | null }) =>
+    [x.location_name, [x.city, x.state].filter(Boolean).join("/")].filter(Boolean).join(" — ");
+  const listaFrotas = useMemo(() => fleets ?? [], [fleets]);
+  const colunasFrotas = useMemo<TableColumn<Fleet>[]>(() => [
+    { id: "frota", label: "Frota", value: (f) => f.name },
+    { id: "codigo", label: "Código", value: (f) => f.code },
+    { id: "local", label: "Local de atuação", value: (f) => local(f) },
+    { id: "responsaveis", label: "Responsáveis", value: (f) => (responsibles ?? []).filter((r) => r.fleet_id === f.id).map((r) => {
+      const u = (clientUsers ?? []).find((x) => x.id === r.user_id);
+      return u?.full_name || u?.email || r.user_id.slice(0, 8);
+    }).join(", ") },
+    { id: "veiculos", label: "Veículos", value: (f) => (vehicles ?? []).filter((v) => v.fleet_id === f.id).length, kind: "number" },
+    { id: "status", label: "Status", value: (f) => (f.is_active ? "Ativa" : "Inativa") },
+  ], [responsibles, clientUsers, vehicles]);
+  const tabelaFrotas = useTableColumns("ge-admin-frotas", colunasFrotas, listaFrotas);
+  const paginacaoFrotas = usePagination(tabelaFrotas.filteredRows, { storageKey: "ge-admin-frotas", resetKeys: [tabelaFrotas.filters, clientId] });
+  const thFrotas = (id: string) => <ColumnFilterHeader column={colunasFrotas.find((c) => c.id === id)!} state={tabelaFrotas} />;
+
+  const listaSemFrota = useMemo(() => (vehicles ?? []).filter((v) => !v.fleet_id), [vehicles]);
+  const colunasVeiculos = useMemo<TableColumn<Vehicle>[]>(() => [
+    { id: "placa", label: "Placa", value: (v) => v.license_plate },
+    { id: "chassi", label: "Chassi", value: (v) => v.chassis },
+    { id: "tag", label: "TAG", value: (v) => v.tag },
+    { id: "interno", label: "Interno", value: (v) => v.internal_id },
+  ], []);
+  const tabelaSemFrota = useTableColumns("ge-veiculos-sem-frota", colunasVeiculos, listaSemFrota);
+  const paginacaoSemFrota = usePagination(tabelaSemFrota.filteredRows, { storageKey: "ge-veiculos-sem-frota", resetKeys: [tabelaSemFrota.filters, clientId] });
+  const thSemFrota = (id: string) => <ColumnFilterHeader column={colunasVeiculos.find((c) => c.id === id)!} state={tabelaSemFrota} />;
+
+  const listaDaFrota = useMemo(() => (vehicles ?? []).filter((v) => v.fleet_id === vehFleet?.id), [vehicles, vehFleet?.id]);
+  const colunasDaFrota = useMemo<TableColumn<Vehicle>[]>(() => [
+    { id: "placa", label: "Placa", value: (v) => v.license_plate ?? v.chassis ?? v.tag ?? v.internal_id },
+    { id: "local", label: "Local", value: (v) => local(v) },
+  ], []);
+  const tabelaDaFrota = useTableColumns("ge-veiculos-da-frota", colunasDaFrota, listaDaFrota);
+  const paginacaoDaFrota = usePagination(tabelaDaFrota.filteredRows, { storageKey: "ge-veiculos-da-frota", resetKeys: [tabelaDaFrota.filters, vehFleet?.id] });
+  const thDaFrota = (id: string) => <ColumnFilterHeader column={colunasDaFrota.find((c) => c.id === id)!} state={tabelaDaFrota} />;
+
   if (!canAccess) {
     return <div className="text-muted-foreground">Apenas administradores podem gerenciar frotas.</div>;
   }
@@ -354,23 +399,24 @@ function AdminFleets() {
           <Card>
             <CardHeader><CardTitle>Frotas</CardTitle></CardHeader>
             <CardContent className="p-0">
+              <div className="px-3 pb-2"><TableToolbar state={tabelaFrotas} fileName="frotas" semColunas count={tabelaFrotas.filteredRows.length} /></div>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Frota</TableHead>
-                    <TableHead>Código</TableHead>
-                    <TableHead>Local de atuação</TableHead>
-                    <TableHead>Responsáveis</TableHead>
-                    <TableHead>Veículos</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>{thFrotas("frota")}</TableHead>
+                    <TableHead>{thFrotas("codigo")}</TableHead>
+                    <TableHead>{thFrotas("local")}</TableHead>
+                    <TableHead>{thFrotas("responsaveis")}</TableHead>
+                    <TableHead>{thFrotas("veiculos")}</TableHead>
+                    <TableHead>{thFrotas("status")}</TableHead>
                     <TableHead>Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {(fleets ?? []).length === 0 && (
+                  {tabelaFrotas.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={7} className="py-6 text-center text-muted-foreground">Nenhuma frota cadastrada.</TableCell></TableRow>
                   )}
-                  {(fleets ?? []).map((f) => {
+                  {paginacaoFrotas.linhas.map((f) => {
                     const resp = (responsibles ?? []).filter((r) => r.fleet_id === f.id);
                     const veh = (vehicles ?? []).filter((v) => v.fleet_id === f.id);
                     return (
@@ -399,28 +445,30 @@ function AdminFleets() {
                   })}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacaoFrotas} />
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader><CardTitle>Veículos sem frota ({unassigned.length})</CardTitle></CardHeader>
             <CardContent className="p-0">
+              <div className="px-3 pb-2"><TableToolbar state={tabelaSemFrota} fileName="veiculos-sem-frota" semColunas /></div>
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Placa</TableHead>
-                    <TableHead>Chassi</TableHead>
-                    <TableHead>TAG</TableHead>
-                    <TableHead>Interno</TableHead>
+                    <TableHead>{thSemFrota("placa")}</TableHead>
+                    <TableHead>{thSemFrota("chassi")}</TableHead>
+                    <TableHead>{thSemFrota("tag")}</TableHead>
+                    <TableHead>{thSemFrota("interno")}</TableHead>
                     <TableHead>Frota</TableHead>
                     <TableHead>Equipamentos</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {unassigned.length === 0 && (
-                    <TableRow><TableCell colSpan={6} className="py-6 text-center text-muted-foreground">Todos os veículos estão alocados.</TableCell></TableRow>
+                  {tabelaSemFrota.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={6} className="py-6 text-center text-muted-foreground">{unassigned.length === 0 ? "Todos os veículos estão alocados." : "Nenhum veículo com esses filtros."}</TableCell></TableRow>
                   )}
-                  {unassigned.map((v) => (
+                  {paginacaoSemFrota.linhas.map((v) => (
                     <TableRow key={v.id}>
                       <TableCell className="font-medium">{v.license_plate ?? "—"}</TableCell>
                       <TableCell className="text-sm">{v.chassis ?? "—"}</TableCell>
@@ -443,6 +491,7 @@ function AdminFleets() {
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacaoSemFrota} />
             </CardContent>
           </Card>
         </>
@@ -527,18 +576,19 @@ function AdminFleets() {
             <div className="space-y-1"><Label>UF</Label><Input maxLength={2} value={vState} onChange={(e) => setVState(e.target.value)} /></div>
             <div className="flex items-end"><Button type="submit" className="w-full" disabled={savingVehicle}>Adicionar</Button></div>
           </form>
+          <TableToolbar state={tabelaDaFrota} fileName={`veiculos-${vehFleet?.name ?? "frota"}`} semColunas count={tabelaDaFrota.filteredRows.length} />
           <div className="max-h-72 overflow-auto rounded border">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Placa</TableHead>
-                  <TableHead>Local</TableHead>
+                  <TableHead>{thDaFrota("placa")}</TableHead>
+                  <TableHead>{thDaFrota("local")}</TableHead>
                   <TableHead>Transferir para</TableHead>
                   <TableHead></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {(vehicles ?? []).filter((v) => v.fleet_id === vehFleet?.id).map((v) => (
+                {paginacaoDaFrota.linhas.map((v) => (
                   <TableRow key={v.id}>
                     <TableCell className="font-medium">{v.license_plate ?? v.chassis ?? v.tag ?? v.internal_id ?? "—"}</TableCell>
                     <TableCell className="text-xs">
@@ -565,6 +615,7 @@ function AdminFleets() {
               </TableBody>
             </Table>
           </div>
+          <TablePagination state={paginacaoDaFrota} />
         </DialogContent>
       </Dialog>
 

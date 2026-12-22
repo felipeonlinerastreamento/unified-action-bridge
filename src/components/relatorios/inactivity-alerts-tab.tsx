@@ -5,6 +5,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, AlertTriangle } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 type Props = {
   dateFrom: string;
@@ -57,6 +63,23 @@ export function InactivityAlertsTab({ dateFrom, dateTo }: Props) {
     return rm ? `${h}h ${rm}m` : `${h}h`;
   }
 
+  const diaLocal = (ts?: string | null) => (ts ? new Date(ts).toLocaleDateString("sv-SE") : null);
+  const segundosAteVer = (l: any) =>
+    l.acknowledged_at ? Math.round((new Date(l.acknowledged_at).getTime() - new Date(l.triggered_at).getTime()) / 1000) : null;
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "disparado", label: "Disparado em", value: (l) => fmt(l.triggered_at), kind: "date", range: (l) => diaLocal(l.triggered_at) },
+    { id: "contato", label: "Contato", value: (l) => l.contact_name },
+    { id: "telefone", label: "Telefone", value: (l) => l.chat_phone },
+    { id: "operador", label: "Operador", value: (l) => l.recipient_name },
+    { id: "inativo", label: "Inativo (min)", value: (l) => l.inactivity_minutes, kind: "number" },
+    { id: "visualizado", label: "Visualizado em", value: (l) => (l.acknowledged_at ? fmt(l.acknowledged_at) : ""), kind: "date", range: (l) => diaLocal(l.acknowledged_at) },
+    { id: "tempo", label: "Tempo p/ ver", value: (l) => { const s = segundosAteVer(l); return s !== null ? fmtDuration(s) : ""; }, kind: "number", range: (l) => segundosAteVer(l) },
+    { id: "status", label: "Status", value: (l) => (l.acknowledged_at ? "Visualizado" : "Pendente") },
+  ], []);
+  const tabela = useTableColumns("relatorio-alertas-inatividade", colunas, logs);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorio-alertas-inatividade", resetKeys: [tabela.filters, dateFrom, dateTo] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -86,22 +109,27 @@ export function InactivityAlertsTab({ dateFrom, dateTo }: Props) {
               Nenhum alerta de inatividade no período selecionado.
             </p>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName="alertas-inatividade" count={tabela.filteredRows.length} semColunas />
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="text-xs">Disparado em</TableHead>
-                    <TableHead className="text-xs">Contato</TableHead>
-                    <TableHead className="text-xs">Telefone</TableHead>
-                    <TableHead className="text-xs">Operador</TableHead>
-                    <TableHead className="text-xs">Inativo (min)</TableHead>
-                    <TableHead className="text-xs">Visualizado em</TableHead>
-                    <TableHead className="text-xs">Tempo p/ ver</TableHead>
-                    <TableHead className="text-xs">Status</TableHead>
+                    <TableHead className="text-xs">{th("disparado")}</TableHead>
+                    <TableHead className="text-xs">{th("contato")}</TableHead>
+                    <TableHead className="text-xs">{th("telefone")}</TableHead>
+                    <TableHead className="text-xs">{th("operador")}</TableHead>
+                    <TableHead className="text-xs">{th("inativo")}</TableHead>
+                    <TableHead className="text-xs">{th("visualizado")}</TableHead>
+                    <TableHead className="text-xs">{th("tempo")}</TableHead>
+                    <TableHead className="text-xs">{th("status")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {logs.map((l: any) => {
+                  {tabela.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={8} className="text-sm text-muted-foreground py-8 text-center">Nenhum alerta com esses filtros.</TableCell></TableRow>
+                  )}
+                  {paginacao.linhas.map((l: any) => {
                     const ackSecs = l.acknowledged_at
                       ? Math.round((new Date(l.acknowledged_at).getTime() - new Date(l.triggered_at).getTime()) / 1000)
                       : null;
@@ -132,6 +160,8 @@ export function InactivityAlertsTab({ dateFrom, dateTo }: Props) {
                   })}
                 </TableBody>
               </Table>
+            </div>
+            <TablePagination state={paginacao} />
             </div>
           )}
         </CardContent>
