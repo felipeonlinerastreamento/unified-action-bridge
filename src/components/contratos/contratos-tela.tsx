@@ -27,7 +27,13 @@ import {
 } from "@/lib/contratos";
 import { TermoAnexoDialog } from "./novo-termo";
 import { GerarEmMassaDialog, NomeComEmpresas } from "./gerar-em-massa";
-import { contatosDaEmpresa, contatoPadrao, tipoPessoaDoDocumento, type ContatoContrato, type EmpresaContrato } from "@/lib/contratos-empresas";
+import { contatosDaEmpresa, contatoPadrao, tipoPessoaDoDocumento, mapaStatusEmpresas, statusClienteDoContrato, type ContatoContrato, type EmpresaContrato } from "@/lib/contratos-empresas";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
@@ -119,6 +125,22 @@ function Lista({ gestor }: { gestor: boolean }) {
   const [pasta, setPasta] = useState("all");
   const [cat, setCat] = useState<"all" | "cliente" | "fornecedor">("all");
   const [tipoDoc, setTipoDoc] = useState<"all" | "contrato" | "termo">("all");
+  const [statusCli, setStatusCli] = useState<"all" | "Ativo" | "Inativo" | "Sem cadastro">("all");
+  // Status do cliente (ativo/inativo) pelo cadastro de Empresas, que segue a situação no GSystem.
+  const { data: mapaCli } = useQuery({
+    queryKey: ["contratos-status-clientes"], staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const out: { cnpj: string | null; is_active: boolean | null }[] = [];
+      for (let i = 0; i < 20_000; i += 1000) {
+        const { data, error } = await db.from("companies").select("cnpj, is_active").range(i, i + 999);
+        if (error) throw new Error(error.message);
+        out.push(...(data || []));
+        if (!data || data.length < 1000) break;
+      }
+      return mapaStatusEmpresas(out);
+    },
+  });
+  const statusDe = (c: Contrato) => statusClienteDoContrato(c.cliente_documento, mapaCli ?? new Map());
   const [novoTermo, setNovoTermo] = useState(false);
   const [emMassa, setEmMassa] = useState(false);
   const qcLista = useQueryClient();
@@ -150,13 +172,35 @@ function Lista({ gestor }: { gestor: boolean }) {
     if (cat !== "all" && (c.categoria ?? "cliente") !== cat) return false;
     if (tipoDoc !== "all" && tipoDoDocumento(c) !== tipoDoc) return false;
     if (origem !== "all" && (c.provedor ?? "proprio") !== origem) return false;
+    if (statusCli !== "all" && statusClienteDoContrato(c.cliente_documento, mapaCli ?? new Map()) !== statusCli) return false;
     if (soDivergentes && !["abaixo", "acima"].includes(finPor[c.id]?.status ?? "")) return false;
     if (pasta === "sem" ? !!c.pasta : pasta !== "all" && c.pasta !== pasta) return false;
     const t = q.trim().toLowerCase();
     return !t || `${c.numero} ${c.cliente_nome} ${c.cliente_documento} ${c.modelo_termo_nome ?? ""}`.toLowerCase().includes(t);
-  }), [visiveis, q, f, hoje, pasta, cat, tipoDoc, origem, soDivergentes, finPor]);
+  }), [visiveis, q, f, hoje, pasta, cat, tipoDoc, origem, statusCli, mapaCli, soDivergentes, finPor]);
+  const ORIGEM: Record<string, string> = { proprio: "Assinatura própria", autentique: "Autentique", gsystem: "GSystem" };
+  const colunas = useMemo<TableColumn<Contrato>[]>(() => [
+    { id: "numero", label: "Nº", value: (c) => c.numero, kind: "number" },
+    { id: "cliente", label: "Cliente", value: (c) => c.cliente_nome },
+    { id: "documento", label: "CPF/CNPJ", value: (c) => formatarDoc(c.cliente_documento) },
+    { id: "status_cliente", label: "Status do cliente", value: (c) => statusClienteDoContrato(c.cliente_documento, mapaCli ?? new Map()) },
+    { id: "situacao", label: "Situação", value: (c) => STATUS_LABEL[situacao(c, hoje)] },
+    { id: "tipo", label: "Tipo", value: (c) => (tipoDoDocumento(c) === "termo" ? c.modelo_termo_nome || "Termo" : "Contrato") },
+    { id: "origem", label: "Origem", value: (c) => ORIGEM[c.provedor ?? "proprio"] ?? c.provedor },
+    { id: "categoria", label: "Categoria", value: (c) => (c.categoria === "fornecedor" ? "Fornecedor" : "Cliente"), defaultVisible: false },
+    { id: "pasta", label: "Pasta", value: (c) => c.pasta ?? "", defaultVisible: false },
+    { id: "vigencia_inicio", label: "Início da vigência", value: (c) => c.vigencia_inicio ?? "", kind: "date" },
+    { id: "vigencia_fim", label: "Fim da vigência", value: (c) => (c.vigencia_inicio ? fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje) : ""), kind: "date" },
+    { id: "enviado", label: "Enviado", value: (c) => (c.enviado_em ? c.enviado_em.slice(0, 10) : ""), kind: "date" },
+    { id: "assinado", label: "Assinado", value: (c) => (c.assinado_em ? c.assinado_em.slice(0, 10) : ""), kind: "date" },
+    ...(fin?.permitido ? [{ id: "financeiro", label: "Financeiro", value: (c: Contrato) => finPor[c.id]?.status ?? "" }] : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [mapaCli, hoje, fin?.permitido, finPor]);
+  const tabela = useTableColumns("contratos-lista", colunas, linhas);
+  const filtradas = tabela.filteredRows as Contrato[];
+  const pag = usePagination(filtradas, { storageKey: "contratos-lista", resetKeys: [q, f, pasta, cat, tipoDoc, origem, statusCli, soDivergentes, tabela.filters] });
   const pastas = useMemo(() => [...new Set(contratos.map((c) => c.pasta).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [contratos]);
-  const todosMarcados = linhas.length > 0 && linhas.every((c) => sel.includes(c.id));
+  const todosMarcados = filtradas.length > 0 && filtradas.every((c) => sel.includes(c.id));
   const contar = (s: SituacaoContrato) => visiveis.filter((c) => situacao(c, hoje) === s).length;
   // Um painel só: todas as origens (assinatura própria, Autentique, GSystem) somam nos mesmos cartões.
   const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
@@ -169,6 +213,25 @@ function Lista({ gestor }: { gestor: boolean }) {
     { f: "rascunho", rotulo: STATUS_LABEL.rascunho, n: contar("rascunho") },
     ...(contratos.some((c) => c.status === "aceito_tacito") ? [{ f: "aceito_tacito", rotulo: STATUS_LABEL.aceito_tacito, n: contar("aceito_tacito") }] : []),
   ];
+
+  const celulaLista = (id: string, c: Contrato) => {
+    switch (id) {
+      case "cliente": return (<>{c.cliente_nome}<div className="text-xs">{c.provedor === "gsystem" && (() => { const s1 = sugerirMesmo(c, doAutentique)[0]; return s1 ? <Badge variant="outline" className="text-[10px] border-amber-500/60 text-amber-700" title="Abra o contrato para confirmar se é o mesmo documento">pode ser o nº {s1.numero} do Autentique</Badge> : null; })()}{c.provedor === "autentique" && (c.dados as any)?.gsystem && <Badge variant="outline" className="ml-1 text-[10px]">também no GSystem</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></>);
+      case "documento": return <span className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}</span>;
+      case "status_cliente": { const st = statusDe(c); return <Badge variant="outline" className={st === "Ativo" ? "border-emerald-500/60 text-emerald-700" : st === "Inativo" ? "border-red-500/60 text-red-700" : "text-muted-foreground"}>{st}</Badge>; }
+      case "situacao": return <SituacaoBadge s={situacao(c, hoje)} />;
+      case "tipo": return tipoDoDocumento(c) === "termo" ? <Badge variant="outline" className="text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge> : "Contrato";
+      case "origem": return <span className="text-xs">{ORIGEM[c.provedor ?? "proprio"] ?? c.provedor}</span>;
+      case "vigencia_inicio": return c.vigencia_inicio ? formatDataBR(c.vigencia_inicio) : "—";
+      case "vigencia_fim": return c.vigencia_inicio ? formatDataBR(fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje)) : "—";
+      case "enviado": return dh(c.enviado_em);
+      case "assinado": return dh(c.assinado_em);
+      case "financeiro": return <FinBadge f={finPor[c.id]} />;
+      case "categoria": return c.categoria === "fornecedor" ? "Fornecedor" : "Cliente";
+      case "pasta": return c.pasta ?? "—";
+      default: return String(colunas.find((x) => x.id === id)?.value(c) ?? "");
+    }
+  };
 
   return (
     <div className="space-y-3">
@@ -210,6 +273,15 @@ function Lista({ gestor }: { gestor: boolean }) {
             <SelectItem value="gsystem">GSystem ({contratos.filter((c) => c.provedor === "gsystem").length})</SelectItem>
           </SelectContent>
         </Select>
+        <Select value={statusCli} onValueChange={(v) => setStatusCli(v as any)}>
+          <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Cliente ativo e inativo</SelectItem>
+            <SelectItem value="Ativo">Cliente ativo ({contratos.filter((c) => statusDe(c) === "Ativo").length})</SelectItem>
+            <SelectItem value="Inativo">Cliente inativo ({contratos.filter((c) => statusDe(c) === "Inativo").length})</SelectItem>
+            <SelectItem value="Sem cadastro">Sem cadastro em Empresas ({contratos.filter((c) => statusDe(c) === "Sem cadastro").length})</SelectItem>
+          </SelectContent>
+        </Select>
         <Select value={cat} onValueChange={(v) => setCat(v as any)}>
           <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -241,24 +313,25 @@ function Lista({ gestor }: { gestor: boolean }) {
       <AcoesLote selecionados={contratos.filter((c) => sel.includes(c.id))} pastasLocais={pastas} onLimpar={() => setSel([])} />
       <Card>
         {isLoading ? <Loader2 className="h-5 w-5 animate-spin m-4" /> : (
+          <>
+          <div className="px-3 pt-2"><TableToolbar state={tabela} fileName="contratos" count={filtradas.length} /></div>
           <Table>
-            <TableHeader><TableRow><TableHead className="w-8"><Checkbox checked={todosMarcados} onCheckedChange={(v) => setSel(v ? [...new Set([...sel, ...linhas.map((c) => c.id)])] : sel.filter((id) => !linhas.some((c) => c.id === id)))} aria-label="Marcar todos" /></TableHead><TableHead>Nº</TableHead><TableHead>Cliente</TableHead><TableHead>Situação</TableHead><TableHead>Vigência</TableHead><TableHead>Enviado</TableHead><TableHead>Assinado</TableHead>{fin?.permitido && <TableHead>Financeiro</TableHead>}</TableRow></TableHeader>
+            <TableHeader><TableRow>
+              <TableHead className="w-8"><Checkbox checked={todosMarcados} onCheckedChange={(v) => setSel(v ? [...new Set([...sel, ...filtradas.map((c) => c.id)])] : sel.filter((id) => !filtradas.some((c) => c.id === id)))} aria-label="Marcar todos" /></TableHead>
+              {tabela.visibleColumns.map((col) => <TableHead key={col.id} className="whitespace-nowrap"><ColumnFilterHeader column={col} state={tabela} /></TableHead>)}
+            </TableRow></TableHeader>
             <TableBody>
-              {linhas.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-8">Nenhum contrato.</TableCell></TableRow>}
-              {linhas.map((c) => (
+              {filtradas.length === 0 && <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1} className="text-center text-sm text-muted-foreground py-8">Nenhum contrato.</TableCell></TableRow>}
+              {pag.linhas.map((c) => (
                 <TableRow key={c.id} className="cursor-pointer" onClick={() => (c.status === "rascunho" && (tipoDoDocumento(c) === "contrato" || ehTermoCiencia(c)) ? setEditar(c) : setAbrir(c))}>
                   <TableCell onClick={(e) => e.stopPropagation()}><Checkbox checked={sel.includes(c.id)} onCheckedChange={(v) => setSel((x) => (v ? [...x, c.id] : x.filter((id) => id !== c.id)))} aria-label={`Marcar contrato ${c.numero}`} /></TableCell>
-                  <TableCell>{c.numero}</TableCell>
-                  <TableCell className="font-medium">{c.cliente_nome}<div className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}{c.provedor === "autentique" && <Badge variant="outline" className="ml-2 text-[10px]">Autentique</Badge>}{c.provedor === "gsystem" && <Badge variant="outline" className="ml-2 text-[10px]">GSystem</Badge>}{c.provedor === "gsystem" && (() => { const s1 = sugerirMesmo(c, doAutentique)[0]; return s1 ? <Badge variant="outline" className="ml-1 text-[10px] border-amber-500/60 text-amber-700" title="Abra o contrato para confirmar se é o mesmo documento">pode ser o nº {s1.numero} do Autentique</Badge> : null; })()}{c.provedor === "autentique" && (c.dados as any)?.gsystem && <Badge variant="outline" className="ml-1 text-[10px]">também no GSystem</Badge>}{tipoDoDocumento(c) === "termo" && <Badge variant="outline" className="ml-1 text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></TableCell>
-                  <TableCell><SituacaoBadge s={situacao(c, hoje)} /></TableCell>
-                  <TableCell className="whitespace-nowrap">{c.vigencia_inicio ? `${formatDataBR(c.vigencia_inicio)} → ${formatDataBR(fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje))}` : "—"}</TableCell>
-                  <TableCell>{dh(c.enviado_em)}</TableCell>
-                  <TableCell>{dh(c.assinado_em)}</TableCell>
-                  {fin?.permitido && <TableCell><FinBadge f={finPor[c.id]} /></TableCell>}
+                  {tabela.visibleColumns.map((col) => <TableCell key={col.id} className={col.id === "cliente" ? "font-medium" : "whitespace-nowrap"}>{celulaLista(col.id, c)}</TableCell>)}
                 </TableRow>
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={pag} />
+          </>
         )}
       </Card>
       {editar && <Editor contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}

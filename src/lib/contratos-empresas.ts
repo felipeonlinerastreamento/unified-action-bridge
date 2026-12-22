@@ -49,3 +49,23 @@ export function empresaCombina(e: EmpresaContrato, busca: string): boolean {
   if (dig.length >= 3 && soDigitos(e.cnpj).includes(dig)) return true;
   return semAcento(e.name).includes(semAcento(t));
 }
+
+export type StatusClienteContrato = "Ativo" | "Inativo" | "Sem cadastro";
+
+/** CPF/CNPJ → ativo, pelo cadastro de Empresas (que segue o GSystem); havendo duplicata, basta uma ativa. */
+export function mapaStatusEmpresas(empresas: { cnpj: string | null; is_active?: boolean | null }[]): Map<string, boolean> {
+  const m = new Map<string, boolean>();
+  for (const e of empresas) {
+    const d = soDigitos(e.cnpj);
+    if (d.length < 11) continue;
+    m.set(d, (m.get(d) ?? false) || e.is_active !== false);
+  }
+  return m;
+}
+
+/** Status do cliente do contrato (Contratos › coluna/filtro "Status do cliente"). */
+export function statusClienteDoContrato(documento: string | null | undefined, mapa: Map<string, boolean>): StatusClienteContrato {
+  const d = soDigitos(documento);
+  if (!mapa.has(d)) return "Sem cadastro";
+  return mapa.get(d) ? "Ativo" : "Inativo";
+}
