@@ -54,7 +54,7 @@ describe("ficha", () => {
   test("aponta o que falta: datas passadas, sem placa, sem cálculo", () => {
     const p = pendenciasDaFicha({ ...ok, opcoes: [{ data: "2026-12-01", horario: "8h" }], placas: [], contato_telefone: "123" }, null, agora);
     expect(p).toEqual([
-      "3 opções de dia e horário a partir de hoje (há 0)",
+      "2 opções de dia e horário a partir de hoje (há 0)",
       "placa do veículo (ou modelo, se ainda não tiver placa)",
       "telefone de quem vai receber o técnico",
       "cálculo do deslocamento (use calcular_deslocamento com o endereço)",

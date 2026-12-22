@@ -91,6 +91,8 @@ import {
   hojeBrasilia,
   lerFicha,
   pendenciasDaFicha,
+  conferirLocalDaVisita,
+  proximoHorarioLivre,
   promptAgendamento,
   resumoFicha,
   formatarReais,
@@ -591,7 +593,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     agora: new Date(),
   });
   const system = agendar
-    ? `${systemBase}\n${promptAgendamento({ modoAgendamento: estado.modo === "agendamento", cfg: configAgendamento(cfg), hoje: hojeBrasilia() })}`
+    ? `${systemBase}\n${promptAgendamento({ modoAgendamento: estado.modo === "agendamento", cfg: configAgendamento(cfg), hoje: hojeBrasilia(), proximoHorario: proximoHorarioLivre() })}`
     : systemBase;
   const conversa: any[] = historicoComOrientacao(historicoParaIa(mensagens), estado.orientacao, estado.nota_unica)
     .map((m) => ({ role: m.role, content: m.content }));
@@ -654,7 +656,10 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
       let saida: unknown;
       try {
         if (u.name === "calcular_deslocamento") {
-          const calc = podeAgendar ? await calcularDeslocamento(cfg, String(u.input?.endereco ?? "")) : { erro: "Identifique o cliente (empresa ou CNPJ) antes de agendar." };
+          const naoEDaVisita = conferirLocalDaVisita(u.input);
+          const calc = !podeAgendar ? { erro: "Identifique o cliente (empresa ou CNPJ) antes de agendar." }
+            : naoEDaVisita ? { erro: naoEDaVisita }
+            : await calcularDeslocamento(cfg, String(u.input?.endereco ?? ""));
           if (calc && !("erro" in calc)) {
             deslocamento = calc;
             await gravarEstado(chat.id, { ...(await lerEstado(chat.id)).agente, deslocamento: calc });
