@@ -7,7 +7,7 @@ import { SITUACAO_CLIENTE_LABEL, type SituacaoCliente } from "@/lib/contratos-gs
 const SITUACOES = ["assinado", "escaneado", "sem_assinatura", "a_ler", "sem_contrato"] as const;
 
 /**
- * Contratos anexados nos clientes do GSystem (mesma aba Contratos › Contratos no GSystem).
+ * Contratos anexados nos clientes do GSystem (mesmos dados da barra GSystem na aba Contratos).
  * acao "ler": uma rodada de leitura (só GET no GSystem; grava apenas o espelho de leitura, não cria contratos).
  * acao "resumo": quantos clientes têm contrato assinado, sem assinatura ou nenhum, e a lista de uma situação.
  * Não importa para a lista de Contratos: isso fica no botão da tela (admin/gestor).
