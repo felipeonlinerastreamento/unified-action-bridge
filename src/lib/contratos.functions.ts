@@ -409,16 +409,45 @@ export const reenviarContratosLote = createServerFn({ method: "POST" })
 /** Marca os contratos selecionados como de cliente ou de fornecedor. */
 export const categorizarContratos = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ ids: z.array(z.string().uuid()).min(1).max(500), categoria: z.enum(["cliente", "fornecedor"]) }).parse(d))
+  .inputValidator((d) => z.object({
+    ids: z.array(z.string().uuid()).min(1).max(500), categoria: z.enum(["cliente", "fornecedor"]),
+    observacao: z.string().trim().max(1000).nullable().optional(),
+  }).parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context as any;
     await assertContratos(supabase);
     const admin = await adminDb();
+    const obs = data.observacao?.trim() || null;
     const { data: lista, error } = await admin.from("contratos").update({ categoria: data.categoria }).in("id", data.ids).neq("categoria", data.categoria).select("id");
     if (error) throw new Error(`${error.message}. Confira se a migração 0061 foi aplicada.`);
-    const rotulo = data.categoria === "fornecedor" ? "fornecedor" : "cliente";
-    if (lista?.length) await admin.from("contratos_eventos").insert(lista.map((c: any) => ({ contrato_id: c.id, tipo: "categoria", descricao: `Marcado como contrato de ${rotulo}`, user_id: userId })));
-    return { alterados: lista?.length ?? 0 };
+    // A observação vale para todos os marcados (mesmo os que já estavam na aba).
+    if (obs) {
+      const { error: e2 } = await admin.from("contratos").update({ observacao: obs }).in("id", data.ids);
+      if (e2) throw new Error(e2.message);
+    }
+    const rotulo = data.categoria === "fornecedor" ? "fornecedor (aba Fornecedores)" : "cliente (aba Contratos)";
+    const movidos = new Set((lista || []).map((c: any) => c.id));
+    const eventos = data.ids.filter((id) => movidos.has(id) || obs).map((id) => ({
+      contrato_id: id, tipo: "categoria", user_id: userId,
+      descricao: `${movidos.has(id) ? `Movido para contrato de ${rotulo}` : "Observação alterada"}${obs ? ` — ${obs}` : ""}`,
+    }));
+    if (eventos.length) await admin.from("contratos_eventos").insert(eventos);
+    return { alterados: movidos.size };
+  });
+
+/** Observação livre do contrato (vale para qualquer situação; fica no registro). */
+export const salvarObservacaoContratoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ id: z.string().uuid(), observacao: z.string().trim().max(1000) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertContratos(supabase);
+    const admin = await adminDb();
+    const obs = data.observacao.trim() || null;
+    const { error } = await admin.from("contratos").update({ observacao: obs }).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    await evento(admin, data.id, "observacao", obs ? `Observação: ${obs}` : "Observação apagada", userId);
+    return { ok: true };
   });
 
 /** Pastas em uso no Gestão Online e pastas da conta do Autentique (se conectada). */
@@ -871,4 +900,45 @@ export const gerarContratosEmMassaFn = createServerFn({ method: "POST" })
       }
     }
     return { resultados };
+  });
+
+// ------------------------------------------------------------------ alterar situação à mão
+/**
+ * Gestor/admin muda a situação de um contrato (ex.: assinado em papel ou fora do sistema).
+ * "Assinado" segue o fluxo de assinado: data, canal manual, início da vigência, evento no registro e aviso a quem criou.
+ */
+export const alterarSituacaoContratoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({
+    id: z.string().uuid(),
+    para: z.enum(["assinado", "enviado", "nao_assinado", "cancelado"]),
+    data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    observacao: z.string().trim().max(500).nullable().optional(),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertContratos(supabase);
+    await assertGestor(supabase, userId).catch(() => { throw new Error("Só administradores e gestores podem alterar a situação do contrato."); });
+    const { patchSituacao, dataDaAssinatura, EVENTO_DA_SITUACAO, SITUACAO_MANUAL_LABEL } = await import("@/lib/contratos-situacao");
+    const { hojeSP, formatDataBR } = await import("@/lib/finance");
+    const admin = await adminDb();
+    const { data: c } = await admin.from("contratos").select("id, numero, status, provedor, enviado_em, token, provedor_documento_id, tipo_documento, vigencia_inicio, dados, cliente_nome, modelo_termo_nome, created_by").eq("id", data.id).maybeSingle();
+    if (!c) throw new Error("Contrato não encontrado.");
+    if (c.status === data.para) return { ok: true, mudou: false };
+    const obs = data.observacao?.trim() || null;
+    const patch = patchSituacao(c, data.para, { data: data.data, motivo: obs, hoje: hojeSP() });
+    const { data: ok, error } = await admin.from("contratos").update(patch).eq("id", c.id).eq("status", c.status).select("id");
+    if (error) throw new Error(error.message);
+    if (!ok?.length) throw new Error("O contrato mudou enquanto você alterava. Abra de novo e tente outra vez.");
+    if (data.para !== "enviado") await admin.from("contratos_codigos").delete().eq("contrato_id", c.id);
+    const quando = data.para === "assinado" ? ` em ${formatDataBR(dataDaAssinatura(c, data.data, hojeSP()))}` : "";
+    await evento(admin, c.id, EVENTO_DA_SITUACAO[data.para], `Alterado à mão para "${SITUACAO_MANUAL_LABEL[data.para]}"${quando}${obs ? ` — ${obs}` : ""}`, userId);
+    if (data.para === "assinado" && c.created_by && c.created_by !== userId) {
+      await admin.from("notifications").insert({
+        user_id: c.created_by, type: "contrato", title: "✍️ Contrato assinado",
+        message: `O ${rotuloNaFrase(c)} (${c.cliente_nome}) foi marcado como assinado.`,
+        metadata: { contrato_id: c.id },
+      });
+    }
+    return { ok: true, mudou: true };
   });
