@@ -100,3 +100,21 @@ describe("faixa de/até em colunas de número e data", () => {
     assert.equal(applyColumnFilters(rows, texto, { n: { de: "5" } }).length, 4);
   });
 });
+
+import { valoresAoAplicar as _vaa } from "./table-columns";
+{ // busca na lista de valores (como no Excel)
+  const ops = [{ value: "ABC-1D23" }, { value: "QXZ6E77" }, { value: "XYZ9876" }, { value: "(vazio)" }];
+  test("sem busca e tudo marcado não filtra", () => {
+    expect(_vaa(ops, new Set(ops.map((o) => o.value)), "")).toEqual({});
+  });
+  test("sem busca vale o que está marcado", () => {
+    expect(_vaa(ops, new Set(["QXZ6E77"]), "")).toEqual({ values: ["QXZ6E77"] });
+  });
+  test("busca digitada fica só com os valores que batem", () => {
+    expect(_vaa(ops, new Set(ops.map((o) => o.value)), "qxz6e77")).toEqual({ values: ["QXZ6E77"] });
+    expect(_vaa(ops, new Set(ops.map((o) => o.value)), "abc1d")).toEqual({ values: ["ABC-1D23"] });
+  });
+  test("busca sem valor parecido vira 'contém'", () => {
+    expect(_vaa(ops, new Set(ops.map((o) => o.value)), "ZZZ0000")).toEqual({ texto: "ZZZ0000" });
+  });
+}

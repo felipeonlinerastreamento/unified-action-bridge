@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { distinctOptions, isFilterActive, normalize, type TableColumn } from "@/lib/table-columns";
+import { contemTexto, distinctOptions, isFilterActive, valoresAoAplicar, type TableColumn } from "@/lib/table-columns";
 import type { TableColumnsState } from "./use-table-columns";
 import { cn } from "@/lib/utils";
 
@@ -56,8 +56,8 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
   );
 
   const shown = useMemo(() => {
-    const s = normalize(search);
-    return (s ? options.filter((o) => normalize(o.value).includes(s) || normalize(rotulo(o.value)).includes(s)) : options).slice(0, MAX_OPTIONS);
+    const s = search.trim();
+    return (s ? options.filter((o) => contemTexto(o.value, s) || contemTexto(rotulo(o.value), s)) : options).slice(0, MAX_OPTIONS);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, search]);
 
@@ -76,9 +76,10 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
   };
 
   const apply = () => {
-    const allSelected = options.every((o) => selected.has(o.value));
-    const values = allSelected || selected.size === 0 ? undefined : [...selected];
-    const t = text.trim();
+    // Busca digitada na lista vale como no Excel: só os valores que batem com ela (e estão marcados).
+    const lista = valoresAoAplicar(options, selected, search, rotulo);
+    const values = lista.values;
+    const t = text.trim() || lista.texto || "";
     const d = column.kind ? de.trim() : "";
     const a = column.kind ? ate.trim() : "";
     state.setFilter(column.id, t || values || d || a
@@ -113,7 +114,7 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
         className="h-8"
       />
       <div className="border-t pt-2 space-y-2">
-        <Input placeholder="Buscar valor…" value={search} onChange={(e) => setSearch(e.target.value)} className="h-8" />
+        <Input placeholder="Buscar valor…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") apply(); }} className="h-8" />
         <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
           <Checkbox checked={allShownChecked} onCheckedChange={toggleAllShown} />
           Selecionar todos {search ? "(resultado da busca)" : ""}
@@ -134,7 +135,7 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
       </div>
       <div className="flex justify-between gap-2 pt-1">
         <Button variant="ghost" size="sm" onClick={clear}>Limpar</Button>
-        <Button size="sm" onClick={apply} disabled={selected.size === 0 && !text.trim() && !de.trim() && !ate.trim()}>Aplicar</Button>
+        <Button size="sm" onClick={apply} disabled={selected.size === 0 && !text.trim() && !search.trim() && !de.trim() && !ate.trim()}>Aplicar</Button>
       </div>
     </div>
   );

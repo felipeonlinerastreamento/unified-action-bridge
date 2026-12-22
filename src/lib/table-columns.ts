@@ -56,6 +56,27 @@ export function optionKey(v: CellValue): string {
   return t === "" ? EMPTY_LABEL : t;
 }
 
+/**
+ * Valores marcados ao aplicar o filtro da lista (como no Excel): com algo digitado em "Buscar valor…",
+ * vale só o que bate com a busca e está marcado; sem busca, todos marcados = sem filtro (undefined).
+ * Busca sem nenhum valor parecido vira filtro "contém" (`texto`).
+ */
+export function valoresAoAplicar(
+  opcoes: { value: string }[],
+  marcados: Set<string>,
+  busca: string,
+  rotulo: (v: string) => string = (v) => v,
+): { values?: string[]; texto?: string } {
+  const b = busca.trim();
+  if (!b) {
+    const todos = opcoes.every((o) => marcados.has(o.value));
+    return todos || marcados.size === 0 ? {} : { values: [...marcados] };
+  }
+  const batem = opcoes.filter((o) => contemTexto(o.value, b) || contemTexto(rotulo(o.value), b));
+  if (!batem.length) return { texto: b };
+  return { values: batem.filter((o) => marcados.has(o.value)).map((o) => o.value) };
+}
+
 const preenchido = (s: string | undefined) => !!(s && s.trim());
 
 export function isFilterActive(f: ColumnFilter | undefined): boolean {
