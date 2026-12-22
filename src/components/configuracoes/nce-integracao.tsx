@@ -100,7 +100,7 @@ function Cartao({ admin }: { admin: boolean }) {
         {q.error && <p className="text-destructive">{(q.error as Error).message}</p>}
         {s && (
           <div className="space-y-1">
-            {s.configurado && <div>Usuário de API: …{s.clientIdFinal} {s.origem === "ambiente" ? "(variável do servidor)" : "(salvo nesta tela)"}</div>}
+            {s.configurado && <div>Usuário da API: …{s.clientIdFinal} {s.origem === "ambiente" ? "(variável do servidor)" : "(salvo nesta tela)"}</div>}
             {s.erro && <div className="text-destructive">{s.erro}</div>}
             {s.totalNaConta != null && <div>{s.totalNaConta} chip(s) na conta 1NCE · {s.chipsNoEstoque} ligados ao Estoque</div>}
             <div className="text-muted-foreground">
@@ -111,14 +111,14 @@ function Cartao({ admin }: { admin: boolean }) {
 
         {admin && (
           <div className="rounded-md border p-3 space-y-2">
-            <div className="font-medium flex items-center gap-1"><KeyRound className="h-4 w-4" />Credenciais da API</div>
+            <div className="font-medium flex items-center gap-1"><KeyRound className="h-4 w-4" />Usuário e senha da API</div>
             <p className="text-xs text-muted-foreground">
-              No portal da 1NCE, crie um usuário de API (Configurações da organização › Usuários) e cole aqui o Client ID e o Client Secret.
+              Coloque aqui o usuário e a senha de API que a 1NCE enviou (no portal da 1NCE: Configurações da organização › Usuários de API). Para a 1NCE, o usuário é o Client ID e a senha é o Client Secret.
               {s?.origem === "ambiente" ? " As variáveis NCE_CLIENT_ID/NCE_CLIENT_SECRET do servidor têm prioridade sobre o que for salvo aqui." : ""}
             </p>
             <div className="grid gap-2 sm:grid-cols-2">
-              <div><Label>Client ID</Label><Input value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></div>
-              <div><Label>Client Secret</Label><Input type="password" value={segredo} onChange={(e) => setSegredo(e.target.value)} autoComplete="new-password" /></div>
+              <div><Label>Usuário da API (Client ID)</Label><Input value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" /></div>
+              <div><Label>Senha da API (Client Secret)</Label><Input type="password" value={segredo} onChange={(e) => setSegredo(e.target.value)} autoComplete="new-password" /></div>
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={() => doSalvarCred()} disabled={salvando || !clientId.trim() || !segredo.trim()}>
