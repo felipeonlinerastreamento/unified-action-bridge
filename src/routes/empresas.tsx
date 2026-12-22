@@ -55,6 +55,7 @@ import {
 } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Checkbox } from "@/components/ui/checkbox";
+import { lerTodasAsPaginas, telefonesRemovidos } from "@/lib/empresa-telefones";
 
 const PLAN_TIERS = ["Prime", "Plus", "Core"] as const;
 
@@ -128,6 +129,8 @@ function EmpresasPage() {
   const [formServiceTemplates, setFormServiceTemplates] = useState<ServiceTemplate[]>([]);
   const [formPlatformIds, setFormPlatformIds] = useState<string[]>([]);
   const [formPhones, setFormPhones] = useState<string[]>([""]);
+  /** Telefones que a empresa tinha quando a tela abriu: ao salvar, só sai o que a pessoa tirou. */
+  const [originalPhones, setOriginalPhones] = useState<string[]>([]);
   const [formContacts, setFormContacts] = useState<{ name: string; sector: string; phone: string; email: string; is_prime?: boolean; notificacoes?: NotificacaoContato[]; observacao?: string }[]>([
     { name: "", sector: "", phone: "", email: "", is_prime: false, notificacoes: [], observacao: "" },
   ]);
@@ -149,9 +152,10 @@ function EmpresasPage() {
   const { data: companyPhones = [] } = useQuery({
     queryKey: ["company-phones"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("company_phones").select("*");
-      if (error) throw error;
-      return (data || []) as CompanyPhone[];
+      // O banco devolve no máximo 1.000 linhas por consulta: lê todas as páginas (22/12).
+      return await lerTodasAsPaginas<CompanyPhone>((de, ate) =>
+        supabase.from("company_phones").select("*").order("id").range(de, ate) as any,
+      );
     },
     enabled: isAuthenticated,
   });
@@ -197,12 +201,16 @@ function EmpresasPage() {
     setFormPlatformIds([]);
 
     setFormPhones([""]);
+    setOriginalPhones([]);
     setFormContacts([{ name: "", sector: "", phone: "", email: "", is_prime: false }]);
     setEditingCompany(null);
   };
 
   const openEdit = async (company: Company) => {
-    const phoneRows = companyPhones.filter((p) => p.company_id === company.id);
+    // Telefones desta empresa lidos direto do banco (a lista geral pode estar desatualizada), 22/12.
+    const { data: fresh } = await supabase.from("company_phones").select("*").eq("company_id", company.id);
+    const phoneRows = ((fresh as CompanyPhone[] | null) ?? companyPhones.filter((p) => p.company_id === company.id));
+    setOriginalPhones(phoneRows.map((p) => p.phone_number));
     const phones = phoneRows.map((p) => p.phone_number);
     const nameByPhone = new Map(
       phoneRows
@@ -380,12 +388,21 @@ function EmpresasPage() {
         if (!upd || upd.length === 0) throw new Error("Sem permissão para salvar esta empresa.");
         companyId = editingCompany.id;
 
-        // Delete old phones
-        const { error: delErr } = await supabase
-          .from("company_phones")
-          .delete()
-          .eq("company_id", companyId);
-        if (delErr) console.warn("Não foi possível limpar os telefones antigos:", delErr.message);
+        // Só sai do cadastro o telefone que a pessoa tirou da tela. Antes apagava todos e regravava os da
+        // tela, e números ligados pela Central que a tela não carregou sumiam (Fóssil Limpeza, 22/12).
+        const atuais = [
+          ...formPhones.map((p) => p.trim()),
+          ...contacts.map((c: any) => String(c.phone || "").trim()),
+        ].filter(Boolean);
+        const removidos = telefonesRemovidos(originalPhones, atuais);
+        if (removidos.length) {
+          const { error: delErr } = await supabase
+            .from("company_phones")
+            .delete()
+            .eq("company_id", companyId)
+            .in("phone_number", removidos);
+          if (delErr) console.warn("Não foi possível tirar os telefones removidos:", delErr.message);
+        }
       } else {
         const { data, error } = await supabase
           .from("companies")
