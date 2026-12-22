@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, RefreshCw, Download, ExternalLink, CheckCircle2, XCircle } from "lucide-react";
+import { Loader2, RefreshCw, Download, ExternalLink, CheckCircle2, XCircle, Link2, Unlink } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,9 @@ import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
 import { formatarDoc } from "@/lib/contratos";
 import { ASSINATURA_LABEL, SITUACAO_CLIENTE_LABEL, TIPO_LABEL, type Assinatura, type ClienteResumo, type DocResumo, type SituacaoCliente } from "@/lib/contratos-gsystem";
-import { importarContratosGsystemFn, lerContratosGsystemFn, marcarAssinaturaGsystemFn, resumoContratosGsystemFn } from "@/lib/contratos-gsystem.functions";
+import { importarContratosGsystemFn, lerContratosGsystemFn, marcarAssinaturaGsystemFn, marcarMesmoContratoFn, resumoContratosGsystemFn } from "@/lib/contratos-gsystem.functions";
+import { sugerirMesmo } from "@/lib/contratos-duplicados";
+import { supabase } from "@/integrations/supabase/client";
 
 const dia = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 const ORDEM: SituacaoCliente[] = ["assinado", "escaneado", "sem_assinatura", "a_ler", "sem_contrato"];
@@ -232,7 +234,7 @@ export function ArquivoGsystem({ c, onMudou }: { c: { id: string; status: string
  * e os arquivos e traz os documentos novos para a lista; PDF escaneado/foto conta como assinado, dá para
  * corrigir um por um) e "Situação por cliente".
  */
-export function GsystemNaLista({ gestor, filtrarGsystem }: { gestor: boolean; filtrarGsystem: () => void }) {
+export function GsystemNaLista({ gestor }: { gestor: boolean }) {
   const qc = useQueryClient();
   const resumoFn = useServerFn(resumoContratosGsystemFn);
   const lerFn = useServerFn(lerContratosGsystemFn);
@@ -269,22 +271,19 @@ export function GsystemNaLista({ gestor, filtrarGsystem }: { gestor: boolean; fi
     }
   };
 
+  // Fica na mesma linha dos botões da lista (sem barra própria): o resumo vai no texto de ajuda do botão.
+  const resumo = q.isLoading ? "carregando…" : q.error ? (q.error as Error).message : !r || r.anexosClientes === 0
+    ? "os contratos anexados nos clientes ainda não foram lidos."
+    : `${r.jaImportados} documento(s) já na lista · última leitura ${dia(r.ultimaLeitura)}${r.paraImportar ? ` · ${r.paraImportar} novo(s) para trazer` : ""}${r.faltamLer ? ` · ${r.faltamLer} arquivo(s) por ler` : ""}`;
   return (
-    <Card><CardContent className="p-3 flex flex-wrap items-center gap-2 text-sm">
-      <span className="flex-1 min-w-[260px] text-muted-foreground">
-        <span className="font-medium text-foreground">GSystem:</span>{" "}
-        {q.isLoading ? "carregando…" : q.error ? (q.error as Error).message : !r || r.anexosClientes === 0
-          ? "os contratos anexados nos clientes ainda não foram lidos."
-          : `${r.jaImportados} documento(s) já na lista · última leitura ${dia(r.ultimaLeitura)}${r.paraImportar ? ` · ${r.paraImportar} novo(s) para trazer` : ""}${r.faltamLer ? ` · ${r.faltamLer} arquivo(s) por ler` : ""}`}
-      </span>
-      {r && r.jaImportados > 0 && <Button size="sm" variant="ghost" onClick={filtrarGsystem}>Ver só os do GSystem</Button>}
+    <>
       {r && r.anexosClientes > 0 && (
-        <Button size="sm" variant="outline" onClick={() => setSituacaoAberta(true)}>
+        <Button variant="outline" onClick={() => setSituacaoAberta(true)} title={`GSystem: ${resumo}`}>
           Situação por cliente{semAssinatura ? ` (${semAssinatura} sem contrato assinado)` : ""}
         </Button>
       )}
       {gestor && (
-        <Button size="sm" variant="outline" onClick={atualizar} disabled={!!andamento}>
+        <Button variant="outline" onClick={atualizar} disabled={!!andamento} title={`GSystem: ${resumo}`}>
           {andamento ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}{andamento ?? "Atualizar do GSystem"}
         </Button>
       )}
@@ -296,6 +295,73 @@ export function GsystemNaLista({ gestor, filtrarGsystem }: { gestor: boolean; fi
           </DialogContent>
         </Dialog>
       )}
+    </>
+  );
+}
+
+type ContratoMin = { id: string; numero: number; provedor: string | null; status: string; cliente_nome: string | null; modelo_termo_nome?: string | null; dados?: any; provedor_signatarios?: any[] | null };
+
+/**
+ * Documento do GSystem que é o mesmo de um contrato do Autentique: sugere pelo nome e, ao confirmar, deixa só
+ * uma linha na lista (a do Autentique, que guarda o arquivo do GSystem e recebe o cliente se ainda não tiver).
+ */
+export function MesmoQueAutentique({ c, onMudou }: { c: ContratoMin; onMudou: () => void }) {
+  const ligar = useServerFn(marcarMesmoContratoFn);
+  const [ocupado, setOcupado] = useState(false);
+  const [verTodos, setVerTodos] = useState(false);
+  const { data: aut = [] } = useQuery({
+    queryKey: ["contratos-autentique-min"],
+    queryFn: async () => ((await (supabase as any).from("contratos").select("id, numero, provedor, status, cliente_nome, modelo_termo_nome, dados, provedor_signatarios")
+      .eq("provedor", "autentique").neq("status", "cancelado").order("numero", { ascending: false })).data || []) as ContratoMin[],
+    staleTime: 60_000,
+  });
+  const sugeridos = useMemo(() => sugerirMesmo(c, aut), [c, aut]);
+  const ligadoA = c.dados?.mesmo_que ? aut.find((a) => a.id === c.dados.mesmo_que) : null;
+  const opcoes = verTodos ? aut : sugeridos;
+  const doLigar = async (autentiqueId: string | null) => {
+    setOcupado(true);
+    try {
+      await ligar({ data: { gsystemId: c.id, autentiqueId } });
+      toast.success(autentiqueId ? "Ligado: fica só a linha do Autentique na lista." : "Desligado: o documento do GSystem volta para a lista.");
+      onMudou();
+    } catch (e: any) { toast.error(e?.message ?? "Falha."); } finally { setOcupado(false); }
+  };
+  return (
+    <Card><CardContent className="p-3 text-sm space-y-2">
+      {c.dados?.mesmo_que ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Link2 className="h-4 w-4" />É o mesmo contrato do Autentique{ligadoA ? ` nº ${ligadoA.numero} (${ligadoA.cliente_nome})` : ""}; na lista aparece só aquele.
+          <Button size="sm" variant="ghost" onClick={() => doLigar(null)} disabled={ocupado}><Unlink className="h-4 w-4 mr-1" />Desfazer</Button>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">Já está no Autentique?</span>
+            <span className="text-xs text-muted-foreground">{sugeridos.length ? "Pelo nome, pode ser um destes:" : "Nenhum contrato do Autentique com nome parecido."}</span>
+            <Button size="sm" variant="ghost" onClick={() => setVerTodos(!verTodos)}>{verTodos ? "Só os parecidos" : `Ver todos do Autentique (${aut.length})`}</Button>
+          </div>
+          {opcoes.map((a) => (
+            <div key={a.id} className="flex flex-wrap items-center gap-2 border rounded px-2 py-1">
+              <span>nº {a.numero} · {a.cliente_nome}{a.modelo_termo_nome ? ` · ${a.modelo_termo_nome}` : ""}</span>
+              <Badge variant="outline" className="text-[10px]">{a.status === "assinado" ? "Assinado" : a.status === "enviado" ? "Aguardando assinatura" : a.status}</Badge>
+              <Button size="sm" variant="outline" className="ml-auto" onClick={() => doLigar(a.id)} disabled={ocupado}><Link2 className="h-4 w-4 mr-1" />É o mesmo</Button>
+            </div>
+          ))}
+        </>
+      )}
+    </CardContent></Card>
+  );
+}
+
+/** No contrato do Autentique: a via que está no GSystem, quando ligada. */
+export function ViaNoGsystem({ c }: { c: { dados?: any } }) {
+  const g = c.dados?.gsystem;
+  if (!g) return null;
+  return (
+    <Card><CardContent className="p-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="font-medium">Também no GSystem:</span>
+      {g.url ? <a href={g.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline"><ExternalLink className="h-4 w-4" />{g.arquivo || "arquivo"}</a> : <span>{g.arquivo || "—"}</span>}
+      <span className="text-xs text-muted-foreground">(documento nº {g.numero}, fora da lista para não repetir)</span>
     </CardContent></Card>
   );
 }

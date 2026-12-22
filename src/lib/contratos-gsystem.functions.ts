@@ -59,3 +59,14 @@ export const marcarAssinaturaGsystemFn = createServerFn({ method: "POST" })
     const { marcarAssinaturaGsystem } = await import("@/lib/contratos-gsystem.server");
     return marcarAssinaturaGsystem(data.id, data.assinado, userId);
   });
+
+/** Documento do GSystem que é o mesmo de um contrato do Autentique (ou desfaz com autentiqueId null). */
+export const marcarMesmoContratoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ gsystemId: z.string().uuid(), autentiqueId: z.string().uuid().nullable() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertContratos(supabase);
+    const { marcarMesmoContrato } = await import("@/lib/contratos-gsystem.server");
+    return marcarMesmoContrato(data.gsystemId, data.autentiqueId, userId);
+  });

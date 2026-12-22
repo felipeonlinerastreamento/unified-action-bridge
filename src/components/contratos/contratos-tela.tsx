@@ -31,7 +31,8 @@ import { contatosDaEmpresa, contatoPadrao, tipoPessoaDoDocumento, type ContatoCo
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
-import { GsystemNaLista, ArquivoGsystem } from "./gsystem-tab";
+import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem } from "./gsystem-tab";
+import { ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
 import { ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
@@ -111,7 +112,8 @@ function Lista({ gestor }: { gestor: boolean }) {
   const hoje = hojeSP();
   const [origem, setOrigem] = useState<"all" | "proprio" | "autentique" | "gsystem">("all");
   const [q, setQ] = useState("");
-  const [f, setF] = useState("all");
+  // Por padrão só os pendentes (rascunho, aguardando assinatura, sem assinatura); os assinados ficam no filtro.
+  const [f, setF] = useState("__pendentes");
   const [editar, setEditar] = useState<Contrato | "novo" | null>(null);
   const [abrir, setAbrir] = useState<Contrato | null>(null);
   const [pasta, setPasta] = useState("all");
@@ -139,9 +141,12 @@ function Lista({ gestor }: { gestor: boolean }) {
       return (r.data || []) as Contrato[];
     },
   });
-  const linhas = useMemo(() => contratos.filter((c) => {
+  // Documento do GSystem ligado a um contrato do Autentique (o mesmo documento) não aparece de novo.
+  const visiveis = useMemo(() => contratos.filter((c) => !ehCopiaLigada(c)), [contratos]);
+  const doAutentique = useMemo(() => contratos.filter((c) => c.provedor === "autentique" && c.status !== "cancelado"), [contratos]);
+  const linhas = useMemo(() => visiveis.filter((c) => {
     const s = situacao(c, hoje);
-    if (f === "__assinados" ? !ASSINADOS.includes(s) : f !== "all" && s !== f) return false;
+    if (f === "__pendentes" ? !ehPendente(s) : f === "__assinados" ? !ASSINADOS.includes(s) : f !== "all" && s !== f) return false;
     if (cat !== "all" && (c.categoria ?? "cliente") !== cat) return false;
     if (tipoDoc !== "all" && tipoDoDocumento(c) !== tipoDoc) return false;
     if (origem !== "all" && (c.provedor ?? "proprio") !== origem) return false;
@@ -149,14 +154,15 @@ function Lista({ gestor }: { gestor: boolean }) {
     if (pasta === "sem" ? !!c.pasta : pasta !== "all" && c.pasta !== pasta) return false;
     const t = q.trim().toLowerCase();
     return !t || `${c.numero} ${c.cliente_nome} ${c.cliente_documento} ${c.modelo_termo_nome ?? ""}`.toLowerCase().includes(t);
-  }), [contratos, q, f, hoje, pasta, cat, tipoDoc, origem, soDivergentes, finPor]);
+  }), [visiveis, q, f, hoje, pasta, cat, tipoDoc, origem, soDivergentes, finPor]);
   const pastas = useMemo(() => [...new Set(contratos.map((c) => c.pasta).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [contratos]);
   const todosMarcados = linhas.length > 0 && linhas.every((c) => sel.includes(c.id));
-  const contar = (s: SituacaoContrato) => contratos.filter((c) => situacao(c, hoje) === s).length;
+  const contar = (s: SituacaoContrato) => visiveis.filter((c) => situacao(c, hoje) === s).length;
   // Um painel só: todas as origens (assinatura própria, Autentique, GSystem) somam nos mesmos cartões.
   const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
-    { f: "all", rotulo: "Todos", n: contratos.length },
-    { f: "__assinados", rotulo: "Assinados", n: contratos.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
+    { f: "__pendentes", rotulo: "Pendentes", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length },
+    { f: "all", rotulo: "Todos", n: visiveis.length },
+    { f: "__assinados", rotulo: "Assinados", n: visiveis.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
     { f: "enviado", rotulo: STATUS_LABEL.enviado, n: contar("enviado") },
     { f: "nao_assinado", rotulo: STATUS_LABEL.nao_assinado, n: contar("nao_assinado") },
     { f: "vencendo", rotulo: STATUS_LABEL.vencendo, n: contar("vencendo"), cor: contar("vencendo") ? "text-amber-600" : "" },
@@ -166,10 +172,9 @@ function Lista({ gestor }: { gestor: boolean }) {
 
   return (
     <div className="space-y-3">
-      <GsystemNaLista gestor={gestor} filtrarGsystem={() => setOrigem("gsystem")} />
-      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8">
         {cartoes.map((k) => (
-          <Card key={k.f} className={`cursor-pointer ${f === k.f ? "ring-2 ring-primary" : ""}`} onClick={() => setF(f === k.f ? "all" : k.f)}>
+          <Card key={k.f} className={`cursor-pointer ${f === k.f ? "ring-2 ring-primary" : ""}`} onClick={() => setF(f === k.f ? "__pendentes" : k.f)}>
             <CardContent className="p-3"><div className="text-xs text-muted-foreground">{k.rotulo}</div><div className={`text-2xl font-semibold ${k.cor ?? ""}`}>{k.n}</div></CardContent>
           </Card>
         ))}
@@ -182,6 +187,7 @@ function Lista({ gestor }: { gestor: boolean }) {
         <Select value={f} onValueChange={setF}>
           <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
           <SelectContent>
+            <SelectItem value="__pendentes">Pendentes</SelectItem>
             <SelectItem value="all">Todas as situações</SelectItem>
             <SelectItem value="__assinados">Assinados (todos)</SelectItem>
             {(Object.keys(STATUS_LABEL) as SituacaoContrato[]).map((s) => <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>)}
@@ -227,6 +233,7 @@ function Lista({ gestor }: { gestor: boolean }) {
             Valor divergente ({Object.values(finPor).filter((x) => x.status === "abaixo" || x.status === "acima").length})
           </Button>
         )}
+        <GsystemNaLista gestor={gestor} />
         <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Anexar termo para assinatura</Button>
         <Button variant="outline" onClick={() => setEmMassa(true)}><Send className="h-4 w-4 mr-1" />Gerar em massa</Button>
         <Button onClick={() => setEditar("novo")}><Plus className="h-4 w-4 mr-1" />Novo contrato</Button>
@@ -242,7 +249,7 @@ function Lista({ gestor }: { gestor: boolean }) {
                 <TableRow key={c.id} className="cursor-pointer" onClick={() => (c.status === "rascunho" && (tipoDoDocumento(c) === "contrato" || ehTermoCiencia(c)) ? setEditar(c) : setAbrir(c))}>
                   <TableCell onClick={(e) => e.stopPropagation()}><Checkbox checked={sel.includes(c.id)} onCheckedChange={(v) => setSel((x) => (v ? [...x, c.id] : x.filter((id) => id !== c.id)))} aria-label={`Marcar contrato ${c.numero}`} /></TableCell>
                   <TableCell>{c.numero}</TableCell>
-                  <TableCell className="font-medium">{c.cliente_nome}<div className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}{c.provedor === "autentique" && <Badge variant="outline" className="ml-2 text-[10px]">Autentique</Badge>}{c.provedor === "gsystem" && <Badge variant="outline" className="ml-2 text-[10px]">GSystem</Badge>}{tipoDoDocumento(c) === "termo" && <Badge variant="outline" className="ml-1 text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></TableCell>
+                  <TableCell className="font-medium">{c.cliente_nome}<div className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}{c.provedor === "autentique" && <Badge variant="outline" className="ml-2 text-[10px]">Autentique</Badge>}{c.provedor === "gsystem" && <Badge variant="outline" className="ml-2 text-[10px]">GSystem</Badge>}{c.provedor === "gsystem" && (() => { const s1 = sugerirMesmo(c, doAutentique)[0]; return s1 ? <Badge variant="outline" className="ml-1 text-[10px] border-amber-500/60 text-amber-700" title="Abra o contrato para confirmar se é o mesmo documento">pode ser o nº {s1.numero} do Autentique</Badge> : null; })()}{c.provedor === "autentique" && (c.dados as any)?.gsystem && <Badge variant="outline" className="ml-1 text-[10px]">também no GSystem</Badge>}{tipoDoDocumento(c) === "termo" && <Badge variant="outline" className="ml-1 text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></TableCell>
                   <TableCell><SituacaoBadge s={situacao(c, hoje)} /></TableCell>
                   <TableCell className="whitespace-nowrap">{c.vigencia_inicio ? `${formatDataBR(c.vigencia_inicio)} → ${formatDataBR(fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje))}` : "—"}</TableCell>
                   <TableCell>{dh(c.enviado_em)}</TableCell>
@@ -623,6 +630,8 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
         {c.provedor === "autentique" && (c.provedor_signatarios?.length ?? 0) > 0 && <QuemAssina lista={c.provedor_signatarios!} />}
         {c.status === "cancelado" && <p className="text-sm text-destructive">Cancelado: {c.cancelado_motivo}</p>}
         {c.provedor === "gsystem" && <ArquivoGsystem c={c} onMudou={atualizar} />}
+        {c.provedor === "gsystem" && <MesmoQueAutentique c={c} onMudou={() => { atualizar(); qc.invalidateQueries({ queryKey: ["contratos-autentique-min"] }); }} />}
+        {c.provedor === "autentique" && <ViaNoGsystem c={c} />}
         {(c.dados as any)?.importado && <AjusteImportado c={c} onSalvo={atualizar} />}
 
         {c.status === "enviado" && c.provedor === "proprio" && (
