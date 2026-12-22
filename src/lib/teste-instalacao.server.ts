@@ -22,7 +22,7 @@ export const CHAVES_TESTE_INSTALACAO = [
 ] as const;
 
 export type ConfigTeste = {
-  systemsat: { url: string; usuario: string; senha: string; hashAuth: string; hashCode: string | null } | null;
+  systemsat: { url: string; usuario: string; senha: string; hashAuth: string | null; hashCode: string | null } | null;
   yuvToken: string | null;
   movias: { usuario: string; senha: string } | null;
   origem: "ambiente" | "integracoes" | "nenhuma";
@@ -49,10 +49,11 @@ export async function configTesteInstalacao(): Promise<ConfigTeste> {
     }
   } catch { /* sem tabela: só ambiente */ }
   const cfg: ConfigTeste = {
-    systemsat: v.SYSTEMSAT_USUARIO && v.SYSTEMSAT_SENHA && v.SYSTEMSAT_HASH_AUTH
+    // Usuário e senha bastam (a integração "SSX Tracking Integration App" não usa HashAuth); HashAuth/Hashcode vão só se salvos.
+    systemsat: v.SYSTEMSAT_USUARIO && v.SYSTEMSAT_SENHA
       ? {
         url: (v.SYSTEMSAT_URL || "https://integration.systemsatx.com.br").replace(/\/$/, ""),
-        usuario: v.SYSTEMSAT_USUARIO, senha: v.SYSTEMSAT_SENHA, hashAuth: v.SYSTEMSAT_HASH_AUTH, hashCode: v.SYSTEMSAT_HASH_CODE || null,
+        usuario: v.SYSTEMSAT_USUARIO, senha: v.SYSTEMSAT_SENHA, hashAuth: v.SYSTEMSAT_HASH_AUTH || null, hashCode: v.SYSTEMSAT_HASH_CODE || null,
       }
       : null,
     yuvToken: v.YUV_TOKEN || null,
@@ -80,7 +81,8 @@ async function comTempo<T>(p: Promise<T>, ms: number, rotulo: string): Promise<T
 
 async function loginSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Promise<string> {
   if (tokenSsx && Date.now() - tokenSsx.em < 50 * 60_000) return tokenSsx.valor;
-  const campos: Record<string, string> = { Username: c.usuario, Password: c.senha, HashAuth: c.hashAuth };
+  const campos: Record<string, string> = { Username: c.usuario, Password: c.senha };
+  if (c.hashAuth) campos.HashAuth = c.hashAuth;
   if (c.hashCode) { campos.Hashcode = c.hashCode; campos.Hashcentral = c.hashCode; }
   const variantes: (() => RequestInit)[] = [
     () => { const fd = new FormData(); for (const [k, x] of Object.entries(campos)) fd.append(k, x); return { method: "POST", body: fd }; },
@@ -88,17 +90,46 @@ async function loginSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Promise
     () => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(campos) }),
   ];
   let ultimo = 0;
+  let motivo = "";
   for (const v of variantes) {
     const r = await comTempo(fetch(`${c.url}/Login`, v()), 15_000, "Login da Systemsat");
     ultimo = r.status;
     const texto = await r.text();
-    if (r.status >= 400) continue;
+    if (r.status >= 400) {
+      // 415 = formato do envio não aceito (tenta o próximo); os outros trazem o motivo da Systemsat.
+      if (r.status !== 415) motivo = motivoDaResposta(texto) || motivo;
+      continue;
+    }
     let json: unknown = texto;
     try { json = JSON.parse(texto); } catch { /* texto puro */ }
     const tok = acharToken(json);
     if (tok) { tokenSsx = { valor: tok, em: Date.now() }; return tok; }
   }
-  throw new Error(ultimo === 401 || ultimo === 403 || ultimo === 400 ? "a Systemsat recusou o login da API" : `login na Systemsat sem sucesso (HTTP ${ultimo})`);
+  const base = ultimo === 401 || ultimo === 403 || ultimo === 400 ? "a Systemsat recusou o login da API" : `login na Systemsat sem sucesso (HTTP ${ultimo})`;
+  throw new Error(motivo ? `${base}: ${motivo}` : base);
+}
+
+/** Texto do erro que a plataforma devolveu ({"Message": …}, {"error": …} ou texto curto). */
+function motivoDaResposta(texto: string): string {
+  try {
+    const j: any = JSON.parse(texto);
+    const m = j?.Message ?? j?.message ?? j?.error ?? j?.Error ?? j?.title;
+    if (typeof m === "string") return m.trim().slice(0, 200);
+  } catch { /* texto puro */ }
+  const t = String(texto ?? "").trim();
+  return t && t.length <= 200 && !t.startsWith("<") ? t : "";
+}
+
+/** Erro da YUV legível: token revogado/expirado (403) é o caso mais comum. */
+function erroYuv(status: number, texto: string): Error {
+  const motivo = motivoDaResposta(texto);
+  if (status === 401 || status === 403) {
+    return new Error(/revok|expir/i.test(motivo)
+      ? "a YUV revogou o token da API ou a sessão expirou: gere um token novo no portal da YUV e salve em Configurações › Integrações"
+      : `a YUV recusou o token da API${motivo ? ` (${motivo})` : ""}`);
+  }
+  if (status === 429) return new Error("a YUV limitou as consultas agora; tenta de novo em 1 minuto");
+  return new Error(`a YUV respondeu com erro ${status}${motivo ? ` (${motivo})` : ""}`);
 }
 
 async function postarSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, rota: string, corpo: unknown): Promise<{ status: number; json: unknown }> {
@@ -172,9 +203,7 @@ const normPlaca = (s: string) => String(s ?? "").toUpperCase().replace(/[^A-Z0-9
 async function dispositivosYuv(token: string, busca: string): Promise<DispositivoYuv[]> {
   const { yuvGetWithBody } = await import("@/lib/ge/api-sync.server");
   const r = await comTempo(yuvGetWithBody("https://api.cloud-services.yuv.com.br/device", token, { search: busca, page: 1, perPage: 50 }, 12_000), 15_000, "A YUV");
-  if (r.status === 401) throw new Error("a YUV recusou o token da API");
-  if (r.status === 429) throw new Error("a YUV limitou as consultas agora; tenta de novo em 1 minuto");
-  if (r.status < 200 || r.status >= 300) throw new Error(`a YUV respondeu com erro ${r.status}`);
+  if (r.status < 200 || r.status >= 300) throw erroYuv(r.status, r.text);
   let j: any = null;
   try { j = JSON.parse(r.text); } catch { j = null; }
   const lista: any[] = Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : [];
@@ -511,9 +540,7 @@ export async function dispositivosYuvTodos(): Promise<Record<string, unknown>[]>
   const pagina = async (page: number) => {
     const r = await comTempo(yuvGetWithBody("https://api.cloud-services.yuv.com.br/device", cfg.yuvToken!, { page, perPage: 100 }, 25_000), 30_000, "A YUV");
     if (r.status === 404) return { lista: [] as Record<string, unknown>[], ultima: page };
-    if (r.status === 401) throw new Error("a YUV recusou o token da API");
-    if (r.status === 429) throw new Error("a YUV limitou as consultas agora; tenta de novo em 1 minuto");
-    if (r.status < 200 || r.status >= 300) throw new Error(`a YUV respondeu com erro ${r.status}`);
+    if (r.status < 200 || r.status >= 300) throw erroYuv(r.status, r.text);
     let j: any = null;
     try { j = JSON.parse(r.text); } catch { j = null; }
     const lista: Record<string, unknown>[] = Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : [];
