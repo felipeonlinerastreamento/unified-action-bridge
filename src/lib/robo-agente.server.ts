@@ -74,6 +74,10 @@ import {
   mensagemHumana,
   enderecoCompleto,
   variacoesEndereco,
+  bairroECidade,
+  linkMaps,
+  coordenadasDoLinkMaps,
+  lugarDoLinkMaps,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { chaveEmpresa } from "@/lib/reconnect";
@@ -381,6 +385,42 @@ async function enderecoDoPonto(p: { lat: number; lng: number }): Promise<string 
   }
 }
 
+/**
+ * Ponto de um link do Google Maps: segue os redirecionamentos do link curto (maps.app.goo.gl) até achar
+ * as coordenadas no endereço; sem coordenadas, busca o nome do lugar no mapa (22/12).
+ */
+async function pontoDoLinkMaps(texto: string): Promise<{ lat: number; lng: number } | null> {
+  const link = linkMaps(texto);
+  if (!link) return null;
+  let url = link;
+  let lugar: string | null = null;
+  for (let i = 0; i < 6; i++) {
+    const achado = coordenadasDoLinkMaps(url);
+    if (achado) return achado;
+    lugar = lugarDoLinkMaps(url) ?? lugar;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 6000);
+      const res = await fetch(url, { redirect: "manual", signal: ctrl.signal, headers: { "User-Agent": "Mozilla/5.0 (GestaoOnline robo-agendamento)" } });
+      clearTimeout(t);
+      const proximo = res.headers.get("location");
+      if (!proximo) {
+        // Sem redirecionamento: às vezes o ponto está no HTML (meta/og ou "center").
+        const corpo = res.ok ? (await res.text()).slice(0, 200_000) : "";
+        const centro = corpo.match(/center=(-?\d{1,2}\.\d+)%2C(-?\d{1,3}\.\d+)/);
+        const noCorpo = coordenadasDoLinkMaps(corpo.match(/https?:\/\/www\.google\.[a-z.]+\/maps[^"'\s<>]+/i)?.[0] ?? "")
+          ?? (centro ? coordenadasDoLinkMaps(`?q=${centro[1]},${centro[2]}`) : null);
+        if (noCorpo) return noCorpo;
+        break;
+      }
+      url = new URL(proximo, url).toString();
+    } catch {
+      break;
+    }
+  }
+  return lugar ? geocodificar(lugar) : null;
+}
+
 /** Distância pela estrada (OSRM); sem rota, estimativa pela linha reta × 1,3. */
 async function distanciaKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): Promise<{ km: number; estimada: boolean }> {
   try {
@@ -415,10 +455,20 @@ async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promis
   const base = await baseDosTecnicos(cfg);
   if (!base) return { erro: "Base dos técnicos sem localização. Chame o operador." };
   // Localização do WhatsApp (lat,lng): usa direto e busca o endereço para a ficha.
-  const coords = lerCoordenadas(endereco);
+  // Link do Google Maps que o cliente mandou: lê o ponto do próprio link (22/12).
+  const doLink = lerCoordenadas(endereco) ? null : await pontoDoLinkMaps(endereco);
+  const coords = lerCoordenadas(endereco) ?? doLink;
   let ponto = coords;
-  // O mapa erra com "ap. 402", "B: Bairro", "nº" e endereço sem UF: tenta versões mais limpas (21/12).
-  if (!ponto) for (const v of variacoesEndereco(endereco)) { ponto = await geocodificar(v); if (ponto) break; }
+  let aproximado = false;
+  // O mapa erra com "ap. 402", "B: Bairro", "nº" e endereço sem UF: tenta versões mais limpas (21/12) e,
+  // por último, só bairro e cidade: a distância sai aproximada, o que basta para a taxa (22/12).
+  if (!ponto) {
+    const soBairro = bairroECidade(endereco);
+    for (const v of variacoesEndereco(endereco)) {
+      ponto = await geocodificar(v);
+      if (ponto) { aproximado = v === soBairro; break; }
+    }
+  }
   if (!ponto) {
     return enderecoCompleto(endereco)
       ? { erro: "Não achei no mapa, mas o endereço que o cliente passou está completo. NÃO peça o endereço de novo e não diga que não achou: siga coletando o que falta e, com a ficha pronta, chame o operador do Agendamento, que confere o deslocamento." }
@@ -429,7 +479,7 @@ async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promis
     : endereco;
   const d = await distanciaKm(base, ponto);
   const taxa = calcularTaxa(d.km, configAgendamento(cfg));
-  return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor, foraDaRegiao: !!taxa.foraDaRegiao };
+  return { endereco: enderecoFinal, lat: ponto.lat, lng: ponto.lng, distanciaIdaKm: taxa.distanciaIdaKm, estimada: d.estimada || aproximado, cobra: taxa.cobra, kmCobrados: taxa.kmCobrados, valor: taxa.valor, foraDaRegiao: !!taxa.foraDaRegiao };
 }
 
 /**

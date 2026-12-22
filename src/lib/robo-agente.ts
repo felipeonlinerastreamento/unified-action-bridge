@@ -263,6 +263,7 @@ export function ajustarMaiusculas(texto: string): string {
 const SOBRE_ROBO = /\b(robo|robozinho|bot|chatbot|inteligencia artificial)\b/;
 // "Máquina", "automático", "virtual" e "gravação" aparecem em perguntas sobre o equipamento ("é o aparelho,
 // a alimentação da máquina?"): só contam quando a pergunta é sobre quem responde (21/12).
+const SOBRE_ROBO_QUEM = /\b(e|eh|voce e|vc e|voces sao|vcs sao|isso e|e isso|aqui e|to falando com|estou falando com|tou falando com|falando com|sera que e|quem (ta|esta) (respondendo|falando) e) (um |uma |o |a |com um |com uma )?(robo|robozinho|bot|chatbot|inteligencia artificial)\b|\b(robo|bot|chatbot) (que|quem) (ta|esta|fica)? ?(respondendo|falando|atendendo)\b/;
 const SOBRE_ROBO_FRACO = /\b(e|eh|voce e|vc e|isso e|e isso|aqui e|to falando com|estou falando com|falando com|sera que e|e uma|e um|eh uma|eh um) (um |uma |o |a )?(maquina|resposta automatica|mensagem automatica|atendimento automatico|atendimento virtual|gravacao|virtual|automatico|automatica)\b/;
 const SOBRE_PESSOA = /\b(pessoa|humano|humana|gente|atendente) (de verdade|real|mesmo)\b|\b(e|eh|voce e|vc e|e voce|sera que e|to falando com|estou falando com|falando com) (uma |um )?(pessoa|humano|humana)\b/;
 const PEDE_ATENDENTE = /\b(quero|queria|prefiro|preciso|gostaria de|posso|pode|me passa|passa|transfere|transferir|chama|chamar)\b.*\b(atendente|pessoa|humano|humana|alguem da equipe|alguem de verdade|falar com alguem)\b/;
@@ -280,7 +281,10 @@ export function perguntaSeERobo(texto: string): boolean {
   if (SOBRE_PESSOA.test(n)) return true;
   if (SOBRE_ROBO_FRACO.test(n) && bruto.includes("?")) return true;
   if (!SOBRE_ROBO.test(n)) return false;
-  return bruto.includes("?") || /^(e|eh|voce|vc|isso|aqui|to|estou|sera|ta|tem|quem)\b/.test(n);
+  // Só quando a pergunta é sobre quem responde ("é robô?", "tô falando com um bot?"), não sobre um robô
+  // ou bot qualquer ("o robô de vocês mandou mensagem errada?", "vocês têm robô pra avisar o motorista?"). 22/12.
+  if (SOBRE_ROBO_QUEM.test(n)) return true;
+  return n.split(" ").length <= 3 && (bruto.includes("?") || /^(e|eh)\b/.test(n));
 }
 
 /** O cliente já pede para falar com uma pessoa ("quero falar com um atendente"). */
@@ -1098,6 +1102,22 @@ export function motivoParaNaoRetomar(
   return null;
 }
 
+/**
+ * A mensagem termina numa pergunta que pede resposta do cliente? Não conta a pergunta só de cortesia
+ * ("tudo bem?", "ok?", "certo?") no fim de um aviso, nem o aviso de espera.
+ */
+export function perguntaDeVerdade(texto: string | null | undefined): boolean {
+  const t = semAssinatura(String(texto ?? "")).trim();
+  if (!/\?[\s\p{Extended_Pictographic}\u{FE0F}]*$/u.test(t)) return false;
+  if (t === AVISO_ESPERA) return false;
+  const frases = t.split(/(?<=[.!?])\s+|\n+/).map((f) => f.trim()).filter(Boolean);
+  const ultima = normalizarConfirmacao(frases[frases.length - 1] ?? "");
+  const pedaco = normalizarConfirmacao(t.split(/[,;\n]/).pop() ?? "");
+  const cortesia = /^(tudo (bem|bom|certo|ok)|ok|certo|combinado|pode ser|beleza|blz|ta bom|tudo bem pra (voce|vc))$/;
+  if (cortesia.test(pedaco) || cortesia.test(ultima)) return false;
+  return true;
+}
+
 export const COBRANCA_TEXTO = "Conseguiu ver minha pergunta acima? Fico no aguardo para seguir com o seu atendimento.";
 
 /**
@@ -1118,6 +1138,9 @@ export function precisaCobrarCliente(
   const textoUltima = semAssinatura(String(ultima.text ?? "")).trim();
   if (textoUltima === COBRANCA_TEXTO) return null;
   if (ignorar.some((t) => String(t ?? "").trim() && String(t).trim() === textoUltima)) return null;
+  // "...e já te atualizo por aqui, tudo bem?", "Só um minutinho...": aviso com "tudo bem?" no fim não é
+  // pergunta que o cliente precise responder (22/12).
+  if (!perguntaDeVerdade(textoUltima)) return null;
   if (!/\?[\s\p{Extended_Pictographic}\u{FE0F}]*$/u.test(semAssinatura(String(ultima.text ?? "")).trim())) return null;
   if (estado?.cobrou_de === ultima.created_at) return null;
   const passou = agora.getTime() - Date.parse(ultima.created_at);
@@ -1171,17 +1194,98 @@ export function enderecoCompleto(endereco: string | null | undefined): boolean {
 export function variacoesEndereco(endereco: string): string[] {
   const original = String(endereco ?? "").trim();
   if (!original) return [];
-  const limpo = original
+  const limpo = semLinks(original)
     .replace(/\b(ap|apt|apto|apartamento|sala|sl|bloco|bl|casa|loja|lj|fundos|andar|conj|conjunto)\.?\s*[\w-]*\d[\w-]*/gi, " ")
+    .replace(/\([^)]*\)/g, " ")
     .replace(/\bB\s*:/g, ", ")
     .replace(/\bn[º°o]\.?\s*/gi, " ")
     .replace(/\bCEP\s*:?/gi, " ")
-    .replace(/\s*[-–/]\s*/g, ", ")
+    .replace(/\b\d{5}-?\d{3}\b/g, " ")
+    .replace(/\b(brasil|brazil)\b/gi, " ")
+    // Hífen com espaço ("Prado - BH", "Atlântico- BH") separa partes; o de rodovia ("MG-30") fica (22/12).
+    .replace(/\s*[–/]\s*|\s+-\s*|\s*-\s+/g, ", ")
     .replace(/\s*,\s*(,\s*)+/g, ", ")
     .replace(/\s+/g, " ")
     .replace(/^[,\s]+|[,\s]+$/g, "");
   const temUf = /\b(MG|SP|RJ|ES|BA|GO|DF|PR|SC|RS|MT|MS|PA|AM|MA|PI|CE|RN|PB|PE|AL|SE|TO|RO|AC|AP|RR|minas gerais)\b/i.test(limpo);
   const cep = original.match(/\b\d{5}-?\d{3}\b/)?.[0];
-  const lista = [original, limpo, temUf ? null : `${limpo}, MG, Brasil`, cep ? `${cep}, Brasil` : null];
+  const bairro = bairroECidade(original);
+  const lista = [
+    linkMaps(original) ? null : original, limpo, temUf ? null : `${limpo}, MG, Brasil`,
+    bairro, cep ? `${cep}, Brasil` : null,
+  ];
   return [...new Set(lista.filter((x): x is string => !!x && x.length >= 5))];
+}
+
+/** Sem links (o link do Maps é lido à parte). */
+function semLinks(texto: string): string {
+  return String(texto ?? "").replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim();
+}
+
+const UFS = /^(mg|sp|rj|es|ba|go|df|pr|sc|rs|mt|ms|pa|am|ma|pi|ce|rn|pb|pe|al|se|to|ro|ac|ap|rr|minas gerais|brasil|brazil)$/i;
+
+/**
+ * Só bairro e cidade (com o estado), para achar ao menos a região quando o mapa não acha a rua:
+ * "Rua Mar Jônico, 95, Serra Verde, Belo Horizonte" → "Serra Verde, Belo Horizonte, MG, Brasil";
+ * sem vírgulas, usa o que vem depois do número ("…n°95 serra verde Belo Horizonte"). 22/12.
+ */
+export function bairroECidade(endereco: string | null | undefined): string | null {
+  const texto = semLinks(String(endereco ?? ""))
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\bCEP\s*:?\s*/gi, " ")
+    .replace(/\b\d{5}-?\d{3}\b/g, " ")
+    .replace(/\bB\s*:/g, ", ")
+    .replace(/\bbairro\s+/gi, "");
+  const uf = texto.match(/(?:^|[\s,\-–/])(MG|SP|RJ|ES|BA|GO|DF|PR|SC|RS|MT|MS)(?=$|[\s,.])/i)?.[1]?.toUpperCase() ?? "MG";
+  const partes = texto.split(/\s*[,–/]\s*|\s+-\s*|\s*-\s+/).map((x) => x.trim()).filter(Boolean)
+    .filter((x) => !UFS.test(x) && !/^\d+[a-z]?$/i.test(x) && !/^(n[º°o]\.?\s*)?\d/i.test(x));
+  let nomes: string[] = [];
+  if (partes.length >= 3) {
+    nomes = partes.slice(-2);
+  } else {
+    const depoisDoNumero = texto.match(/\d+[a-z]?\b[\s,.-]+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s.]+)$/)?.[1]?.trim();
+    if (depoisDoNumero && depoisDoNumero.split(/\s+/).length >= 2) nomes = [depoisDoNumero.replace(/\s+(mg|sp|rj|es)$/i, "")];
+  }
+  nomes = nomes.filter((x) => !/^(rua|r\.|av|avenida|rodovia|estrada|travessa|alameda)\b/i.test(x));
+  if (!nomes.length) return null;
+  return `${nomes.join(", ")}, ${uf}, Brasil`;
+}
+
+/** Primeiro link do Google Maps na mensagem (maps.app.goo.gl, goo.gl/maps, google.com/maps). */
+export function linkMaps(texto: string | null | undefined): string | null {
+  const m = String(texto ?? "").match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)[^\s)]*/i);
+  return m ? m[0].replace(/[.,;]+$/, "") : null;
+}
+
+/**
+ * Coordenadas dentro de um endereço do Google Maps já aberto: "!3d-19.95!4d-44.03" (o ponto do lugar),
+ * "@-19.95,-44.03,17z", "?q=-19.95,-44.03", "ll=", "query=", "destination=". Também lê o link de
+ * consentimento do Google (o endereço real vem em "continue=").
+ */
+export function coordenadasDoLinkMaps(url: string | null | undefined): { lat: number; lng: number } | null {
+  let u = String(url ?? "");
+  for (let i = 0; i < 3; i++) { try { const d = decodeURIComponent(u); if (d === u) break; u = d; } catch { break; } }
+  const num = "(-?\\d{1,2}\\.\\d+)";
+  const padroes = [
+    new RegExp(`!3d${num}!4d(-?\\d{1,3}\\.\\d+)`),
+    new RegExp(`[?&](?:q|ll|query|destination|center|daddr)=(?:loc:)?${num},\\s*\\+?(-?\\d{1,3}\\.\\d+)`),
+    new RegExp(`/@${num},(-?\\d{1,3}\\.\\d+)`),
+    new RegExp(`/maps/(?:search|place|dir)/(?:[^/]*/)?${num},\\s*\\+?(-?\\d{1,3}\\.\\d+)`),
+  ];
+  for (const re of padroes) {
+    const m = u.match(re);
+    if (!m) continue;
+    const lat = Number(m[1]); const lng = Number(m[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)) return { lat, lng };
+  }
+  return null;
+}
+
+/** Nome do lugar num endereço do Maps ("/maps/place/Oficina+do+Kledin/…"), para buscar quando não há coordenadas. */
+export function lugarDoLinkMaps(url: string | null | undefined): string | null {
+  let u = String(url ?? "");
+  try { u = decodeURIComponent(u); } catch { /* segue */ }
+  const m = u.match(/\/maps\/(?:place|search)\/([^/@?]+)/);
+  const nome = m?.[1]?.replace(/\+/g, " ").trim();
+  return nome && !/^-?\d/.test(nome) ? nome : null;
 }
