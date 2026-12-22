@@ -85,7 +85,7 @@ function Cartao({ admin }: { admin: boolean }) {
               <div className="grid gap-2 sm:grid-cols-2">
                 <div><Label>Usuário</Label><Input value={ssx.usuario} onChange={(e) => setSsx({ ...ssx, usuario: e.target.value })} autoComplete="off" /></div>
                 <div><Label>Senha</Label><Input type="password" value={ssx.senha} onChange={(e) => setSsx({ ...ssx, senha: e.target.value })} autoComplete="new-password" /></div>
-                <div><Label>HashAuth</Label><Input type="password" value={ssx.hashAuth} onChange={(e) => setSsx({ ...ssx, hashAuth: e.target.value })} autoComplete="new-password" /></div>
+                <div><Label>HashAuth (se houver)</Label><Input type="password" value={ssx.hashAuth} onChange={(e) => setSsx({ ...ssx, hashAuth: e.target.value })} autoComplete="new-password" /></div>
                 <div><Label>Hashcode (se houver)</Label><Input type="password" value={ssx.hashCode} onChange={(e) => setSsx({ ...ssx, hashCode: e.target.value })} autoComplete="new-password" /></div>
                 <div className="sm:col-span-2"><Label>Endereço da API (opcional)</Label><Input placeholder="https://integration.systemsatx.com.br" value={ssx.url} onChange={(e) => setSsx({ ...ssx, url: e.target.value })} /></div>
               </div>
