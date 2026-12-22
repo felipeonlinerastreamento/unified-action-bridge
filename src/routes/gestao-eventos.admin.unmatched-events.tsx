@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -13,6 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { format } from "date-fns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 export const Route = createFileRoute("/gestao-eventos/admin/unmatched-events")({
   component: AdminUnmatchedEvents,
@@ -127,30 +133,7 @@ function UnmatchedTypesPanel() {
               cadastradas, eles aparecerão aqui.
             </p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Última ocorrência</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="text-right">Ativo</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {grouped[s].map((r) => (
-                  <TableRow key={`${r.api_source}-${r.event_type}`}>
-                    <TableCell className="font-mono text-sm">{r.event_type}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {r.last_seen_at ? format(new Date(r.last_seen_at), "dd/MM/yyyy HH:mm") : "—"}
-                    </TableCell>
-                    <TableCell className="text-right">{r.occurrences}</TableCell>
-                    <TableCell className="text-right">
-                      <Switch checked={r.is_enabled} onCheckedChange={(v) => toggle(s, r.event_type, v)} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <TiposOrfaosTabela source={s} rows={grouped[s]} onToggle={toggle} />
           )}
         </TabsContent>
       ))}
@@ -187,6 +170,23 @@ function UnmatchedEventsPanel() {
     return true;
   });
 
+  type Retido = (typeof filtered)[number];
+  const colunas = useMemo<TableColumn<Retido>[]>(() => [
+    {
+      id: "data", label: "Data", kind: "date",
+      value: (e) => format(new Date(e.event_time), "dd/MM/yyyy HH:mm"),
+      range: (e) => format(new Date(e.event_time), "yyyy-MM-dd"),
+    },
+    { id: "fonte", label: "Fonte", value: (e) => e.api_source },
+    { id: "tipo", label: "Tipo", value: (e) => e.event_type },
+    { id: "empresa", label: "Empresa detectada", value: (e) => e.company_name ?? null },
+    { id: "placa", label: "Placa", value: (e) => e.license_plate ?? null },
+    { id: "motorista", label: "Motorista", value: (e) => e.driver_name ?? null },
+  ], []);
+  const tabela = useTableColumns("ge-eventos-retidos", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ge-eventos-retidos", resetKeys: [tabela.filters, search, sourceFilter] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   return (
     <Card>
       <CardHeader>
@@ -221,21 +221,25 @@ function UnmatchedEventsPanel() {
         ) : filtered.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nenhum evento retido.</p>
         ) : (
-          <div className="overflow-auto">
+          <div className="overflow-auto space-y-2">
+            <TableToolbar state={tabela} fileName="eventos-retidos" semColunas count={tabela.filteredRows.length} />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Fonte</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Empresa detectada</TableHead>
-                  <TableHead>Placa</TableHead>
-                  <TableHead>Motorista</TableHead>
+                  <TableHead>{th("data")}</TableHead>
+                  <TableHead>{th("fonte")}</TableHead>
+                  <TableHead>{th("tipo")}</TableHead>
+                  <TableHead>{th("empresa")}</TableHead>
+                  <TableHead>{th("placa")}</TableHead>
+                  <TableHead>{th("motorista")}</TableHead>
                   <TableHead className="text-right">Payload</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filtered.map((e) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-6">Nenhum evento com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((e) => (
                   <TableRow key={e.id}>
                     <TableCell className="text-xs text-muted-foreground">
                       {format(new Date(e.event_time), "dd/MM/yyyy HH:mm")}
@@ -254,6 +258,7 @@ function UnmatchedEventsPanel() {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
           </div>
         )}
         <Dialog open={!!viewing} onOpenChange={(o) => !o && setViewing(null)}>
@@ -266,5 +271,69 @@ function UnmatchedEventsPanel() {
         </Dialog>
       </CardContent>
     </Card>
+  );
+}
+
+type TipoOrfaoLinha = {
+  api_source: string;
+  event_type: string;
+  last_seen_at: string | null;
+  occurrences: number;
+  is_enabled: boolean;
+};
+
+/** Tabela de uma fonte (aba) dos tipos órfãos: filtros por coluna e páginas 50/100/Todos. */
+function TiposOrfaosTabela<R extends TipoOrfaoLinha>({ source, rows, onToggle }: {
+  source: ApiSource;
+  rows: R[];
+  onToggle: (apiSource: ApiSource, eventType: string, value: boolean) => void;
+}) {
+  const s = source;
+  const colunas = useMemo<TableColumn<R>[]>(() => [
+    { id: "tipo", label: "Tipo", value: (r) => r.event_type },
+    {
+      id: "ultima", label: "Última ocorrência", kind: "date",
+      value: (r) => (r.last_seen_at ? format(new Date(r.last_seen_at), "dd/MM/yyyy HH:mm") : null),
+      range: (r) => (r.last_seen_at ? format(new Date(r.last_seen_at), "yyyy-MM-dd") : null),
+    },
+    { id: "total", label: "Total", value: (r) => r.occurrences, kind: "number" },
+    { id: "ativo", label: "Ativo", value: (r) => (r.is_enabled ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns(`ge-tipos-orfaos-${source}`, colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: `ge-tipos-orfaos-${source}`, resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+  const toggle = onToggle;
+  return (
+    <div className="space-y-2">
+      <TableToolbar state={tabela} fileName={`tipos-orfaos-${source}`} semColunas count={tabela.filteredRows.length} />
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{th("tipo")}</TableHead>
+                  <TableHead>{th("ultima")}</TableHead>
+                  <TableHead className="text-right">{th("total")}</TableHead>
+                  <TableHead className="text-right">{th("ativo")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground py-6">Nenhum tipo com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((r) => (
+                  <TableRow key={`${r.api_source}-${r.event_type}`}>
+                    <TableCell className="font-mono text-sm">{r.event_type}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {r.last_seen_at ? format(new Date(r.last_seen_at), "dd/MM/yyyy HH:mm") : "—"}
+                    </TableCell>
+                    <TableCell className="text-right">{r.occurrences}</TableCell>
+                    <TableCell className="text-right">
+                      <Switch checked={r.is_enabled} onCheckedChange={(v) => toggle(s, r.event_type, v)} />
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+      <TablePagination state={paginacao} />
+    </div>
   );
 }

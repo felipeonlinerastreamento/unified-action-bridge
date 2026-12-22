@@ -5,7 +5,7 @@ import { NceIntegracao } from "@/components/configuracoes/nce-integracao";
 import { KoreIntegracao } from "@/components/configuracoes/kore-integracao";
 import { TesteInstalacaoIntegracao } from "@/components/configuracoes/teste-instalacao-integracao";
 import { EmailFinanceiroIntegracao } from "@/components/configuracoes/email-financeiro-integracao";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +23,12 @@ import { EmailChannelsConfig } from "@/components/configuracoes/email-channels-c
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 type GsystemSyncStatusRow = {
   id: string;
@@ -377,6 +383,20 @@ function ChannelsConfig() {
 
   useEffect(() => { loadChannels(); }, []);
 
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "nome", label: "Nome", value: (ch) => ch.name },
+    { id: "plataforma", label: "Plataforma", value: (ch) => ch.platform },
+    { id: "status", label: "Status", value: (ch) => (ch.is_active ? "Ativo" : "Inativo") },
+    {
+      id: "criado", label: "Criado em", kind: "date",
+      value: (ch) => (ch.created_at ? new Date(ch.created_at).toLocaleDateString("pt-BR") : ""),
+      range: (ch) => (ch.created_at ? String(ch.created_at).slice(0, 10) : null),
+    },
+  ], []);
+  const tabela = useTableColumns<any>("config-canais-gsystem", colunas, channels);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-canais-gsystem", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   async function loadChannels() {
     const { data } = await supabase.from("channels").select("id, name, platform, is_active, created_at");
     setChannels(data || []);
@@ -430,17 +450,22 @@ function ChannelsConfig() {
         {channels.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-4">Nenhum canal configurado</p>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="canais-gsystem" semColunas count={tabela.filteredRows.length} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Plataforma</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Criado em</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("plataforma")}</TableHead>
+                <TableHead>{th("status")}</TableHead>
+                <TableHead>{th("criado")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {channels.map((ch) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground">Nenhum canal com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((ch) => (
                 <TableRow key={ch.id}>
                   <TableCell className="font-medium">{ch.name}</TableCell>
                   <TableCell>{ch.platform}</TableCell>
@@ -454,6 +479,8 @@ function ChannelsConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
     </Card>

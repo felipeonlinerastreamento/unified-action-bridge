@@ -20,6 +20,12 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import { Plus, Pencil, Trash2, Loader2, Hourglass } from "lucide-react";
 
 type Rule = {
@@ -46,6 +52,15 @@ const DEFAULTS: Omit<Rule, "id"> = {
   apply_to_groups: false,
 };
 
+const COLUNAS: TableColumn<Rule>[] = [
+  { id: "nome", label: "Nome", value: (r) => r.name },
+  { id: "alvo", label: "Alvo", value: (r) => (r.target === "customer" ? "Cliente" : "Operador") },
+  { id: "ociosidade", label: "Ociosidade", value: (r) => r.idle_minutes, kind: "number" },
+  { id: "cooldown", label: "Cooldown", value: (r) => r.cooldown_minutes, kind: "number" },
+  { id: "max", label: "Máx/atendimento", value: (r) => r.max_sends_per_ticket, kind: "number" },
+  { id: "ativo", label: "Ativo", value: (r) => (r.is_enabled ? "Sim" : "Não") },
+];
+
 export function ChatIdleAutoMessagesConfig() {
   const qc = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -65,6 +80,10 @@ export function ChatIdleAutoMessagesConfig() {
       return (data || []) as unknown as Rule[];
     },
   });
+
+  const tabela = useTableColumns("config-chat-idle-regras", COLUNAS, rules);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-chat-idle-regras", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={COLUNAS.find((c) => c.id === id)!} state={tabela} />;
 
   const reset = () => { setEditing(null); setForm(DEFAULTS); };
 
@@ -156,20 +175,25 @@ export function ChatIdleAutoMessagesConfig() {
             Nenhuma regra configurada.
           </div>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="regras-ociosidade" count={tabela.filteredRows.length} semColunas />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Alvo</TableHead>
-                <TableHead>Ociosidade</TableHead>
-                <TableHead>Cooldown</TableHead>
-                <TableHead>Máx/atendimento</TableHead>
-                <TableHead>Ativo</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("alvo")}</TableHead>
+                <TableHead>{th("ociosidade")}</TableHead>
+                <TableHead>{th("cooldown")}</TableHead>
+                <TableHead>{th("max")}</TableHead>
+                <TableHead>{th("ativo")}</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rules.map((r) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-6">Nenhuma regra com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-medium">{r.name}</TableCell>
                   <TableCell>
@@ -200,6 +224,8 @@ export function ChatIdleAutoMessagesConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
 

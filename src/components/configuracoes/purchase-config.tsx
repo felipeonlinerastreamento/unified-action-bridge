@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -56,6 +56,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ShoppingCart, Plus, Pencil, Trash2, Loader2, Building2, Settings2 } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import {
   usePurchaseItems,
   usePurchaseSuppliers,
@@ -130,6 +136,17 @@ function ItemsTab() {
   const [buscaFornecedor, setBuscaFornecedor] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
+  const colunasItens = useMemo<TableColumn<PurchaseItem>[]>(() => [
+    { id: "nome", label: "Nome", value: (it) => it.name },
+    { id: "tipo", label: "Tipo", value: (it) => it.item_type || null },
+    { id: "fornecedores", label: "Fornecedores", value: (it) => (it.supplier_ids ?? []).map((id) => nomeFornecedor.get(id)).filter(Boolean).join(", ") || null },
+    { id: "qtd", label: "Qtd. Padrão", value: (it) => it.default_quantity, kind: "number" },
+    { id: "ativo", label: "Ativo", value: (it) => (it.is_active ? "Sim" : "Não") },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [fornecedores]);
+  const tabelaItens = useTableColumns("compras-config-itens", colunasItens, items);
+  const paginacaoItens = usePagination(tabelaItens.filteredRows, { storageKey: "compras-config-itens", resetKeys: [tabelaItens.filters] });
+  const thItem = (id: string) => <ColumnFilterHeader column={colunasItens.find((c) => c.id === id)!} state={tabelaItens} />;
 
   const reset = () => {
     setEditing(null);
@@ -213,20 +230,24 @@ function ItemsTab() {
         <div className="text-center py-6 text-sm text-muted-foreground">
           Nenhum item cadastrado.
         </div>
-      ) : (
+      ) : (<>
+        <TableToolbar state={tabelaItens} fileName="compras-itens" semColunas count={tabelaItens.filteredRows.length} />
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Nome</TableHead>
-              <TableHead className="w-[100px]">Tipo</TableHead>
-              <TableHead>Fornecedores</TableHead>
-              <TableHead className="w-[100px]">Qtd. Padrão</TableHead>
-              <TableHead className="w-[80px]">Ativo</TableHead>
+              <TableHead>{thItem("nome")}</TableHead>
+              <TableHead className="w-[100px]">{thItem("tipo")}</TableHead>
+              <TableHead>{thItem("fornecedores")}</TableHead>
+              <TableHead className="w-[100px]">{thItem("qtd")}</TableHead>
+              <TableHead className="w-[80px]">{thItem("ativo")}</TableHead>
               <TableHead className="w-[100px]">Ações</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((it) => (
+            {tabelaItens.filteredRows.length === 0 && (
+              <TableRow><TableCell colSpan={6} className="text-center py-6 text-sm text-muted-foreground">Nenhum item com esses filtros.</TableCell></TableRow>
+            )}
+            {paginacaoItens.linhas.map((it) => (
               <TableRow key={it.id}>
                 <TableCell className="font-medium">{it.name}</TableCell>
                 <TableCell className="text-xs text-muted-foreground capitalize">
@@ -259,7 +280,8 @@ function ItemsTab() {
             ))}
           </TableBody>
         </Table>
-      )}
+        <TablePagination state={paginacaoItens} />
+      </>)}
 
       <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); setOpen(o); }}>
         <DialogContent>
@@ -415,6 +437,15 @@ function SuppliersTab() {
 
   const { data: existingContacts = [] } = usePurchaseSupplierContacts(editing?.id);
 
+  const colunasForn = useMemo<TableColumn<PurchaseSupplier>[]>(() => [
+    { id: "nome", label: "Nome", value: (f) => f.name },
+    { id: "cnpj", label: "CNPJ", value: (f) => f.cnpj || null },
+    { id: "ativo", label: "Ativo", value: (f) => (f.is_active ? "Sim" : "Não") },
+  ], []);
+  const tabelaForn = useTableColumns("compras-config-fornecedores", colunasForn, suppliers);
+  const paginacaoForn = usePagination(tabelaForn.filteredRows, { storageKey: "compras-config-fornecedores", resetKeys: [tabelaForn.filters] });
+  const thForn = (id: string) => <ColumnFilterHeader column={colunasForn.find((c) => c.id === id)!} state={tabelaForn} />;
+
   useEffect(() => {
     if (editing) {
       setContacts(
@@ -549,18 +580,22 @@ function SuppliersTab() {
         <div className="text-center py-6 text-sm text-muted-foreground">
           Nenhum fornecedor cadastrado.
         </div>
-      ) : (
+      ) : (<>
+        <TableToolbar state={tabelaForn} fileName="compras-fornecedores" semColunas count={tabelaForn.filteredRows.length} />
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Nome</TableHead>
-              <TableHead className="w-[160px]">CNPJ</TableHead>
-              <TableHead className="w-[80px]">Ativo</TableHead>
+              <TableHead>{thForn("nome")}</TableHead>
+              <TableHead className="w-[160px]">{thForn("cnpj")}</TableHead>
+              <TableHead className="w-[80px]">{thForn("ativo")}</TableHead>
               <TableHead className="w-[100px]">Ações</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {suppliers.map((s) => (
+            {tabelaForn.filteredRows.length === 0 && (
+              <TableRow><TableCell colSpan={4} className="text-center py-6 text-sm text-muted-foreground">Nenhum fornecedor com esses filtros.</TableCell></TableRow>
+            )}
+            {paginacaoForn.linhas.map((s) => (
               <TableRow key={s.id}>
                 <TableCell className="font-medium flex items-center gap-2">
                   <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
@@ -590,7 +625,8 @@ function SuppliersTab() {
             ))}
           </TableBody>
         </Table>
-      )}
+        <TablePagination state={paginacaoForn} />
+      </>)}
 
       <Dialog open={open} onOpenChange={(o) => { if (!o) reset(); setOpen(o); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">

@@ -11,6 +11,12 @@ import { ReportKpiCard } from "./report-kpi-card";
 import { exportToCSV, exportToPDF } from "./export-utils";
 import { formatBRL } from "@/hooks/use-perdidos";
 import { formatTicketProtocol } from "@/lib/protocol-format";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import { Loader2, PackageX, Hash, DollarSign, Download, FileText } from "lucide-react";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip,
@@ -58,6 +64,19 @@ export function PerdidosReportTab({ dateFrom, dateTo }: Props) {
     });
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [rows]);
+
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "data", label: "Data", value: (r) => new Date(r.created_at).toLocaleString("pt-BR"), kind: "date", range: (r) => new Date(r.created_at).toLocaleDateString("en-CA") },
+    { id: "protocolo", label: "Protocolo", value: (r) => formatTicketProtocol(r.ticket, r.ticket?.attendance_id) },
+    { id: "empresa", label: "Empresa", value: (r) => r.ticket?.company?.name || "" },
+    { id: "item", label: "Item", value: (r) => r.item_name },
+    { id: "qtd", label: "Qtd", value: (r) => Number(r.quantity || 0), kind: "number" },
+    { id: "unitario", label: "Valor unitário", value: (r) => Number(r.unit_value || 0), kind: "number" },
+    { id: "total", label: "Valor total", value: (r) => Number(r.total_value || 0), kind: "number" },
+  ], []);
+  const tabela = useTableColumns("relatorios-perdidos", colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorios-perdidos", resetKeys: [tabela.filters, rows] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const handleExportCSV = () => {
     exportToCSV(
@@ -140,20 +159,25 @@ export function PerdidosReportTab({ dateFrom, dateTo }: Props) {
           ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground italic">Sem itens registrados no período.</p>
           ) : (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName={`itens-perdidos-detalhe-${dateFrom}-a-${dateTo}`} count={tabela.filteredRows.length} semColunas />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Protocolo</TableHead>
-                  <TableHead>Empresa</TableHead>
-                  <TableHead>Item</TableHead>
-                  <TableHead className="text-right">Qtd</TableHead>
-                  <TableHead className="text-right">Valor unitário</TableHead>
-                  <TableHead className="text-right">Valor total</TableHead>
+                  <TableHead>{th("data")}</TableHead>
+                  <TableHead>{th("protocolo")}</TableHead>
+                  <TableHead>{th("empresa")}</TableHead>
+                  <TableHead>{th("item")}</TableHead>
+                  <TableHead className="text-right">{th("qtd")}</TableHead>
+                  <TableHead className="text-right">{th("unitario")}</TableHead>
+                  <TableHead className="text-right">{th("total")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((r) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-6">Nenhum item com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-xs">
                       {new Date(r.created_at).toLocaleString("pt-BR")}
@@ -172,6 +196,8 @@ export function PerdidosReportTab({ dateFrom, dateTo }: Props) {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>

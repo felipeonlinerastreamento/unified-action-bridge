@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -36,6 +36,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { SectorGroupsManagement } from "@/components/configuracoes/sector-groups-management";
 import { SignatureUpload } from "@/components/configuracoes/signature-upload";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/configuracoes/usuarios")({
   component: UsuariosConfigPage,
@@ -471,6 +477,26 @@ function UsuariosConfigPage() {
     setDeleteDialogOpen(true);
   };
 
+  const visibleProfiles = profiles.filter((p) => (userTab === "ativos" ? p.is_active !== false : p.is_active === false));
+  const colunasUsuarios = useMemo<TableColumn<(typeof profiles)[number]>[]>(() => [
+    { id: "nome", label: "Nome", value: (p) => p.name || "Sem nome" },
+    {
+      id: "papeis", label: "Papéis",
+      value: (p) => { const r = userRoles.find((x) => x.user_id === p.user_id)?.role; return r ? ROLE_LABEL[r] || r : ""; },
+    },
+    {
+      id: "setores", label: "Setores",
+      value: (p) => userSectorAssignments
+        .filter((a) => a.user_id === p.user_id)
+        .map((a) => localSectors.find((s) => s.id === a.sector_id)?.name || "?")
+        .join(", "),
+    },
+    { id: "agente", label: "Agente GSystem", value: (p) => gsystemLinks.find((l) => l.user_id === p.user_id)?.gsystem_user_name || "Não vinculado" },
+  ], [userRoles, userSectorAssignments, localSectors, gsystemLinks]);
+  const tabelaUsuarios = useTableColumns("config-usuarios", colunasUsuarios, visibleProfiles);
+  const paginacaoUsuarios = usePagination(tabelaUsuarios.filteredRows, { storageKey: "config-usuarios", resetKeys: [tabelaUsuarios.filters, userTab] });
+  const thU = (id: string) => <ColumnFilterHeader column={colunasUsuarios.find((c) => c.id === id)!} state={tabelaUsuarios} />;
+
   if (isLoading || !isAuthenticated) return null;
   if (!isAdmin) {
     return (
@@ -481,8 +507,6 @@ function UsuariosConfigPage() {
       </AppLayout>
     );
   }
-
-  const visibleProfiles = profiles.filter((p) => (userTab === "ativos" ? p.is_active !== false : p.is_active === false));
 
   const categories = [
     { label: "Automático", icon: Bot, color: "text-blue-600 bg-blue-50 border-blue-200", count: automaticChats.length },
@@ -601,18 +625,23 @@ function UsuariosConfigPage() {
             {profilesLoading ? null : visibleProfiles.length === 0 ? (
               <p className="text-sm text-muted-foreground text-center py-4">{userTab === "ativos" ? "Nenhum usuário ativo." : "Nenhum usuário inativo."}</p>
             ) : (
+              <div className="space-y-2">
+              <TableToolbar state={tabelaUsuarios} fileName={`usuarios-${userTab}`} count={tabelaUsuarios.filteredRows.length} semColunas />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Nome</TableHead>
-                    <TableHead>Papéis</TableHead>
-                    <TableHead>Setores</TableHead>
-                    <TableHead>Agente GSystem</TableHead>
+                    <TableHead>{thU("nome")}</TableHead>
+                    <TableHead>{thU("papeis")}</TableHead>
+                    <TableHead>{thU("setores")}</TableHead>
+                    <TableHead>{thU("agente")}</TableHead>
                     <TableHead className="w-[80px]">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {visibleProfiles.map((profile) => {
+                  {tabelaUsuarios.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={5} className="text-sm text-muted-foreground text-center py-4">Nenhum usuário com esses filtros.</TableCell></TableRow>
+                  )}
+                  {paginacaoUsuarios.linhas.map((profile) => {
                     const roles = getRolesForUser(profile.user_id);
                     const link = getLinkForUser(profile.user_id);
                     const userSectors = getSectorsForUser(profile.user_id);
@@ -670,6 +699,8 @@ function UsuariosConfigPage() {
                   })}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacaoUsuarios} />
+              </div>
             )}
           </CardContent>
         </Card>

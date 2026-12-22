@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { FEATURES, useFeatures } from "@/lib/ge/features";
 import { FeatureGate } from "@/components/ge/feature-gate";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { resolveEventDriver } from "@/lib/ge/driver-resolution";
@@ -17,6 +17,12 @@ import { toast } from "sonner";
 import { generateCombinedTreatmentPdf, generateReportPdf, type TreatmentPdfPayload } from "@/lib/ge/event-pdf";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/gestao-eventos/relatorio")({
   component: OperationalReportGated,
@@ -157,7 +163,7 @@ function OperationalReport() {
     license_plate?: string | null;
   }) => resolveEventDriver(r, driversList)?.full_name ?? r.driver_name ?? null;
 
-  const filteredRows = (rows ?? []).filter((r) =>
+  const filtradosBusca = (rows ?? []).filter((r) =>
     (driver.trim()
       ? (driverNameFor(r) ?? "").toLowerCase().includes(driver.trim().toLowerCase())
       : true) &&
@@ -165,7 +171,7 @@ function OperationalReport() {
   );
 
   const STATUS_LABELS: Record<string, string> = { pending: "Pendente", in_treatment: "Em tratativa", treated: "Tratado", closed: "Fechado" };
-  const cellValue = (r: (typeof filteredRows)[number], k: ColKey): string => {
+  const cellValue = (r: (typeof filtradosBusca)[number], k: ColKey): string => {
     const t = Array.isArray(r.treatments) && r.treatments.length > 0 ? r.treatments[0] : null;
     switch (k) {
       case "data": return format(new Date(r.event_time), "dd/MM/yyyy HH:mm");
@@ -180,6 +186,21 @@ function OperationalReport() {
     }
   };
   const activeCols = COLUMNS.filter((c) => cols.includes(c.key));
+
+  // Filtros por coluna (como no Excel) e páginas de 50/100/Todos; exportações e totais usam todas as linhas filtradas.
+  const colunasTabela = useMemo<TableColumn<(typeof filtradosBusca)[number]>[]>(
+    () => COLUMNS.map((c) => (c.key === "data"
+      ? { id: c.key, label: c.label, value: (r) => cellValue(r, c.key), kind: "date" as const, range: (r) => format(new Date(r.event_time), "yyyy-MM-dd") }
+      : { id: c.key, label: c.label, value: (r) => cellValue(r, c.key) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [driversList],
+  );
+  const tabela = useTableColumns("ge-relatorio-operacional", colunasTabela, filtradosBusca);
+  const filteredRows = tabela.filteredRows;
+  const paginacao = usePagination(filteredRows, {
+    storageKey: "ge-relatorio-operacional",
+    resetKeys: [tabela.filters, plate, driver, dateFrom, dateTo, risk, treatmentFilter, analysisFilter],
+  });
 
   const exportReportPdf = async () => {
     const total = filteredRows.length;
@@ -364,14 +385,15 @@ function OperationalReport() {
       </Card>
       <Card>
         <CardContent className="p-0">
+          <div className="px-3 pt-3"><TableToolbar state={tabela} fileName="relatorio-operacional" count={filteredRows.length} semColunas /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                {activeCols.map((c) => <TableHead key={c.key}>{c.label}</TableHead>)}
+                {activeCols.map((c) => <TableHead key={c.key}><ColumnFilterHeader column={colunasTabela.find((x) => x.id === c.key)!} state={tabela} /></TableHead>)}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRows.map((r) => (
+              {paginacao.linhas.map((r) => (
                 <TableRow key={r.id}>
                   {activeCols.map((c) => (
                     <TableCell key={c.key} className={c.key === "tratativa" ? "max-w-xs truncate" : "text-sm"}>{cellValue(r, c.key)}</TableCell>
@@ -383,6 +405,7 @@ function OperationalReport() {
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
     </div>

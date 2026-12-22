@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,10 +8,6 @@ import { Label } from "@/components/ui/label";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import {
-  Pagination, PaginationContent, PaginationItem, PaginationLink,
-  PaginationNext, PaginationPrevious,
-} from "@/components/ui/pagination";
 import { ReportKpiCard } from "./report-kpi-card";
 import { ChartFrame } from "./chart-frame";
 import { exportToCSV } from "./export-utils";
@@ -27,6 +23,12 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, Tooltip, Legend,
   LineChart, Line, PieChart, Pie, Cell,
 } from "recharts";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 interface Props {
   dateFrom: string;
@@ -57,8 +59,6 @@ function isEmGarantia(garantia: string): boolean {
   return g.includes("garantia") || g === "sim" || g.startsWith("s");
 }
 
-const PAGE_SIZE = 20;
-
 type StatusFiltro = "todos" | "aberto" | "em_andamento" | "finalizado";
 type CobrancaFiltro = "todas" | "garantia" | "cobradas";
 
@@ -68,7 +68,6 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
   const [status, setStatus] = useState<StatusFiltro>("todos");
   const [cliente, setCliente] = useState<string>("todos");
   const [cobranca, setCobranca] = useState<CobrancaFiltro>("todas");
-  const [page, setPage] = useState(1);
 
   const { data: tickets = [], isLoading } = useQuery({
     queryKey: ["report-services", dateFrom, dateTo],
@@ -145,11 +144,6 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
     [baseFiltered, status],
   );
 
-  // Volta para a primeira página sempre que o filtro muda
-  useEffect(() => {
-    setPage(1);
-  }, [tipo, status, cliente, cobranca, search, dateFrom, dateTo]);
-
   const clearFilters = () => {
     setSearch("");
     setTipo("todos");
@@ -157,22 +151,6 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
     setCliente("todos");
     setCobranca("todas");
   };
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const paged = useMemo(
-    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
-    [filtered, currentPage],
-  );
-
-  // Números de página a exibir (janela ao redor da página atual)
-  const pageNumbers = useMemo(() => {
-    const nums: number[] = [];
-    const start = Math.max(1, currentPage - 2);
-    const end = Math.min(totalPages, start + 4);
-    for (let i = start; i <= end; i++) nums.push(i);
-    return nums;
-  }, [currentPage, totalPages]);
 
   const kpis = useMemo(() => {
     const count = (s: Subtipo) => filtered.filter((r) => r.subtipo === s).length;
@@ -358,6 +336,60 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
     }));
     exportToCSV(data, `servicos-tecnicos-${dateFrom}-a-${dateTo}`);
   };
+
+  const filtrosTela = [tipo, status, cliente, cobranca, search, dateFrom, dateTo];
+  const dataBR = (iso: string) => new Date(iso).toLocaleDateString("pt-BR");
+  const dataISO = (iso: string) => new Date(iso).toLocaleDateString("sv-SE");
+
+  // Detalhamento
+  const colunasDet = useMemo<TableColumn<ServiceRow>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (r) => r.cliente },
+    { id: "placa", label: "Placa", value: (r) => r.placa },
+    { id: "tipo", label: "Tipo", value: (r) => r.subtipo },
+    { id: "garantia", label: "Garantia", value: (r) => r.garantia },
+    { id: "cobrar", label: "Cobrar", value: (r) => r.cobrar },
+    { id: "status", label: "Status", value: (r) => r.status },
+    { id: "data", label: "Data", value: (r) => dataBR(r.created_at), kind: "date", range: (r) => dataISO(r.created_at) },
+  ], []);
+  const tabelaDet = useTableColumns("relatorios-servicos-detalhe", colunasDet, filtered);
+  const paginacaoDet = usePagination(tabelaDet.filteredRows, { storageKey: "relatorios-servicos-detalhe", resetKeys: [tabelaDet.filters, ...filtrosTela] });
+  const thDet = (id: string) => <ColumnFilterHeader column={colunasDet.find((c) => c.id === id)!} state={tabelaDet} />;
+
+  // Retornos
+  type Retorno = (typeof retorno.retornos)[number];
+  const colunasRet = useMemo<TableColumn<Retorno>[]>(() => [
+    { id: "placa", label: "Placa", value: (r) => r.placa },
+    { id: "cliente", label: "Cliente", value: (r) => r.cliente },
+    { id: "instalacao", label: "Instalação", value: (r) => dataBR(r.instalacao), kind: "date", range: (r) => dataISO(r.instalacao) },
+    { id: "manutencao", label: "Manutenção", value: (r) => dataBR(r.manutencao), kind: "date", range: (r) => dataISO(r.manutencao) },
+    { id: "dias", label: "Dias", value: (r) => r.dias, kind: "number" },
+  ], []);
+  const tabelaRet = useTableColumns("relatorios-servicos-retornos", colunasRet, retorno.retornos);
+  const paginacaoRet = usePagination(tabelaRet.filteredRows, { storageKey: "relatorios-servicos-retornos", resetKeys: [tabelaRet.filters, ...filtrosTela] });
+  const thRet = (id: string) => <ColumnFilterHeader column={colunasRet.find((c) => c.id === id)!} state={tabelaRet} />;
+
+  // Manutenções por item
+  type PorItem = (typeof manutencaoPorItem.linhas)[number];
+  const colunasItem = useMemo<TableColumn<PorItem>[]>(() => [
+    { id: "item", label: "Item", value: (l) => l.item },
+    { id: "qtd", label: "Manutenções", value: (l) => l.qtd, kind: "number" },
+    { id: "pct", label: "% do total", value: (l) => Number(l.pct.toFixed(1)), kind: "number" },
+  ], []);
+  const tabelaItem = useTableColumns("relatorios-servicos-por-item", colunasItem, manutencaoPorItem.linhas);
+  const paginacaoItem = usePagination(tabelaItem.filteredRows, { storageKey: "relatorios-servicos-por-item", resetKeys: [tabelaItem.filters, ...filtrosTela] });
+  const thItem = (id: string) => <ColumnFilterHeader column={colunasItem.find((c) => c.id === id)!} state={tabelaItem} />;
+
+  // Manutenções por placa
+  type PorPlaca = (typeof byPlaca)[number];
+  const colunasPlaca = useMemo<TableColumn<PorPlaca>[]>(() => [
+    { id: "placa", label: "Placa", value: (p) => p.placa },
+    { id: "cliente", label: "Cliente", value: (p) => p.cliente },
+    { id: "manutencoes", label: "Manutenções", value: (p) => p.manutencoes, kind: "number" },
+    { id: "total", label: "Total de serviços", value: (p) => p.total, kind: "number" },
+  ], []);
+  const tabelaPlaca = useTableColumns("relatorios-servicos-por-placa", colunasPlaca, byPlaca);
+  const paginacaoPlaca = usePagination(tabelaPlaca.filteredRows, { storageKey: "relatorios-servicos-por-placa", resetKeys: [tabelaPlaca.filters, ...filtrosTela] });
+  const thPlaca = (id: string) => <ColumnFilterHeader column={colunasPlaca.find((c) => c.id === id)!} state={tabelaPlaca} />;
 
   if (isLoading) {
     return (
@@ -575,19 +607,20 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
+            <div className="px-3 pb-2"><TableToolbar state={tabelaRet} fileName="retornos" semColunas count={tabelaRet.filteredRows.length} /></div>
             <div className="max-h-[280px] overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Placa</TableHead>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead>Instalação</TableHead>
-                    <TableHead>Manutenção</TableHead>
-                    <TableHead className="text-right">Dias</TableHead>
+                    <TableHead>{thRet("placa")}</TableHead>
+                    <TableHead>{thRet("cliente")}</TableHead>
+                    <TableHead>{thRet("instalacao")}</TableHead>
+                    <TableHead>{thRet("manutencao")}</TableHead>
+                    <TableHead className="text-right">{thRet("dias")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {retorno.retornos.map((r, i) => (
+                  {paginacaoRet.linhas.map((r, i) => (
                     <TableRow key={`${r.placa}-${i}`} className="bg-red-50 dark:bg-red-950/30">
                       <TableCell className="font-mono text-xs font-medium">{r.placa}</TableCell>
                       <TableCell className="text-xs">{r.cliente}</TableCell>
@@ -596,12 +629,13 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
                       <TableCell className="text-right text-xs">{r.dias}</TableCell>
                     </TableRow>
                   ))}
-                  {retorno.retornos.length === 0 && (
+                  {tabelaRet.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-6">Nenhum retorno dentro da janela no período</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
             </div>
+            <TablePagination state={paginacaoRet} />
           </CardContent>
         </Card>
       </div>
@@ -646,29 +680,31 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
+            <div className="px-3 pb-2"><TableToolbar state={tabelaItem} fileName="proporcao-manutencao-por-item" semColunas count={tabelaItem.filteredRows.length} /></div>
             <div className="max-h-[320px] overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Item</TableHead>
-                    <TableHead className="text-right">Manutenções</TableHead>
-                    <TableHead className="text-right">% do total</TableHead>
+                    <TableHead>{thItem("item")}</TableHead>
+                    <TableHead className="text-right">{thItem("qtd")}</TableHead>
+                    <TableHead className="text-right">{thItem("pct")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {manutencaoPorItem.linhas.map((l) => (
+                  {paginacaoItem.linhas.map((l) => (
                     <TableRow key={l.item}>
                       <TableCell className="text-xs">{l.item}</TableCell>
                       <TableCell className="text-right text-xs">{l.qtd}</TableCell>
                       <TableCell className="text-right text-xs">{l.pct.toFixed(1)}%</TableCell>
                     </TableRow>
                   ))}
-                  {manutencaoPorItem.linhas.length === 0 && (
+                  {tabelaItem.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-6">Nenhuma manutenção com equipamento informado no período</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
             </div>
+            <TablePagination state={paginacaoItem} />
           </CardContent>
         </Card>
       </div>
@@ -702,18 +738,19 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
+          <div className="px-3 pb-2"><TableToolbar state={tabelaPlaca} fileName="manutencoes-por-placa" semColunas count={tabelaPlaca.filteredRows.length} /></div>
           <div className="max-h-[360px] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Placa</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead className="text-right">Manutenções</TableHead>
-                  <TableHead className="text-right">Total de serviços</TableHead>
+                  <TableHead>{thPlaca("placa")}</TableHead>
+                  <TableHead>{thPlaca("cliente")}</TableHead>
+                  <TableHead className="text-right">{thPlaca("manutencoes")}</TableHead>
+                  <TableHead className="text-right">{thPlaca("total")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {byPlaca.map((p) => {
+                {paginacaoPlaca.linhas.map((p) => {
                   const recorrente = p.manutencoes >= 2;
                   return (
                     <TableRow key={p.placa} className={recorrente ? "bg-red-50 dark:bg-red-950/30" : ""}>
@@ -731,35 +768,37 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
                     </TableRow>
                   );
                 })}
-                {byPlaca.length === 0 && (
+                {tabelaPlaca.filteredRows.length === 0 && (
                   <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-6">Sem manutenções no período</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
+          <TablePagination state={paginacaoPlaca} />
         </CardContent>
       </Card>
 
       {/* Detalhamento */}
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Detalhamento ({filtered.length} serviços — página {currentPage} de {totalPages})</CardTitle>
+          <CardTitle className="text-sm">Detalhamento ({tabelaDet.filteredRows.length} serviços — página {paginacaoDet.pagina + 1} de {paginacaoDet.totalPaginas})</CardTitle>
         </CardHeader>
         <CardContent className="p-0 overflow-x-auto">
+          <div className="px-3 pb-2"><TableToolbar state={tabelaDet} fileName={`servicos-tecnicos-${dateFrom}-a-${dateTo}`} semColunas /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Placa</TableHead>
-                <TableHead>Tipo</TableHead>
-                <TableHead>Garantia</TableHead>
-                <TableHead>Cobrar</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Data</TableHead>
+                <TableHead>{thDet("cliente")}</TableHead>
+                <TableHead>{thDet("placa")}</TableHead>
+                <TableHead>{thDet("tipo")}</TableHead>
+                <TableHead>{thDet("garantia")}</TableHead>
+                <TableHead>{thDet("cobrar")}</TableHead>
+                <TableHead>{thDet("status")}</TableHead>
+                <TableHead>{thDet("data")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paged.map((r) => (
+              {paginacaoDet.linhas.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="text-xs">{r.cliente}</TableCell>
                   <TableCell className="font-mono text-xs">{r.placa}</TableCell>
@@ -784,48 +823,13 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
                   <TableCell className="text-xs">{new Date(r.created_at).toLocaleDateString("pt-BR")}</TableCell>
                 </TableRow>
               ))}
-              {filtered.length === 0 && (
+              {tabelaDet.filteredRows.length === 0 && (
                 <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Nenhum serviço encontrado no período</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacaoDet} />
         </CardContent>
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between gap-2 border-t px-4 py-3">
-            <span className="text-xs text-muted-foreground">
-              Exibindo {(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} de {filtered.length}
-            </span>
-            <Pagination className="mx-0 w-auto justify-end">
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href="#"
-                    onClick={(e) => { e.preventDefault(); setPage((p) => Math.max(1, p - 1)); }}
-                    className={currentPage <= 1 ? "pointer-events-none opacity-50" : ""}
-                  />
-                </PaginationItem>
-                {pageNumbers.map((n) => (
-                  <PaginationItem key={n}>
-                    <PaginationLink
-                      href="#"
-                      isActive={n === currentPage}
-                      onClick={(e) => { e.preventDefault(); setPage(n); }}
-                    >
-                      {n}
-                    </PaginationLink>
-                  </PaginationItem>
-                ))}
-                <PaginationItem>
-                  <PaginationNext
-                    href="#"
-                    onClick={(e) => { e.preventDefault(); setPage((p) => Math.min(totalPages, p + 1)); }}
-                    className={currentPage >= totalPages ? "pointer-events-none opacity-50" : ""}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
-          </div>
-        )}
       </Card>
     </div>
   );

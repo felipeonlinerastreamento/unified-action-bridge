@@ -19,6 +19,12 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const db = supabase as any;
 const CORES = ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed", "#0891b2", "#db2777", "#65a30d", "#ea580c", "#475569"];
@@ -33,6 +39,14 @@ export function PreencherSegmentos() {
   const [restantes, setRestantes] = useState<number | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const parar = useRef(false);
+  const colunasRes = useMemo<TableColumn<ResultadoPreenchimento>[]>(() => [
+    { id: "empresa", label: "Empresa", value: (r) => r.nome },
+    { id: "segmento", label: "Segmento", value: (r) => r.segmento },
+    { id: "motivo", label: "Atividade na Receita / motivo", value: (r) => r.erro ?? r.cnaeDescricao ?? "" },
+  ], []);
+  const tabelaRes = useTableColumns("crm-preencher-segmentos", colunasRes, resultados);
+  const paginacaoRes = usePagination(tabelaRes.filteredRows, { storageKey: "crm-preencher-segmentos", resetKeys: [tabelaRes.filters] });
+  const thRes = (id: string) => <ColumnFilterHeader column={colunasRes.find((c) => c.id === id)!} state={tabelaRes} />;
 
   const iniciar = async () => {
     setRodando(true);
@@ -83,12 +97,14 @@ export function PreencherSegmentos() {
             {restantes !== null && <Badge variant="outline">Faltam: {restantes}</Badge>}
           </div>
           {aviso && <p className="text-sm text-amber-600">{aviso}</p>}
+          <TableToolbar state={tabelaRes} fileName="preencher-segmentos" count={tabelaRes.filteredRows.length} semColunas />
           <div className="max-h-72 overflow-auto border rounded">
             <Table>
-              <TableHeader><TableRow><TableHead>Empresa</TableHead><TableHead>Segmento</TableHead><TableHead>Atividade na Receita / motivo</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>{thRes("empresa")}</TableHead><TableHead>{thRes("segmento")}</TableHead><TableHead>{thRes("motivo")}</TableHead></TableRow></TableHeader>
               <TableBody>
                 {resultados.length === 0 && <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-6">Clique em Iniciar.</TableCell></TableRow>}
-                {resultados.map((r) => (
+                {resultados.length > 0 && tabelaRes.filteredRows.length === 0 && <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-6">Nenhuma empresa com esses filtros.</TableCell></TableRow>}
+                {paginacaoRes.linhas.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-xs font-medium">{r.nome}</TableCell>
                     <TableCell className="text-xs">{r.segmento ?? "—"}</TableCell>
@@ -97,6 +113,7 @@ export function PreencherSegmentos() {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacaoRes} />
           </div>
           <DialogFooter>
             {rodando
@@ -161,6 +178,17 @@ export function EvolucaoSegmentos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [q.data, de, ate, pessoa],
   );
+  const colunas = useMemo<TableColumn<EventoSegmento>[]>(() => [
+    { id: "data", label: "Data", value: (e) => horaBR(e.created_at), kind: "date", range: (e) => diaSP(e.created_at) },
+    { id: "quem", label: "Quem atualizou", value: (e) => nomeDe(e.alterado_por) },
+    { id: "empresa", label: "Empresa", value: (e) => e.company_name },
+    { id: "de", label: "De", value: (e) => e.segmento_anterior ?? "(vazio)" },
+    { id: "para", label: "Para", value: (e) => e.segmento_novo ?? "(vazio)" },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [q.data]);
+  const tabela = useTableColumns("crm-segmento-historico", colunas, lista);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "crm-segmento-historico", resetKeys: [tabela.filters, periodo, pessoa] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   const pessoasGrafico = serie ? (pessoa === "todas" ? serie.pessoas : serie.pessoas.filter((p) => p === pessoa)) : [];
 
   return (
@@ -213,11 +241,13 @@ export function EvolucaoSegmentos() {
                 </Badge>
               ))}
             </div>
+            <TableToolbar state={tabela} fileName="historico-segmentos" count={tabela.filteredRows.length} semColunas />
             <div className="max-h-80 overflow-auto border rounded">
               <Table>
-                <TableHeader><TableRow><TableHead>Data</TableHead><TableHead>Quem atualizou</TableHead><TableHead>Empresa</TableHead><TableHead>De</TableHead><TableHead>Para</TableHead></TableRow></TableHeader>
+                <TableHeader><TableRow><TableHead>{th("data")}</TableHead><TableHead>{th("quem")}</TableHead><TableHead>{th("empresa")}</TableHead><TableHead>{th("de")}</TableHead><TableHead>{th("para")}</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {lista.slice(0, 500).map((e) => (
+                  {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-6">Nenhuma atualização com esses filtros.</TableCell></TableRow>}
+                  {paginacao.linhas.map((e) => (
                     <TableRow key={e.id}>
                       <TableCell className="text-xs whitespace-nowrap">{horaBR(e.created_at)}</TableCell>
                       <TableCell className="text-xs">{nomeDe(e.alterado_por)}</TableCell>
@@ -228,6 +258,7 @@ export function EvolucaoSegmentos() {
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacao} />
             </div>
           </>
         )}

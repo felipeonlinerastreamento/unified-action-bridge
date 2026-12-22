@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 export const Route = createFileRoute("/gestao-eventos/admin/groups")({
   component: AdminGroups,
@@ -28,6 +34,27 @@ function AdminGroups() {
     queryKey: ["admin-clients-with-group"],
     queryFn: async () => (await supabase.from("ge_clients").select("id,name,group_id,is_active").order("name")).data ?? [],
   });
+
+  const listaGrupos = useMemo(() => groups ?? [], [groups]);
+  const listaClientes = useMemo(() => clients ?? [], [clients]);
+  type Grupo = (typeof listaGrupos)[number];
+  type Cliente = (typeof listaClientes)[number];
+  const colGrupos = useMemo<TableColumn<Grupo>[]>(() => [
+    { id: "nome", label: "Nome", value: (g) => g.name },
+    { id: "descricao", label: "Descrição", value: (g) => g.description ?? "" },
+    { id: "clientes", label: "Clientes", kind: "number", value: (g) => listaClientes.filter((c) => c.group_id === g.id).length },
+    { id: "status", label: "Status", value: (g) => (g.is_active ? "Ativo" : "Inativo") },
+  ], [listaClientes]);
+  const tGrupos = useTableColumns("ge-grupos", colGrupos, listaGrupos);
+  const pGrupos = usePagination(tGrupos.filteredRows, { storageKey: "ge-grupos", resetKeys: [tGrupos.filters] });
+  const thG = (id: string) => <ColumnFilterHeader column={colGrupos.find((c) => c.id === id)!} state={tGrupos} />;
+  const colClientes = useMemo<TableColumn<Cliente>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (c) => c.name },
+    { id: "grupo", label: "Grupo", value: (c) => listaGrupos.find((g) => g.id === c.group_id)?.name ?? "Sem grupo" },
+  ], [listaGrupos]);
+  const tClientes = useTableColumns("ge-grupos-clientes", colClientes, listaClientes);
+  const pClientes = usePagination(tClientes.filteredRows, { storageKey: "ge-grupos-clientes", resetKeys: [tClientes.filters] });
+  const thC = (id: string) => <ColumnFilterHeader column={colClientes.find((c) => c.id === id)!} state={tClientes} />;
 
   if (!isPlatformAdmin) {
     return <div className="text-muted-foreground">Apenas administradores da plataforma podem gerenciar grupos.</div>;
@@ -74,14 +101,15 @@ function AdminGroups() {
       <Card>
         <CardHeader><CardTitle>Grupos</CardTitle></CardHeader>
         <CardContent className="p-0">
+          <div className="px-4 pb-2"><TableToolbar state={tGrupos} fileName="grupos-de-clientes" semColunas count={tGrupos.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead><TableHead>Descrição</TableHead><TableHead>Clientes</TableHead><TableHead>Status</TableHead><TableHead></TableHead>
+                <TableHead>{thG("nome")}</TableHead><TableHead>{thG("descricao")}</TableHead><TableHead>{thG("clientes")}</TableHead><TableHead>{thG("status")}</TableHead><TableHead></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(groups ?? []).map((g) => {
+              {pGrupos.linhas.map((g) => {
                 const members = (clients ?? []).filter((c) => c.group_id === g.id);
                 return (
                   <TableRow key={g.id}>
@@ -97,25 +125,30 @@ function AdminGroups() {
                   </TableRow>
                 );
               })}
-              {(groups ?? []).length === 0 && (
+              {tGrupos.filteredRows.length === 0 && (
                 <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground">Nenhum grupo cadastrado.</TableCell></TableRow>
               )}
             </TableBody>
           </Table>
+          <TablePagination state={pGrupos} />
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader><CardTitle>Atribuir clientes a grupos</CardTitle></CardHeader>
         <CardContent className="p-0">
+          <div className="px-4 pb-2"><TableToolbar state={tClientes} fileName="clientes-por-grupo" semColunas count={tClientes.filteredRows.length} /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Cliente</TableHead><TableHead>Grupo</TableHead>
+                <TableHead>{thC("cliente")}</TableHead><TableHead>{thC("grupo")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(clients ?? []).map((c) => (
+              {tClientes.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={2} className="text-center text-sm text-muted-foreground">Nenhum cliente encontrado.</TableCell></TableRow>
+              )}
+              {pClientes.linhas.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>{c.name}</TableCell>
                   <TableCell>
@@ -132,6 +165,7 @@ function AdminGroups() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={pClientes} />
         </CardContent>
       </Card>
     </div>

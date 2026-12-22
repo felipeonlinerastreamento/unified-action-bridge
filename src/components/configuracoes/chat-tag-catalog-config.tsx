@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -35,6 +35,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, Tag as TagIcon, Loader2 } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 interface TagRow {
   id: string;
@@ -72,6 +78,15 @@ export function ChatTagCatalogConfig() {
       return (data || []) as unknown as TagRow[];
     },
   });
+
+  const colunas = useMemo<TableColumn<TagRow>[]>(() => [
+    { id: "etiqueta", label: "Etiqueta", value: (t) => t.name },
+    { id: "descricao", label: "Descrição", value: (t) => t.description || null },
+    { id: "ativa", label: "Ativa", value: (t) => (t.is_active ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns("config-etiquetas-chat", colunas, tags);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-etiquetas-chat", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const reset = () => {
     setName(""); setColor(PALETTE[0]); setDescription(""); setIsActive(true); setEditing(null);
@@ -150,18 +165,22 @@ export function ChatTagCatalogConfig() {
           <div className="text-center py-6 text-muted-foreground text-sm">
             Nenhuma etiqueta cadastrada. Clique em "Nova etiqueta" para começar.
           </div>
-        ) : (
+        ) : (<div className="space-y-2">
+          <TableToolbar state={tabela} fileName="etiquetas-atendimento" semColunas count={tabela.filteredRows.length} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Etiqueta</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead>Ativa</TableHead>
+                <TableHead>{th("etiqueta")}</TableHead>
+                <TableHead>{th("descricao")}</TableHead>
+                <TableHead>{th("ativa")}</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tags.map((t) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={4} className="text-center py-6 text-muted-foreground text-sm">Nenhuma etiqueta com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((t) => (
                 <TableRow key={t.id}>
                   <TableCell>
                     <Badge className="border-0 text-white" style={{ backgroundColor: t.color }}>
@@ -191,7 +210,8 @@ export function ChatTagCatalogConfig() {
               ))}
             </TableBody>
           </Table>
-        )}
+          <TablePagination state={paginacao} />
+        </div>)}
       </CardContent>
 
       <Dialog open={dialogOpen} onOpenChange={(o) => { if (!o) { setDialogOpen(false); reset(); } else setDialogOpen(true); }}>

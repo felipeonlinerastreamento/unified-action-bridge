@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPermissions } from "@/hooks/use-user-permissions";
@@ -34,6 +34,12 @@ import { CrmPipelineTab } from "@/components/crm/crm-pipeline-tab";
 import { CrmFlowsTab } from "@/components/crm/crm-flows-tab";
 import { CrmPosVendaTab } from "@/components/crm/crm-posvenda-tab";
 import { ContactChatActions } from "@/components/contatos/contact-chat-actions";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/crm")({
   validateSearch: (s: Record<string, unknown>): { tab?: string; opp?: string } => ({
@@ -209,8 +215,6 @@ function CrmPage() {
     setDialogOpen(true);
   };
 
-  if (isLoading || !isAuthenticated) return null;
-
   // Build unified rows: direct CRM contacts + sub-clients (referenced as "sub")
   type Row = {
     id: string;
@@ -288,6 +292,21 @@ function CrmPage() {
   const totalDirect = commercialContacts.length;
   const totalSubs = subClients.length;
   const isLoadingData = contactsLoading || subClientsLoading;
+
+  const colunas = useMemo<TableColumn<Row>[]>(() => [
+    { id: "tipo", label: "Tipo", value: (r) => `${ROLE_LABELS[r.raw.contact_role || "lead"] || "Lead"} · ${r.raw.contact_type || "PF"}` },
+    { id: "nome", label: "Nome", value: (r) => r.name },
+    { id: "telefone", label: "Telefone", value: (r) => r.phone },
+    { id: "email", label: "E-mail", value: (r) => r.email },
+    { id: "empresa", label: "Empresa", value: (r) => r.company?.name },
+    { id: "categoria", label: "Categoria", value: (r) => r.categoryName },
+    { id: "obs", label: "Observações", value: (r) => r.notes },
+  ], []);
+  const tabela = useTableColumns("crm-contatos", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "crm-contatos", resetKeys: [tabela.filters, search, companyFilter, categoryFilter, roleFilter, typeFilter] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
+  if (isLoading || !isAuthenticated) return null;
 
   return (
     <AppLayout>
@@ -407,18 +426,19 @@ function CrmPage() {
               </div>
             </Card>
 
+            <TableToolbar state={tabela} fileName="crm-contatos" semColunas count={tabela.filteredRows.length} />
             <Card>
               <CardContent className="p-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Tipo</TableHead>
-                      <TableHead>Nome</TableHead>
-                      <TableHead>Telefone</TableHead>
-                      <TableHead>E-mail</TableHead>
-                      <TableHead>Empresa</TableHead>
-                      <TableHead>Categoria</TableHead>
-                      <TableHead>Observações</TableHead>
+                      <TableHead>{th("tipo")}</TableHead>
+                      <TableHead>{th("nome")}</TableHead>
+                      <TableHead>{th("telefone")}</TableHead>
+                      <TableHead>{th("email")}</TableHead>
+                      <TableHead>{th("empresa")}</TableHead>
+                      <TableHead>{th("categoria")}</TableHead>
+                      <TableHead>{th("obs")}</TableHead>
                       <TableHead className="w-24">Ações</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -429,7 +449,7 @@ function CrmPage() {
                           <Loader2 className="h-5 w-5 animate-spin mx-auto" />
                         </TableCell>
                       </TableRow>
-                    ) : filtered.length === 0 ? (
+                    ) : tabela.filteredRows.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                           <Users className="h-8 w-8 mx-auto mb-2 opacity-50" />
@@ -437,7 +457,7 @@ function CrmPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      filtered.map((row) => (
+                      paginacao.linhas.map((row) => (
                         <TableRow key={`${row.kind}-${row.id}`}>
                           <TableCell>
                             <div className="flex flex-col gap-1">
@@ -496,6 +516,7 @@ function CrmPage() {
                     )}
                   </TableBody>
                 </Table>
+                <TablePagination state={paginacao} />
               </CardContent>
             </Card>
           </TabsContent>

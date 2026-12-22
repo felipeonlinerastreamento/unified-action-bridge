@@ -1,13 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import { ORDEM_TABELAS, lerArquivo, tabelaDoArquivo, type TabelaGe } from "@/lib/ge/importacao";
 import { geDefinirSync, geImportarLote, geStatusMigracao, geVincularEmpresas } from "@/lib/ge/importacao.functions";
 
@@ -29,6 +35,17 @@ function ImportacaoGe() {
   const [rodando, setRodando] = useState(false);
   const [progresso, setProgresso] = useState("");
   const [resultados, setResultados] = useState<Resultado[]>([]);
+  const obsResultado = (r: Resultado) => `${r.usuarios_criados != null ? `${r.usuarios_criados} usuário(s) criados, ${r.usuarios_existentes ?? 0} já existiam. ` : ""}${r.erros[0] ?? ""}`;
+  const colunas = useMemo<TableColumn<Resultado>[]>(() => [
+    { id: "tabela", label: "Tabela", value: (r) => r.tabela },
+    { id: "recebidas", label: "Recebidas", value: (r) => r.recebidas, kind: "number" },
+    { id: "gravadas", label: "Gravadas", value: (r) => r.gravadas, kind: "number" },
+    { id: "ignoradas", label: "Ignoradas", value: (r) => r.ignoradas, kind: "number" },
+    { id: "obs", label: "Observação", value: obsResultado },
+  ], []);
+  const tabela = useTableColumns("ge-importacao-resultados", colunas, resultados);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ge-importacao-resultados", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   if (!isPlatformAdmin) return <div className="text-muted-foreground">Apenas administradores.</div>;
 
@@ -115,15 +132,20 @@ function ImportacaoGe() {
             {rodando ? `Importando… ${progresso}` : "Importar"}
           </Button>
           {resultados.length > 0 && (
+            <div className="space-y-2">
+            <TableToolbar state={tabela} fileName="ge-importacao-resultados" count={tabela.filteredRows.length} semColunas />
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Tabela</TableHead><TableHead>Recebidas</TableHead><TableHead>Gravadas</TableHead>
-                  <TableHead>Ignoradas</TableHead><TableHead>Observação</TableHead>
+                  <TableHead>{th("tabela")}</TableHead><TableHead>{th("recebidas")}</TableHead><TableHead>{th("gravadas")}</TableHead>
+                  <TableHead>{th("ignoradas")}</TableHead><TableHead>{th("obs")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {resultados.map((r) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-6">Nenhuma tabela com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((r) => (
                   <TableRow key={r.tabela}>
                     <TableCell>{r.tabela}</TableCell><TableCell>{r.recebidas}</TableCell><TableCell>{r.gravadas}</TableCell>
                     <TableCell>{r.ignoradas}</TableCell>
@@ -135,6 +157,8 @@ function ImportacaoGe() {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </div>
           )}
         </CardContent>
       </Card>

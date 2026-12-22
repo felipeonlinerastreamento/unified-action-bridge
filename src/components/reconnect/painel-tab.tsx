@@ -15,6 +15,12 @@ import { UploadPlanilhas, type ResumoImportacao } from "./upload-planilhas";
 import { NotificarDialog } from "./notificar-dialog";
 import { RecuperarPlaca, useAcessoRecuperacao, useSituacaoRecuperacoes } from "@/components/configurador/recuperar-placa";
 import { chavePlacaRecuperacao } from "@/lib/recuperacao";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const COR: Record<Criticidade, string> = {
   green: "bg-emerald-500/15 text-emerald-700 border-emerald-500/40",
@@ -49,7 +55,20 @@ export function PainelTab({ vehicles, clients, recovered, templates, importTempl
     return !t || `${v.plate} ${v.client_name} ${v.observation}`.toLowerCase().includes(t);
   }).sort((a, b) => b.days_offline - a.days_offline);
 
-  const visiveis = rows.slice(0, 1000);
+  const colunas = useMemo<TableColumn<VehicleRow>[]>(() => [
+    { id: "placa", label: "Placa", value: (v) => v.plate },
+    { id: "cliente", label: "Cliente", value: (v) => v.client_name },
+    { id: "semcom", label: "Sem comunicação", value: (v) => (v.status === STATUS_SEM_COMUNICACAO ? "Sem comunicação" : `${v.days_offline}d`), kind: "number", range: (v) => v.days_offline },
+    { id: "status", label: "Status", value: (v) => v.status },
+    { id: "bateria", label: "Bateria", value: (v) => v.battery_voltage },
+    { id: "incid", label: "Incid.", value: (v) => v.incidences, kind: "number" },
+    { id: "notif", label: "Notif.", value: (v) => v.notifications, kind: "number" },
+    { id: "anotacao", label: "Anotação", value: (v) => v.observation },
+  ], []);
+  const tabela = useTableColumns("reconnect-painel", colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "reconnect-painel", resetKeys: [tabela.filters, q, fCrit, sessao] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+  const visiveis = paginacao.linhas;
   const acessoRec = useAcessoRecuperacao();
   const recs = useSituacaoRecuperacoes(visiveis.map((v) => v.plate));
 
@@ -106,16 +125,17 @@ export function PainelTab({ vehicles, clients, recovered, templates, importTempl
         </CardContent>
       </Card>
 
+      <TableToolbar state={tabela} fileName="reconnect-painel" count={tabela.filteredRows.length} semColunas />
       <Card>
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Placa</TableHead><TableHead>Cliente</TableHead><TableHead>Sem comunicação</TableHead><TableHead>Status</TableHead>
-              <TableHead>Bateria</TableHead><TableHead>Incid.</TableHead><TableHead>Notif.</TableHead><TableHead className="min-w-[220px]">Anotação</TableHead><TableHead />
+              <TableHead>{th("placa")}</TableHead><TableHead>{th("cliente")}</TableHead><TableHead>{th("semcom")}</TableHead><TableHead>{th("status")}</TableHead>
+              <TableHead>{th("bateria")}</TableHead><TableHead>{th("incid")}</TableHead><TableHead>{th("notif")}</TableHead><TableHead className="min-w-[220px]">{th("anotacao")}</TableHead><TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma placa nesta sessão.</TableCell></TableRow>}
+            {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">{rows.length === 0 ? "Nenhuma placa nesta sessão." : "Nenhuma placa com esses filtros."}</TableCell></TableRow>}
             {visiveis.map((v) => (
               <TableRow key={v.id}>
                 <TableCell className="font-mono font-semibold">{v.plate}{v.was_recovered && <Badge variant="outline" className="ml-1 text-[10px]" title={`Já foi recuperada ${v.recovery_count}x`}>↺{v.recovery_count}</Badge>}</TableCell>
@@ -138,7 +158,7 @@ export function PainelTab({ vehicles, clients, recovered, templates, importTempl
             ))}
           </TableBody>
         </Table>
-        {rows.length > 1000 && <p className="p-2 text-xs text-muted-foreground">Mostrando 1.000 de {rows.length}. Use a busca ou o filtro.</p>}
+        <TablePagination state={paginacao} />
       </Card>
 
       <NotificarDialog client={notificar} vehicles={notificar ? daSessao.filter((v) => v.client_id === notificar.id) : []} templates={templates} onClose={() => setNotificar(null)} />

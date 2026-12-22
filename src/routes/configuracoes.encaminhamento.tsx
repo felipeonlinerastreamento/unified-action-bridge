@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
@@ -41,6 +41,12 @@ import { TicketCategoriesConfig } from "@/components/configuracoes/ticket-catego
 import { listSectors } from "@/lib/gsystem.functions";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, ArrowRightLeft, Loader2 } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import { SectorsManagement } from "@/components/configuracoes/sectors-management";
 import { TrackingSedexConfig } from "@/components/configuracoes/tracking-sedex-config";
 import { TesteEquipamentoConfig } from "@/components/configuracoes/teste-equipamento-config";
@@ -114,6 +120,16 @@ function EncaminhamentoPage() {
     },
     enabled: isAuthenticated,
   });
+
+  const colunas = useMemo<TableColumn<RoutingRule>[]>(() => [
+    { id: "categoria", label: "Categoria", value: (r) => r.category_label || r.category_key },
+    { id: "setor", label: "Setor Destino", value: (r) => r.target_sector_name || r.target_sector_id },
+    { id: "ticket", label: "Criar Ticket", value: (r) => (r.auto_create_ticket ? "Sim" : "Não") },
+    { id: "ativo", label: "Ativo", value: (r) => (r.is_active ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns("config-encaminhamento-regras", colunas, rules);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-encaminhamento-regras", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   // Categorias do nosso catálogo (sincronizado com o GSystem)
   const { data: tiposPendencia = [] } = useTicketCategories({ enabled: isAuthenticated });
@@ -308,19 +324,23 @@ function EncaminhamentoPage() {
               <div className="text-center py-8 text-muted-foreground">
                 Nenhuma regra configurada. Clique em "Nova Regra" para começar.
               </div>
-            ) : (
+            ) : (<div className="space-y-2">
+              <TableToolbar state={tabela} fileName="regras-encaminhamento" semColunas count={tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Categoria</TableHead>
-                    <TableHead>Setor Destino</TableHead>
-                    <TableHead>Criar Ticket</TableHead>
-                    <TableHead>Ativo</TableHead>
+                    <TableHead>{th("categoria")}</TableHead>
+                    <TableHead>{th("setor")}</TableHead>
+                    <TableHead>{th("ticket")}</TableHead>
+                    <TableHead>{th("ativo")}</TableHead>
                     <TableHead className="w-[100px]">Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rules.map((rule) => (
+                  {tabela.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={5} className="text-center py-6 text-muted-foreground">Nenhuma regra com esses filtros.</TableCell></TableRow>
+                  )}
+                  {paginacao.linhas.map((rule) => (
                     <TableRow key={rule.id}>
                       <TableCell>
                         <Badge variant="outline">{rule.category_label || rule.category_key}</Badge>
@@ -355,7 +375,8 @@ function EncaminhamentoPage() {
                   ))}
                 </TableBody>
               </Table>
-            )}
+              <TablePagination state={paginacao} />
+            </div>)}
           </CardContent>
         </Card>
 

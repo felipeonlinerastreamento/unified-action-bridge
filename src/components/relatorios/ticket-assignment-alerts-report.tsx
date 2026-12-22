@@ -6,6 +6,12 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BellRing } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const db = supabase as any;
 const LABEL: Record<string, string> = { created: "Novo Chamado Manual", reassigned: "Chamado Atribuído", email: "Entrada via E-mail" };
@@ -17,6 +23,20 @@ function fmtDur(ms: number) {
   if (m < 60) return `${m}min ${s % 60}s`;
   return `${Math.floor(m / 60)}h ${m % 60}min`;
 }
+
+const msCiencia = (r: any) => (r.acknowledged_at ? new Date(r.acknowledged_at).getTime() - new Date(r.created_at).getTime() : null);
+const diaLocal = (ts?: string | null) => (ts ? new Date(ts).toLocaleDateString("sv-SE") : null);
+
+const COLUNAS: TableColumn<any>[] = [
+  { id: "tipo", label: "Tipo", value: (r) => LABEL[r.event_type] || r.event_type },
+  { id: "protocolo", label: "Protocolo", value: (r) => r.protocol },
+  { id: "cliente", label: "Cliente", value: (r) => r.client_name },
+  { id: "atendente", label: "Atendente", value: (r) => r.target_name },
+  { id: "gerado", label: "Gerado por", value: (r) => r.triggered_by_name },
+  { id: "disparo", label: "Disparo", value: (r) => new Date(r.created_at).toLocaleString("pt-BR"), kind: "date", range: (r) => diaLocal(r.created_at) },
+  { id: "ok", label: "OK", value: (r) => (r.acknowledged_at ? new Date(r.acknowledged_at).toLocaleString("pt-BR") : "Pendente"), kind: "date", range: (r) => diaLocal(r.acknowledged_at) },
+  { id: "tempo", label: "Tempo de ciência", value: (r) => { const ms = msCiencia(r); return ms !== null ? fmtDur(ms) : ""; }, kind: "number", range: (r) => { const ms = msCiencia(r); return ms !== null ? Math.round(ms / 1000) : null; } },
+];
 
 export function TicketAssignmentAlertsReport({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [type, setType] = useState("all");
@@ -35,6 +55,9 @@ export function TicketAssignmentAlertsReport({ dateFrom, dateTo }: { dateFrom: s
     },
   });
   const rows = type === "all" ? data : data.filter((r: any) => r.event_type === type);
+  const tabela = useTableColumns<any>("relatorio-alertas-atribuicao", COLUNAS, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorio-alertas-atribuicao", resetKeys: [tabela.filters, type, dateFrom, dateTo] });
+  const th = (id: string) => <ColumnFilterHeader column={COLUNAS.find((c) => c.id === id)!} state={tabela} />;
 
   return (
     <Card>
@@ -48,16 +71,17 @@ export function TicketAssignmentAlertsReport({ dateFrom, dateTo }: { dateFrom: s
           </SelectContent>
         </Select>
       </CardHeader>
-      <CardContent className="overflow-auto">
+      <CardContent className="overflow-auto space-y-2">
+        <TableToolbar state={tabela} fileName="alertas-atribuicao-chamados" count={tabela.filteredRows.length} semColunas />
         <Table>
           <TableHeader><TableRow>
-            <TableHead>Tipo</TableHead><TableHead>Protocolo</TableHead><TableHead>Cliente</TableHead>
-            <TableHead>Atendente</TableHead><TableHead>Gerado por</TableHead><TableHead>Disparo</TableHead>
-            <TableHead>OK</TableHead><TableHead>Tempo de ciência</TableHead>
+            <TableHead>{th("tipo")}</TableHead><TableHead>{th("protocolo")}</TableHead><TableHead>{th("cliente")}</TableHead>
+            <TableHead>{th("atendente")}</TableHead><TableHead>{th("gerado")}</TableHead><TableHead>{th("disparo")}</TableHead>
+            <TableHead>{th("ok")}</TableHead><TableHead>{th("tempo")}</TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Nenhum alerta no período</TableCell></TableRow>}
-            {rows.map((r: any) => (
+            {tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Nenhum alerta no período</TableCell></TableRow>}
+            {paginacao.linhas.map((r: any) => (
               <TableRow key={r.id}>
                 <TableCell><Badge variant="secondary">{LABEL[r.event_type] || r.event_type}</Badge></TableCell>
                 <TableCell>{r.protocol}</TableCell>
@@ -71,6 +95,7 @@ export function TicketAssignmentAlertsReport({ dateFrom, dateTo }: { dateFrom: s
             ))}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </CardContent>
     </Card>
   );

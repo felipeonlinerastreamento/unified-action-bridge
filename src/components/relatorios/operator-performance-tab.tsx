@@ -31,8 +31,100 @@ import {
   computeSectorBottlenecks, suggestActions, formatDuration, formatPct,
   computeStartDelay, computeOpenSilence, computeClosingPattern,
   computeQuality, computeTeamDiagnostic,
-  type DataSource,
+  type DataSource, type TmprRow, type IdlenessRow, type ProductivityRow, type BottleneckRow,
+  type StartDelayRow, type OpenSilenceItem, type OpenSilenceSummary, type QualityRow,
+  type TeamDiagnosticRow, type TeamDiagnosticSummary,
 } from "@/lib/operator-metrics";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
+
+// ----- Filtros por coluna + paginação das tabelas desta aba -----
+const pct1 = (v: number) => Math.round(v * 1000) / 10;
+const COL_TMPR: TableColumn<TmprRow>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "tmpr", label: "TMPR", value: (r) => formatDuration(r.avgMs) },
+  { id: "chats", label: "Chats analisados", kind: "number", value: (r) => r.chatsAnalyzed },
+];
+const COL_OCIO: TableColumn<IdlenessRow>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "total", label: "Chats atendidos", kind: "number", value: (r) => r.totalChats },
+  { id: "ociosos", label: "Chats ociosos", kind: "number", value: (r) => r.idleChats },
+  { id: "taxa", label: "Taxa (%)", kind: "number", value: (r) => pct1(r.idleRate) },
+  { id: "espera", label: "Espera média", value: (r) => formatDuration(r.avgIdleMs) },
+];
+const COL_PROD: TableColumn<ProductivityRow>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "volume", label: "Volume concluído", kind: "number", value: (r) => r.resolved },
+  { id: "tma", label: "TMA", value: (r) => formatDuration(r.tmaMs) },
+];
+const COL_GARG: TableColumn<BottleneckRow>[] = [
+  { id: "setor", label: "Setor", value: (b) => b.sector },
+  { id: "categoria", label: "Categoria", value: (b) => (b.isBottleneck ? `${b.category} (gargalo)` : b.category) },
+  { id: "volume", label: "Volume", kind: "number", value: (b) => b.total },
+  { id: "aberto", label: "Em aberto", kind: "number", value: (b) => b.open },
+  { id: "finalizados", label: "Finalizados", kind: "number", value: (b) => b.finalized },
+  { id: "tma", label: "TMA", value: (b) => formatDuration(b.tmaMs) },
+];
+const COL_ATRASO: TableColumn<StartDelayRow>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "medio", label: "Médio", value: (r) => formatDuration(r.avgMs) },
+  { id: "p90", label: "p90", value: (r) => formatDuration(r.p90Ms) },
+  { id: "itens", label: "Itens", kind: "number", value: (r) => r.itemsAnalyzed },
+];
+const COL_SILENCIO: TableColumn<OpenSilenceSummary["byOperator"][number]>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "parados", label: "Parados", kind: "number", value: (r) => r.silentCount },
+  { id: "medio", label: "Silêncio médio", value: (r) => formatDuration(r.avgSilenceMs) },
+];
+const COL_TOP_SILENCIO: TableColumn<OpenSilenceItem>[] = [
+  { id: "tipo", label: "Tipo", value: (it) => (it.kind === "chat" ? "Chat" : "Atend.") },
+  { id: "setor", label: "Setor", value: (it) => it.sector || "" },
+  { id: "operador", label: "Operador", value: (it) => it.operatorName },
+  { id: "parado", label: "Parado há", value: (it) => formatDuration(it.silenceMs) },
+];
+const COL_QUALIDADE: TableColumn<QualityRow>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "finalizados", label: "Finalizados", kind: "number", value: (r) => r.resolved },
+  { id: "reabertos", label: "Reabertos", kind: "number", value: (r) => r.reopened },
+  { id: "taxa", label: "Taxa reabertura (%)", kind: "number", value: (r) => pct1(r.reopenRate) },
+  { id: "csat", label: "CSAT", kind: "number", value: (r) => (r.csatCount > 0 ? Number(r.csatAvg.toFixed(2)) : null) },
+  { id: "respostas", label: "Respostas", kind: "number", value: (r) => r.csatCount },
+];
+const COL_DIAG: TableColumn<TeamDiagnosticRow>[] = [
+  { id: "operador", label: "Operador", value: (r) => r.operatorName },
+  { id: "resolvidos", label: "Resolvidos", kind: "number", value: (r) => r.resolved },
+  { id: "atraso", label: "Atraso médio", value: (r) => (r.startDelayMs ? formatDuration(r.startDelayMs) : "") },
+  { id: "parados", label: "Parados agora", kind: "number", value: (r) => r.silentOpen },
+  { id: "csat", label: "CSAT", kind: "number", value: (r) => (r.csatAvg > 0 ? Number(r.csatAvg.toFixed(2)) : null) },
+  { id: "rotulo", label: "Rótulo", value: (r) => r.label },
+];
+const COL_THROUGHPUT: TableColumn<TeamDiagnosticSummary["sectorThroughput"][number]>[] = [
+  { id: "setor", label: "Setor", value: (r) => r.sector },
+  { id: "finalizados", label: "Finalizados", kind: "number", value: (r) => r.resolved },
+  { id: "headcount", label: "Headcount", kind: "number", value: (r) => r.headcount || null },
+  { id: "porOperador", label: "Por operador", kind: "number", value: (r) => (r.perHead > 0 ? Number(r.perHead.toFixed(1)) : null) },
+];
+type LinhaSetor = { setor: string; operadores: number; resolvidos: number; tma: number | null; csat: number | null };
+const COL_SETOR: TableColumn<LinhaSetor>[] = [
+  { id: "setor", label: "Setor", value: (r) => r.setor },
+  { id: "operadores", label: "Operadores", kind: "number", value: (r) => r.operadores },
+  { id: "resolvidos", label: "Resolvidos", kind: "number", value: (r) => r.resolvidos },
+  { id: "porOperador", label: "Por operador", kind: "number", value: (r) => (r.operadores ? Math.round(r.resolvidos / r.operadores) : 0) },
+  { id: "tma", label: "TMA médio", value: (r) => (r.tma != null ? formatDuration(r.tma) : "") },
+  { id: "csat", label: "CSAT médio", kind: "number", value: (r) => (r.csat != null ? Number(r.csat.toFixed(1)) : null) },
+];
+
+/** Filtros por coluna + páginas de 50/100/Todos de uma tabela (contagens e totais seguem a lista inteira). */
+function useTabela<T>(chave: string, colunas: TableColumn<T>[], linhas: T[], resetKeys: unknown[]) {
+  const tabela = useTableColumns(chave, colunas, linhas);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: chave, resetKeys: [tabela.filters, ...resetKeys] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+  return { tabela, paginacao, th };
+}
 
 interface Props {
   dateFrom: string;
@@ -516,6 +608,19 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
   const aoCalcular = individual?.aoCalcular;
   useEffect(() => { if (aoCalcular) aoCalcular(meusValores, isLoading); }, [aoCalcular, meusValores, isLoading]);
 
+  const reset = [dateFrom, dateTo, source, sector, category, idleThresholdMin];
+  const tSetor = useTabela("operadores-por-setor", COL_SETOR, porSetor, reset);
+  const tTmpr = useTabela("operadores-tmpr", COL_TMPR, tmpr, reset);
+  const tOcio = useTabela("operadores-ociosidade", COL_OCIO, idleness, reset);
+  const tProd = useTabela("operadores-produtividade", COL_PROD, productivity, reset);
+  const tGarg = useTabela("operadores-gargalos", COL_GARG, bottlenecks, reset);
+  const tAtraso = useTabela("operadores-atraso-inicio", COL_ATRASO, startDelay, reset);
+  const tSilencio = useTabela("operadores-silencio", COL_SILENCIO, silence.byOperator, reset);
+  const tTopSilencio = useTabela("operadores-mais-silenciosos", COL_TOP_SILENCIO, silence.topSilent, reset);
+  const tQualidade = useTabela("operadores-qualidade", COL_QUALIDADE, quality, reset);
+  const tDiag = useTabela("operadores-diagnostico", COL_DIAG, diagnostic.operators, reset);
+  const tThroughput = useTabela("operadores-throughput-setor", COL_THROUGHPUT, diagnostic.sectorThroughput, reset);
+
   if (individual?.aoCalcular) return null;
   if (individual && !individual.podeTrocar) {
     return isLoading ? (
@@ -597,14 +702,16 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       {sector === "__all__" && porSetor.length > 0 && (
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Users className="h-4 w-4" /> Desempenho por setor</CardTitle></CardHeader>
-          <CardContent>
+          <CardContent className="space-y-2">
+            <TableToolbar state={tSetor.tabela} fileName="desempenho-por-setor" semColunas count={tSetor.tabela.filteredRows.length} />
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Setor</TableHead><TableHead className="text-right">Operadores</TableHead><TableHead className="text-right">Resolvidos</TableHead>
-                <TableHead className="text-right">Por operador</TableHead><TableHead className="text-right">TMA médio</TableHead><TableHead className="text-right">CSAT médio</TableHead>
+                <TableHead>{tSetor.th("setor")}</TableHead><TableHead className="text-right">{tSetor.th("operadores")}</TableHead><TableHead className="text-right">{tSetor.th("resolvidos")}</TableHead>
+                <TableHead className="text-right">{tSetor.th("porOperador")}</TableHead><TableHead className="text-right">{tSetor.th("tma")}</TableHead><TableHead className="text-right">{tSetor.th("csat")}</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {porSetor.map((r) => (
+                {tSetor.tabela.filteredRows.length === 0 && <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>}
+                {tSetor.paginacao.linhas.map((r) => (
                   <TableRow key={r.setor} className="cursor-pointer hover:bg-muted/50" onClick={() => setSector(r.setor)} title="Ver só este setor">
                     <TableCell className="font-medium">{r.setor}</TableCell>
                     <TableCell className="text-right">{r.operadores}</TableCell>
@@ -616,6 +723,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={tSetor.paginacao} />
             <p className="mt-2 text-xs text-muted-foreground">Setor do operador em Configurações › Usuários. Clique num setor para ver só ele.</p>
           </CardContent>
         </Card>
@@ -671,21 +779,22 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                 </ChartFrame>
               )}
 
+              <TableToolbar state={tTmpr.tabela} fileName="ranking-tmpr" semColunas count={tTmpr.tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>#</TableHead>
-                    <TableHead>Operador</TableHead>
-                    <TableHead>TMPR</TableHead>
-                    <TableHead>Chats analisados</TableHead>
+                    <TableHead>{tTmpr.th("operador")}</TableHead>
+                    <TableHead>{tTmpr.th("tmpr")}</TableHead>
+                    <TableHead>{tTmpr.th("chats")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {tmpr.length === 0 ? (
+                  {tTmpr.tabela.filteredRows.length === 0 ? (
                     <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                  ) : tmpr.map((r, i) => (
+                  ) : tTmpr.paginacao.linhas.map((r) => (
                     <TableRow key={r.operatorId}>
-                      <TableCell className="font-mono">{i + 1}</TableCell>
+                      <TableCell className="font-mono">{tmpr.indexOf(r) + 1}</TableCell>
                       <TableCell>{r.operatorName}</TableCell>
                       <TableCell>{formatDuration(r.avgMs)}</TableCell>
                       <TableCell>{r.chatsAnalyzed}</TableCell>
@@ -693,6 +802,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={tTmpr.paginacao} />
             </CardContent>
           </Card>
 
@@ -704,21 +814,22 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                 Análise de Ociosidade (espera &gt; {idleThresholdMin} min)
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
+              <TableToolbar state={tOcio.tabela} fileName="ociosidade-operadores" semColunas count={tOcio.tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Operador</TableHead>
-                    <TableHead>Chats atendidos</TableHead>
-                    <TableHead>Chats ociosos</TableHead>
-                    <TableHead>Taxa</TableHead>
-                    <TableHead>Espera média</TableHead>
+                    <TableHead>{tOcio.th("operador")}</TableHead>
+                    <TableHead>{tOcio.th("total")}</TableHead>
+                    <TableHead>{tOcio.th("ociosos")}</TableHead>
+                    <TableHead>{tOcio.th("taxa")}</TableHead>
+                    <TableHead>{tOcio.th("espera")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {idleness.length === 0 ? (
+                  {tOcio.tabela.filteredRows.length === 0 ? (
                     <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                  ) : idleness.map((r) => (
+                  ) : tOcio.paginacao.linhas.map((r) => (
                     <TableRow key={r.operatorId}>
                       <TableCell>{r.operatorName}</TableCell>
                       <TableCell>{r.totalChats}</TableCell>
@@ -733,6 +844,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={tOcio.paginacao} />
             </CardContent>
           </Card>
 
@@ -744,19 +856,20 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                 Produtividade — Volume Concluído & TMA
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
+              <TableToolbar state={tProd.tabela} fileName="produtividade-operadores" semColunas count={tProd.tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Operador</TableHead>
-                    <TableHead>Volume concluído</TableHead>
-                    <TableHead>TMA</TableHead>
+                    <TableHead>{tProd.th("operador")}</TableHead>
+                    <TableHead>{tProd.th("volume")}</TableHead>
+                    <TableHead>{tProd.th("tma")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {productivity.length === 0 ? (
+                  {tProd.tabela.filteredRows.length === 0 ? (
                     <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                  ) : productivity.map((r) => (
+                  ) : tProd.paginacao.linhas.map((r) => (
                     <TableRow key={r.operatorId}>
                       <TableCell>{r.operatorName}</TableCell>
                       <TableCell>{r.resolved}</TableCell>
@@ -765,6 +878,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={tProd.paginacao} />
             </CardContent>
           </Card>
 
@@ -791,21 +905,22 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                 </ChartFrame>
               )}
 
+              <TableToolbar state={tGarg.tabela} fileName="gargalos-setor-categoria" semColunas count={tGarg.tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Setor</TableHead>
-                    <TableHead>Categoria</TableHead>
-                    <TableHead>Volume</TableHead>
-                    <TableHead>Em aberto</TableHead>
-                    <TableHead>Finalizados</TableHead>
-                    <TableHead>TMA</TableHead>
+                    <TableHead>{tGarg.th("setor")}</TableHead>
+                    <TableHead>{tGarg.th("categoria")}</TableHead>
+                    <TableHead>{tGarg.th("volume")}</TableHead>
+                    <TableHead>{tGarg.th("aberto")}</TableHead>
+                    <TableHead>{tGarg.th("finalizados")}</TableHead>
+                    <TableHead>{tGarg.th("tma")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {bottlenecks.length === 0 ? (
+                  {tGarg.tabela.filteredRows.length === 0 ? (
                     <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                  ) : bottlenecks.map((b, i) => (
+                  ) : tGarg.paginacao.linhas.map((b, i) => (
                     <TableRow key={i}>
                       <TableCell>{b.sector}</TableCell>
                       <TableCell className="flex items-center gap-2">
@@ -820,6 +935,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={tGarg.paginacao} />
             </CardContent>
           </Card>
 
@@ -897,19 +1013,20 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
               <div className="grid gap-4 md:grid-cols-2">
                 <div>
                   <p className="text-xs font-medium mb-2">Atraso de início por operador</p>
+                  <TableToolbar state={tAtraso.tabela} fileName="atraso-inicio-operadores" semColunas count={tAtraso.tabela.filteredRows.length} />
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Operador</TableHead>
-                        <TableHead>Médio</TableHead>
-                        <TableHead>p90</TableHead>
-                        <TableHead>Itens</TableHead>
+                        <TableHead>{tAtraso.th("operador")}</TableHead>
+                        <TableHead>{tAtraso.th("medio")}</TableHead>
+                        <TableHead>{tAtraso.th("p90")}</TableHead>
+                        <TableHead>{tAtraso.th("itens")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {startDelay.length === 0 ? (
+                      {tAtraso.tabela.filteredRows.length === 0 ? (
                         <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                      ) : startDelay.map((r) => (
+                      ) : tAtraso.paginacao.linhas.map((r) => (
                         <TableRow key={r.operatorId}>
                           <TableCell>{r.operatorName}</TableCell>
                           <TableCell>{formatDuration(r.avgMs)}</TableCell>
@@ -919,22 +1036,24 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                       ))}
                     </TableBody>
                   </Table>
+                  <TablePagination state={tAtraso.paginacao} />
                 </div>
 
                 <div>
                   <p className="text-xs font-medium mb-2">Silêncio em abertos por operador</p>
+                  <TableToolbar state={tSilencio.tabela} fileName="silencio-abertos-operadores" semColunas count={tSilencio.tabela.filteredRows.length} />
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Operador</TableHead>
-                        <TableHead>Parados</TableHead>
-                        <TableHead>Silêncio médio</TableHead>
+                        <TableHead>{tSilencio.th("operador")}</TableHead>
+                        <TableHead>{tSilencio.th("parados")}</TableHead>
+                        <TableHead>{tSilencio.th("medio")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {silence.byOperator.length === 0 ? (
+                      {tSilencio.tabela.filteredRows.length === 0 ? (
                         <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                      ) : silence.byOperator.map((r) => (
+                      ) : tSilencio.paginacao.linhas.map((r) => (
                         <TableRow key={r.operatorId || "none"}>
                           <TableCell>{r.operatorName}</TableCell>
                           <TableCell>
@@ -945,23 +1064,28 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                       ))}
                     </TableBody>
                   </Table>
+                  <TablePagination state={tSilencio.paginacao} />
                 </div>
               </div>
 
               {silence.topSilent.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium mb-2">Top 10 chamados mais silenciosos agora</p>
+                  <p className="text-xs font-medium mb-2">Chamados mais silenciosos agora</p>
+                  <TableToolbar state={tTopSilencio.tabela} fileName="chamados-mais-silenciosos" semColunas count={tTopSilencio.tabela.filteredRows.length} />
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Tipo</TableHead>
-                        <TableHead>Setor</TableHead>
-                        <TableHead>Operador</TableHead>
-                        <TableHead>Parado há</TableHead>
+                        <TableHead>{tTopSilencio.th("tipo")}</TableHead>
+                        <TableHead>{tTopSilencio.th("setor")}</TableHead>
+                        <TableHead>{tTopSilencio.th("operador")}</TableHead>
+                        <TableHead>{tTopSilencio.th("parado")}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {silence.topSilent.slice(0, 10).map((it) => (
+                      {tTopSilencio.tabela.filteredRows.length === 0 && (
+                        <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
+                      )}
+                      {tTopSilencio.paginacao.linhas.map((it) => (
                         <TableRow key={it.kind + it.id}>
                           <TableCell><Badge variant="outline">{it.kind === "chat" ? "Chat" : "Atend."}</Badge></TableCell>
                           <TableCell>{it.sector || "—"}</TableCell>
@@ -971,6 +1095,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                       ))}
                     </TableBody>
                   </Table>
+                  <TablePagination state={tTopSilencio.paginacao} />
                 </div>
               )}
             </CardContent>
@@ -1027,22 +1152,23 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                 Qualidade — CSAT & Reabertura
               </CardTitle>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
+              <TableToolbar state={tQualidade.tabela} fileName="qualidade-operadores" semColunas count={tQualidade.tabela.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Operador</TableHead>
-                    <TableHead>Finalizados</TableHead>
-                    <TableHead>Reabertos</TableHead>
-                    <TableHead>Taxa reabertura</TableHead>
-                    <TableHead>CSAT</TableHead>
-                    <TableHead>Respostas</TableHead>
+                    <TableHead>{tQualidade.th("operador")}</TableHead>
+                    <TableHead>{tQualidade.th("finalizados")}</TableHead>
+                    <TableHead>{tQualidade.th("reabertos")}</TableHead>
+                    <TableHead>{tQualidade.th("taxa")}</TableHead>
+                    <TableHead>{tQualidade.th("csat")}</TableHead>
+                    <TableHead>{tQualidade.th("respostas")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {quality.length === 0 ? (
+                  {tQualidade.tabela.filteredRows.length === 0 ? (
                     <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                  ) : quality.map((r) => (
+                  ) : tQualidade.paginacao.linhas.map((r) => (
                     <TableRow key={r.operatorId}>
                       <TableCell>{r.operatorName}</TableCell>
                       <TableCell>{r.resolved}</TableCell>
@@ -1058,6 +1184,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                   ))}
                 </TableBody>
               </Table>
+              <TablePagination state={tQualidade.paginacao} />
             </CardContent>
           </Card>
 
@@ -1094,21 +1221,22 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
 
               <div>
                 <p className="text-xs font-medium mb-2">Rótulo por operador</p>
+                <TableToolbar state={tDiag.tabela} fileName="diagnostico-equipe" semColunas count={tDiag.tabela.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Operador</TableHead>
-                      <TableHead>Resolvidos</TableHead>
-                      <TableHead>Atraso médio</TableHead>
-                      <TableHead>Parados agora</TableHead>
-                      <TableHead>CSAT</TableHead>
-                      <TableHead>Rótulo</TableHead>
+                      <TableHead>{tDiag.th("operador")}</TableHead>
+                      <TableHead>{tDiag.th("resolvidos")}</TableHead>
+                      <TableHead>{tDiag.th("atraso")}</TableHead>
+                      <TableHead>{tDiag.th("parados")}</TableHead>
+                      <TableHead>{tDiag.th("csat")}</TableHead>
+                      <TableHead>{tDiag.th("rotulo")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {diagnostic.operators.length === 0 ? (
+                    {tDiag.tabela.filteredRows.length === 0 ? (
                       <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                    ) : diagnostic.operators.map((r) => {
+                    ) : tDiag.paginacao.linhas.map((r) => {
                       const variant: "default" | "destructive" | "secondary" | "outline" =
                         r.label === "Alto desempenho" ? "default" :
                         r.label === "Sobrecarregado" ? "destructive" :
@@ -1127,23 +1255,25 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                     })}
                   </TableBody>
                 </Table>
+                <TablePagination state={tDiag.paginacao} />
               </div>
 
               <div>
                 <p className="text-xs font-medium mb-2">Throughput por setor (finalizados ÷ headcount)</p>
+                <TableToolbar state={tThroughput.tabela} fileName="throughput-por-setor" semColunas count={tThroughput.tabela.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Setor</TableHead>
-                      <TableHead>Finalizados</TableHead>
-                      <TableHead>Headcount</TableHead>
-                      <TableHead>Por operador</TableHead>
+                      <TableHead>{tThroughput.th("setor")}</TableHead>
+                      <TableHead>{tThroughput.th("finalizados")}</TableHead>
+                      <TableHead>{tThroughput.th("headcount")}</TableHead>
+                      <TableHead>{tThroughput.th("porOperador")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {diagnostic.sectorThroughput.length === 0 ? (
+                    {tThroughput.tabela.filteredRows.length === 0 ? (
                       <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Sem dados</TableCell></TableRow>
-                    ) : diagnostic.sectorThroughput.map((r) => (
+                    ) : tThroughput.paginacao.linhas.map((r) => (
                       <TableRow key={r.sector}>
                         <TableCell>{r.sector}</TableCell>
                         <TableCell>{r.resolved}</TableCell>
@@ -1153,6 +1283,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
                     ))}
                   </TableBody>
                 </Table>
+                <TablePagination state={tThroughput.paginacao} />
               </div>
             </CardContent>
           </Card>

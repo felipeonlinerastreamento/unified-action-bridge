@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +9,12 @@ import { Download, Link2, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { unificarContatosReconnect } from "@/lib/reconnect.functions";
 import { rc, useRcInvalidate } from "./use-rc";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 type Plano = Awaited<ReturnType<typeof unificarContatosReconnect>>;
 
@@ -29,6 +35,17 @@ export function UnificacaoEmpresas() {
     queryFn: async () => ((await rc.from("companies").select("id, name").order("name").limit(10000)).data || []) as { id: string; name: string }[],
   });
   const porNome = new Map(empresas.map((e) => [e.name, e.id]));
+
+  type NaoIdent = Plano["naoIdentificados"][number];
+  const naoIdentificados = useMemo(() => plano?.naoIdentificados ?? [], [plano]);
+  const colunas = useMemo<TableColumn<NaoIdent>[]>(() => [
+    { id: "cliente", label: "Cliente (Reconnect)", value: (n) => n.name },
+    { id: "motivo", label: "Motivo", value: (n) => n.motivo },
+    { id: "contatos", label: "Contatos", value: (n) => [...n.phones, ...n.emails].join(", ") || null },
+  ], []);
+  const tabela = useTableColumns("rc-unificacao-nao-identificados", colunas, naoIdentificados);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "rc-unificacao-nao-identificados", resetKeys: [tabela.filters, naoIdentificados] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const rodar = async (aplicar: boolean) => {
     setBusy(aplicar ? "Gravando nas empresas..." : "Calculando prévia...");
@@ -92,13 +109,17 @@ export function UnificacaoEmpresas() {
               {" "}<b>{plano.totais.marcados}</b> contato(s) já existentes a marcar · <b>{plano.totais.cadastrados}</b> a cadastrar ·
               {" "}<span className={plano.totais.naoIdentificados ? "text-amber-600" : ""}><b>{plano.totais.naoIdentificados}</b> não identificados</span>
             </p>
-            {plano.naoIdentificados.length > 0 && (
+            {plano.naoIdentificados.length > 0 && (<>
+              <TableToolbar state={tabela} fileName="reconnect-nao-identificados" semColunas count={tabela.filteredRows.length} />
               <div className="max-h-96 overflow-y-auto rounded border">
                 <datalist id="rc-empresas">{empresas.map((e) => <option key={e.id} value={e.name} />)}</datalist>
                 <Table>
-                  <TableHeader><TableRow><TableHead>Cliente (Reconnect)</TableHead><TableHead>Motivo</TableHead><TableHead>Contatos</TableHead><TableHead className="min-w-[260px]">Ligar à empresa</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>{th("cliente")}</TableHead><TableHead>{th("motivo")}</TableHead><TableHead>{th("contatos")}</TableHead><TableHead className="min-w-[260px]">Ligar à empresa</TableHead></TableRow></TableHeader>
                   <TableBody>
-                    {plano.naoIdentificados.map((n) => (
+                    {tabela.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={4} className="text-center text-xs text-muted-foreground py-6">Nenhum cliente com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacao.linhas.map((n) => (
                       <TableRow key={n.clientId}>
                         <TableCell className="text-xs font-medium">{n.name}<div className="font-normal text-muted-foreground">{n.vehicle_count} placa(s)</div></TableCell>
                         <TableCell className="text-xs">{n.motivo}{n.sugestoes.length > 0 && <div className="text-muted-foreground">Parecidas: {n.sugestoes.join(" · ")}</div>}</TableCell>
@@ -111,7 +132,8 @@ export function UnificacaoEmpresas() {
                   </TableBody>
                 </Table>
               </div>
-            )}
+              <TablePagination state={paginacao} />
+            </>)}
           </>
         )}
       </CardContent>

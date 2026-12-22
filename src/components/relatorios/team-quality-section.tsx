@@ -18,6 +18,12 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
 import { ChartFrame } from "./chart-frame";
 import { ReportKpiCard } from "./report-kpi-card";
 import { exportToCSV } from "./export-utils";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import {
   Award, Download, Gauge, Loader2, RefreshCcw, Star, Timer, Users,
 } from "lucide-react";
@@ -336,6 +342,21 @@ export function TeamQualitySection({
     [rows]
   );
 
+  const colunas = useMemo<TableColumn<Row>[]>(() => [
+    { id: "operador", label: "Operador", value: (r) => r.userName },
+    { id: "tmpr", label: "TMPR", value: (r) => fmtMs(r.tmprCount ? r.tmprMs / r.tmprCount : 0), kind: "number", range: (r) => (r.tmprCount ? r.tmprMs / r.tmprCount / 60000 : 0) },
+    { id: "resolucao", label: "Resolução média", value: (r) => fmtMs(r.tmrCount ? r.tmrMs / r.tmrCount : 0), kind: "number", range: (r) => (r.tmrCount ? r.tmrMs / r.tmrCount / 60000 : 0) },
+    { id: "aderencia", label: "Aderência", value: (r) => Number((r.adherence * 100).toFixed(0)), kind: "number" },
+    { id: "simult", label: "Simult. médio", value: (r) => Number(r.simultAvg.toFixed(1)), kind: "number" },
+    { id: "pico", label: "Pico", value: (r) => r.simultPeak, kind: "number" },
+    { id: "reaberturas", label: "Reaberturas", value: (r) => r.reopened, kind: "number" },
+    { id: "transf", label: "Transf. enviadas", value: (r) => r.transfersOut, kind: "number" },
+    { id: "csat", label: "CSAT", value: (r) => (r.csatCount ? Number(r.csatAvg.toFixed(2)) : null), kind: "number" },
+  ], []);
+  const tabela = useTableColumns("relatorios-qualidade-equipe", colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorios-qualidade-equipe", resetKeys: [tabela.filters, rows] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   // Heatmap por faixa horária (mensagens enviadas por hora)
   const hourly = useMemo(() => {
     const [sh] = shiftStart.split(":").map(Number);
@@ -491,23 +512,27 @@ export function TeamQualitySection({
               Sem dados de qualidade no período selecionado.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto space-y-2">
+              <TableToolbar state={tabela} fileName={`qualidade-equipe-tabela-${dateFrom}_${dateTo}`} count={tabela.filteredRows.length} semColunas />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Operador</TableHead>
-                    <TableHead className="text-right">TMPR</TableHead>
-                    <TableHead className="text-right">Resolução média</TableHead>
-                    <TableHead className="text-right">Aderência</TableHead>
-                    <TableHead className="text-right">Simult. médio</TableHead>
-                    <TableHead className="text-right">Pico</TableHead>
-                    <TableHead className="text-right">Reaberturas</TableHead>
-                    <TableHead className="text-right">Transf. enviadas</TableHead>
-                    <TableHead className="text-right">CSAT</TableHead>
+                    <TableHead>{th("operador")}</TableHead>
+                    <TableHead className="text-right">{th("tmpr")}</TableHead>
+                    <TableHead className="text-right">{th("resolucao")}</TableHead>
+                    <TableHead className="text-right">{th("aderencia")}</TableHead>
+                    <TableHead className="text-right">{th("simult")}</TableHead>
+                    <TableHead className="text-right">{th("pico")}</TableHead>
+                    <TableHead className="text-right">{th("reaberturas")}</TableHead>
+                    <TableHead className="text-right">{th("transf")}</TableHead>
+                    <TableHead className="text-right">{th("csat")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rows.map((r) => {
+                  {tabela.filteredRows.length === 0 && (
+                    <TableRow><TableCell colSpan={9} className="text-center text-sm text-muted-foreground py-6">Nenhum operador com esses filtros.</TableCell></TableRow>
+                  )}
+                  {paginacao.linhas.map((r) => {
                     const tmpr = r.tmprCount ? r.tmprMs / r.tmprCount : 0;
                     const slow = tmprMedian > 0 && tmpr > tmprMedian;
                     return (
@@ -547,6 +572,7 @@ export function TeamQualitySection({
                   })}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacao} />
             </div>
           )}
         </CardContent>

@@ -24,6 +24,12 @@ import {
 import { ReportKpiCard } from "@/components/relatorios/report-kpi-card";
 import { exportToCSV } from "@/components/relatorios/export-utils";
 import { Clock, LogIn, LogOut, Timer, AlertTriangle, Loader2, Download, X, UserX, Gauge, UserPlus, ArrowRightLeft, MessageSquare, CheckCircle2 } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 
 interface Props {
@@ -45,6 +51,15 @@ function fmtTime(iso: string | null | undefined) {
   const d = new Date(iso);
   return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 }
+
+/** Data local (aaaa-mm-dd) de um instante ISO, para o filtro de/até das colunas. */
+function diaLocal(iso: string | null | undefined) {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+const isoParaBr = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
 
 function fmtDateTime(iso: string | null | undefined) {
   if (!iso) return "—";
@@ -939,6 +954,64 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
 
   const loading = presenceLoading || chatsLoading || msgsLoading || activityLoading;
 
+  // ============ Filtros por coluna + páginas 50/100/Todos ============
+  const colunasResumo = useMemo<TableColumn<SummaryRow>[]>(() => [
+    { id: "operador", label: "Operador", value: (r) => r.userName },
+    { id: "dias", label: "Dias", value: (r) => r.days, kind: "number" },
+    { id: "logado", label: "Logado (min)", value: (r) => fmtHm(r.onlineMinutes), range: (r) => r.onlineMinutes, kind: "number" },
+    { id: "atendimento", label: "Em atendimento (min)", value: (r) => fmtHm(r.workMinutes), range: (r) => r.workMinutes, kind: "number" },
+    { id: "parado", label: "Parado (min)", value: (r) => fmtHm(r.idleMinutes), range: (r) => r.idleMinutes, kind: "number" },
+    { id: "blocos", label: `Blocos ${threshold}min`, value: (r) => r.idleBlocks, kind: "number" },
+    { id: "turno", label: `${shiftStart}–${shiftEnd} (min)`, value: (r) => fmtHm(r.shiftMinutes), range: (r) => r.shiftMinutes, kind: "number" },
+    { id: "assumidos", label: "Assumidos", value: (r) => r.assumidos, kind: "number" },
+    { id: "recebidos", label: "Recebidos", value: (r) => r.transferidosRecebidos, kind: "number" },
+    { id: "fila", label: "Fila tratada", value: (r) => r.filaTratados, kind: "number" },
+    { id: "finalizados", label: "Finalizados", value: (r) => r.finalizados, kind: "number" },
+    { id: "ocupacao", label: "Ocupação (%)", value: (r) => Number((r.onlineMinutes > 0 ? (r.workMinutes / r.onlineMinutes) * 100 : 0).toFixed(0)), kind: "number" },
+  ], [threshold, shiftStart, shiftEnd]);
+  const tabelaResumo = useTableColumns("relatorios-jornada-resumo", colunasResumo, summaryRows);
+  const paginacaoResumo = usePagination(tabelaResumo.filteredRows, { storageKey: "relatorios-jornada-resumo", resetKeys: [tabelaResumo.filters, summaryRows] });
+  const thResumo = (id: string) => <ColumnFilterHeader column={colunasResumo.find((c) => c.id === id)!} state={tabelaResumo} />;
+
+  const colunasJornada = useMemo<TableColumn<JourneyRow>[]>(() => [
+    { id: "operador", label: "Operador", value: (r) => r.userName },
+    { id: "data", label: "Data", value: (r) => r.day, kind: "date", optionLabel: isoParaBr },
+    { id: "inicio", label: "Início", value: (r) => fmtTime(r.firstOnline) },
+    { id: "fim", label: "Fim", value: (r) => (r.stillOnline ? "Em atividade" : fmtTime(r.lastOffline)) },
+    { id: "atividade", label: "Início / Finalização", value: (r) => (r.firstActivity || r.lastActivity ? `${fmtTime(r.firstActivity)} → ${r.stillOnline ? "agora" : fmtTime(r.lastActivity)}` : null) },
+    { id: "online", label: "Tempo Online (min)", value: (r) => fmtHm(r.totalMinutes), range: (r) => r.totalMinutes, kind: "number" },
+    { id: "pausas", label: "Pausas", value: (r) => r.pauses, kind: "number" },
+    { id: "atendimentos", label: "Atend. iniciados", value: (r) => r.attendancesStarted, kind: "number" },
+    { id: "msgs", label: "Msgs enviadas", value: (r) => r.messagesSent, kind: "number" },
+    { id: "timeline", label: "Atividades do dia", value: (r) => r.timeline.map((t) => `${t.type === "set_online" ? "ON" : "OFF"} ${fmtTime(t.at)}`).join(", ") || null },
+  ], []);
+  const tabelaJornada = useTableColumns("relatorios-jornada-presenca", colunasJornada, filteredJourneyRows);
+  const paginacaoJornada = usePagination(tabelaJornada.filteredRows, { storageKey: "relatorios-jornada-presenca", resetKeys: [tabelaJornada.filters, filteredJourneyRows] });
+  const thJornada = (id: string) => <ColumnFilterHeader column={colunasJornada.find((c) => c.id === id)!} state={tabelaJornada} />;
+
+  const colunasGaps = useMemo<TableColumn<Gap>[]>(() => [
+    { id: "operador", label: "Operador", value: (g) => g.userName },
+    { id: "contato", label: "Contato", value: (g) => [g.contact, g.phone].filter(Boolean).join(" · ") || null },
+    { id: "inicio", label: "Início", value: (g) => fmtDateTime(g.start), range: (g) => diaLocal(g.start), kind: "date" },
+    { id: "fim", label: "Fim", value: (g) => fmtDateTime(g.end), range: (g) => diaLocal(g.end), kind: "date" },
+    { id: "duracao", label: "Duração (min)", value: (g) => fmtHm(g.minutes), range: (g) => g.minutes, kind: "number" },
+  ], []);
+  const tabelaGaps = useTableColumns("relatorios-jornada-ociosos", colunasGaps, filteredGaps);
+  const paginacaoGaps = usePagination(tabelaGaps.filteredRows, { storageKey: "relatorios-jornada-ociosos", resetKeys: [tabelaGaps.filters, filteredGaps] });
+  const thGaps = (id: string) => <ColumnFilterHeader column={colunasGaps.find((c) => c.id === id)!} state={tabelaGaps} />;
+
+  const colunasGlobal = useMemo<TableColumn<GlobalGap>[]>(() => [
+    { id: "operador", label: "Operador", value: (g) => g.userName },
+    { id: "data", label: "Data", value: (g) => g.day, kind: "date", optionLabel: isoParaBr },
+    { id: "periodo", label: "Período online", value: (g) => `${fmtTime(g.onlineStart)} → ${fmtTime(g.onlineEnd)}` },
+    { id: "inicio", label: "Início da ausência", value: (g) => fmtDateTime(g.start), range: (g) => diaLocal(g.start), kind: "date" },
+    { id: "fim", label: "Fim da ausência", value: (g) => fmtDateTime(g.end), range: (g) => diaLocal(g.end), kind: "date" },
+    { id: "duracao", label: "Duração (min)", value: (g) => fmtHm(g.minutes), range: (g) => g.minutes, kind: "number" },
+  ], []);
+  const tabelaGlobal = useTableColumns("relatorios-jornada-ausencia-global", colunasGlobal, filteredGlobalGaps);
+  const paginacaoGlobal = usePagination(tabelaGlobal.filteredRows, { storageKey: "relatorios-jornada-ausencia-global", resetKeys: [tabelaGlobal.filters, filteredGlobalGaps] });
+  const thGlobal = (id: string) => <ColumnFilterHeader column={colunasGlobal.find((c) => c.id === id)!} state={tabelaGlobal} />;
+
   const cfgBar: ChartConfig = { minutes: { label: "Minutos ociosos", color: "hsl(var(--chart-4))" } };
   const cfgLine: ChartConfig = { minutes: { label: "Minutos ociosos", color: "hsl(var(--chart-2))" } };
 
@@ -1099,26 +1172,30 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                 Sem dados de operação no período selecionado.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto space-y-2">
+                <TableToolbar state={tabelaResumo} fileName={`resumo-operacao-${dateFrom}_${dateTo}`} semColunas count={tabelaResumo.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Operador</TableHead>
-                      <TableHead className="text-right">Dias</TableHead>
-                      <TableHead className="text-right">Logado</TableHead>
-                      <TableHead className="text-right">Em atendimento</TableHead>
-                      <TableHead className="text-right">Parado</TableHead>
-                      <TableHead className="text-right">Blocos {threshold}min</TableHead>
-                      <TableHead className="text-right">{shiftStart}–{shiftEnd}</TableHead>
-                      <TableHead className="text-right">Assumidos</TableHead>
-                      <TableHead className="text-right">Recebidos</TableHead>
-                      <TableHead className="text-right">Fila tratada</TableHead>
-                      <TableHead className="text-right">Finalizados</TableHead>
-                      <TableHead className="text-right">Ocupação</TableHead>
+                      <TableHead>{thResumo("operador")}</TableHead>
+                      <TableHead className="text-right">{thResumo("dias")}</TableHead>
+                      <TableHead className="text-right">{thResumo("logado")}</TableHead>
+                      <TableHead className="text-right">{thResumo("atendimento")}</TableHead>
+                      <TableHead className="text-right">{thResumo("parado")}</TableHead>
+                      <TableHead className="text-right">{thResumo("blocos")}</TableHead>
+                      <TableHead className="text-right">{thResumo("turno")}</TableHead>
+                      <TableHead className="text-right">{thResumo("assumidos")}</TableHead>
+                      <TableHead className="text-right">{thResumo("recebidos")}</TableHead>
+                      <TableHead className="text-right">{thResumo("fila")}</TableHead>
+                      <TableHead className="text-right">{thResumo("finalizados")}</TableHead>
+                      <TableHead className="text-right">{thResumo("ocupacao")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {summaryRows.map((r) => {
+                    {tabelaResumo.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={12} className="text-center text-sm text-muted-foreground py-6">Nenhum operador com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoResumo.linhas.map((r) => {
                       const occ = r.onlineMinutes > 0 ? (r.workMinutes / r.onlineMinutes) * 100 : 0;
                       return (
                         <TableRow key={r.userId}>
@@ -1152,6 +1229,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                     })}
                   </TableBody>
                 </Table>
+                <TablePagination state={paginacaoResumo} />
               </div>
             )}
           </CardContent>
@@ -1237,24 +1315,28 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                 Nenhum registro de presença no período.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto space-y-2">
+                <TableToolbar state={tabelaJornada} fileName={`jornada-${dateFrom}_${dateTo}`} semColunas count={tabelaJornada.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Operador</TableHead>
-                      <TableHead>Data</TableHead>
-                      <TableHead>Início</TableHead>
-                      <TableHead>Fim</TableHead>
-                      <TableHead>Início / Finalização</TableHead>
-                      <TableHead>Tempo Online</TableHead>
-                      <TableHead className="text-right">Pausas</TableHead>
-                      <TableHead className="text-right">Atend. iniciados</TableHead>
-                      <TableHead className="text-right">Msgs enviadas</TableHead>
-                      <TableHead>Atividades do dia</TableHead>
+                      <TableHead>{thJornada("operador")}</TableHead>
+                      <TableHead>{thJornada("data")}</TableHead>
+                      <TableHead>{thJornada("inicio")}</TableHead>
+                      <TableHead>{thJornada("fim")}</TableHead>
+                      <TableHead>{thJornada("atividade")}</TableHead>
+                      <TableHead>{thJornada("online")}</TableHead>
+                      <TableHead className="text-right">{thJornada("pausas")}</TableHead>
+                      <TableHead className="text-right">{thJornada("atendimentos")}</TableHead>
+                      <TableHead className="text-right">{thJornada("msgs")}</TableHead>
+                      <TableHead>{thJornada("timeline")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredJourneyRows.map((r) => (
+                    {tabelaJornada.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={10} className="text-center text-sm text-muted-foreground py-6">Nenhum registro com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoJornada.linhas.map((r) => (
                       <TableRow key={`${r.userId}-${r.day}`} className="align-top">
                         <TableCell className="font-medium">{r.userName}</TableCell>
                         <TableCell>{new Date(r.day).toLocaleDateString("pt-BR")}</TableCell>
@@ -1306,6 +1388,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                     ))}
                   </TableBody>
                 </Table>
+                <TablePagination state={paginacaoJornada} />
               </div>
             )}
           </CardContent>
@@ -1408,19 +1491,23 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                 Nenhum período de ociosidade acima de {threshold} min no período.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto space-y-2">
+                <TableToolbar state={tabelaGaps} fileName={`ociosidade-${threshold}min-${dateFrom}_${dateTo}`} semColunas count={tabelaGaps.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Operador</TableHead>
-                      <TableHead>Contato</TableHead>
-                      <TableHead>Início</TableHead>
-                      <TableHead>Fim</TableHead>
-                      <TableHead className="text-right">Duração</TableHead>
+                      <TableHead>{thGaps("operador")}</TableHead>
+                      <TableHead>{thGaps("contato")}</TableHead>
+                      <TableHead>{thGaps("inicio")}</TableHead>
+                      <TableHead>{thGaps("fim")}</TableHead>
+                      <TableHead className="text-right">{thGaps("duracao")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredGaps.slice(0, 200).map((g, i) => (
+                    {tabelaGaps.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-6">Nenhuma ocorrência com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoGaps.linhas.map((g, i) => (
                       <TableRow key={`${g.chatId}-${i}`}>
                         <TableCell className="font-medium">{g.userName}</TableCell>
                         <TableCell>
@@ -1436,12 +1523,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                     ))}
                   </TableBody>
                 </Table>
-                {filteredGaps.length > 200 && (
-                  <p className="text-xs text-muted-foreground text-center pt-2">
-                    Exibindo 200 de {filteredGaps.length} ocorrências. Exporte o CSV para ver todas.
-
-                  </p>
-                )}
+                <TablePagination state={paginacaoGaps} />
               </div>
             )}
           </CardContent>
@@ -1532,20 +1614,24 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                 Nenhuma ausência global acima de {threshold} min no período.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto space-y-2">
+                <TableToolbar state={tabelaGlobal} fileName={`ausencia-global-${threshold}min-${dateFrom}_${dateTo}`} semColunas count={tabelaGlobal.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Operador</TableHead>
-                      <TableHead>Data</TableHead>
-                      <TableHead>Período online</TableHead>
-                      <TableHead>Início da ausência</TableHead>
-                      <TableHead>Fim da ausência</TableHead>
-                      <TableHead className="text-right">Duração</TableHead>
+                      <TableHead>{thGlobal("operador")}</TableHead>
+                      <TableHead>{thGlobal("data")}</TableHead>
+                      <TableHead>{thGlobal("periodo")}</TableHead>
+                      <TableHead>{thGlobal("inicio")}</TableHead>
+                      <TableHead>{thGlobal("fim")}</TableHead>
+                      <TableHead className="text-right">{thGlobal("duracao")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredGlobalGaps.slice(0, 200).map((g, i) => (
+                    {tabelaGlobal.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhuma ausência com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoGlobal.linhas.map((g, i) => (
                       <TableRow key={`${g.userId}-${g.day}-${i}`}>
                         <TableCell className="font-medium">{g.userName}</TableCell>
                         <TableCell>{new Date(g.day).toLocaleDateString("pt-BR")}</TableCell>
@@ -1559,11 +1645,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
                     ))}
                   </TableBody>
                 </Table>
-                {filteredGlobalGaps.length > 200 && (
-                  <p className="text-xs text-muted-foreground text-center pt-2">
-                    Exibindo 200 de {filteredGlobalGaps.length} ocorrências. Exporte o CSV para ver todas.
-                  </p>
-                )}
+                <TablePagination state={paginacaoGlobal} />
               </div>
             )}
           </CardContent>

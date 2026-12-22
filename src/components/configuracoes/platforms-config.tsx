@@ -36,6 +36,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Plus, Pencil, Trash2, Loader2, MonitorSmartphone } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 interface Platform {
   id: string;
@@ -43,6 +49,12 @@ interface Platform {
   description: string;
   is_active: boolean;
 }
+
+const COLUNAS: TableColumn<Platform>[] = [
+  { id: "nome", label: "Nome", value: (p) => p.name },
+  { id: "descricao", label: "Descrição", value: (p) => p.description },
+  { id: "ativa", label: "Ativa", value: (p) => (p.is_active ? "Sim" : "Não") },
+];
 
 export function PlatformsConfig() {
   const queryClient = useQueryClient();
@@ -64,6 +76,10 @@ export function PlatformsConfig() {
       return (data || []) as Platform[];
     },
   });
+
+  const tabela = useTableColumns("config-plataformas", COLUNAS, platforms);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-plataformas", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={COLUNAS.find((c) => c.id === id)!} state={tabela} />;
 
   const resetForm = () => {
     setEditing(null);
@@ -159,17 +175,22 @@ export function PlatformsConfig() {
             Nenhuma plataforma cadastrada.
           </div>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="plataformas" count={tabela.filteredRows.length} semColunas />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead>Ativa</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("descricao")}</TableHead>
+                <TableHead>{th("ativa")}</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {platforms.map((p) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={4} className="text-center py-8 text-muted-foreground">Nenhuma plataforma com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell>
                     <Badge variant="outline">{p.name}</Badge>
@@ -197,6 +218,8 @@ export function PlatformsConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
 
         <Dialog

@@ -16,6 +16,12 @@ import { ReportKpiCard } from "./report-kpi-card";
 import { exportToCSV, exportToPDF } from "./export-utils";
 import { formatBRL, useOperatorOptions } from "@/hooks/use-ticket-errors";
 import { formatTicketProtocol } from "@/lib/protocol-format";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import {
   Loader2, AlertTriangle, Hash, DollarSign, TrendingUp, Download, FileText, Search,
 } from "lucide-react";
@@ -101,6 +107,19 @@ export function ErrorsReportTab({ dateFrom, dateTo }: Props) {
         return new Date(ya, ma - 1, da).getTime() - new Date(yb, mb - 1, db).getTime();
       });
   }, [rows]);
+
+  const colunas = useMemo<TableColumn<any>[]>(() => [
+    { id: "data", label: "Data", value: (r) => new Date(r.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }), kind: "date", range: (r) => new Date(r.created_at).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) },
+    { id: "protocolo", label: "Protocolo", value: (r) => formatTicketProtocol(r.ticket?.protocol_number ?? r.ticket?.attendance_id) || "" },
+    { id: "cliente", label: "Cliente", value: (r) => r.ticket?.company?.name || r.ticket?.contact_name || "" },
+    { id: "categoria", label: "Categoria", value: (r) => r.ticket?.category || "" },
+    { id: "operador", label: "Operador", value: (r) => r.operator_name || "" },
+    { id: "descricao", label: "Descrição", value: (r) => r.description || "" },
+    { id: "valor", label: "Valor", value: (r) => Number(r.amount || 0), kind: "number" },
+  ], []);
+  const tabela = useTableColumns("relatorios-erros", colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorios-erros", resetKeys: [tabela.filters, rows] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const handleExportCSV = () => {
     exportToCSV(
@@ -219,20 +238,21 @@ export function ErrorsReportTab({ dateFrom, dateTo }: Props) {
 
 
       <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Detalhamento ({rows.length})</CardTitle>
+        <CardHeader className="pb-2 space-y-2">
+          <CardTitle className="text-sm">Detalhamento ({tabela.filteredRows.length})</CardTitle>
+          <TableToolbar state={tabela} fileName="relatorio-erros-detalhamento" semColunas />
         </CardHeader>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Data</TableHead>
-                <TableHead>Protocolo</TableHead>
-                <TableHead>Cliente</TableHead>
-                <TableHead>Categoria</TableHead>
-                <TableHead>Operador</TableHead>
-                <TableHead>Descrição</TableHead>
-                <TableHead className="text-right">Valor</TableHead>
+                <TableHead>{th("data")}</TableHead>
+                <TableHead>{th("protocolo")}</TableHead>
+                <TableHead>{th("cliente")}</TableHead>
+                <TableHead>{th("categoria")}</TableHead>
+                <TableHead>{th("operador")}</TableHead>
+                <TableHead>{th("descricao")}</TableHead>
+                <TableHead className="text-right">{th("valor")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -242,14 +262,14 @@ export function ErrorsReportTab({ dateFrom, dateTo }: Props) {
                     <Loader2 className="h-5 w-5 animate-spin mx-auto" />
                   </TableCell>
                 </TableRow>
-              ) : rows.length === 0 ? (
+              ) : tabela.filteredRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">
                     Nenhum erro registrado no período.
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((r) => (
+                paginacao.linhas.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-xs">
                       {new Date(r.created_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}
@@ -269,6 +289,7 @@ export function ErrorsReportTab({ dateFrom, dateTo }: Props) {
               )}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
     </div>

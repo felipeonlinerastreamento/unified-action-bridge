@@ -17,6 +17,12 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid } from "recharts";
 import { ReportKpiCard } from "@/components/relatorios/report-kpi-card";
 import { exportToCSV } from "@/components/relatorios/export-utils";
 import { Loader2, LogIn, LogOut, Timer, Download, Users } from "lucide-react";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 interface Props {
   dateFrom: string;
@@ -120,6 +126,17 @@ export function PresenceSessionsTab({ dateFrom, dateTo, operatorFilter }: Props)
   const totalMinutes = rows.reduce((acc, r) => acc + r.minutes, 0);
   const openNow = rows.filter((r) => r.open).length;
 
+  const colunas = useMemo<TableColumn<(typeof rows)[number]>[]>(() => [
+    { id: "operador", label: "Operador", value: (r) => r.operator },
+    { id: "data", label: "Data", value: (r) => fmtDate(r.started_at), kind: "date", range: (r) => new Date(r.started_at).toLocaleDateString("sv-SE") },
+    { id: "online", label: "Ficou online", value: (r) => fmtTime(r.started_at) },
+    { id: "offline", label: "Ficou offline", value: (r) => (r.open ? "Em andamento" : fmtTime(r.endedEffective)) },
+    { id: "duracao", label: "Duração", value: (r) => fmtHm(r.minutes), kind: "number", range: (r) => Math.round(r.minutes) },
+  ], []);
+  const tabela = useTableColumns("relatorio-sessoes-presenca", colunas, rows);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "relatorio-sessoes-presenca", resetKeys: [tabela.filters, dateFrom, dateTo, effectiveOperator] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
+
   const handleExport = () => {
     exportToCSV(
       rows.map((r) => ({
@@ -203,18 +220,23 @@ export function PresenceSessionsTab({ dateFrom, dateTo, operatorFilter }: Props)
           {rows.length === 0 ? (
             <p className="text-sm text-muted-foreground py-8 text-center">Nenhuma sessão registrada no período.</p>
           ) : (
+            <>
+            <div className="px-3 pt-3"><TableToolbar state={tabela} fileName={`sessoes-presenca-${dateFrom}-a-${dateTo}`} count={tabela.filteredRows.length} semColunas /></div>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Operador</TableHead>
-                  <TableHead>Data</TableHead>
-                  <TableHead>Ficou online</TableHead>
-                  <TableHead>Ficou offline</TableHead>
-                  <TableHead className="text-right">Duração</TableHead>
+                  <TableHead>{th("operador")}</TableHead>
+                  <TableHead>{th("data")}</TableHead>
+                  <TableHead>{th("online")}</TableHead>
+                  <TableHead>{th("offline")}</TableHead>
+                  <TableHead className="text-right">{th("duracao")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.slice(0, 500).map((r) => (
+                {tabela.filteredRows.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="text-sm text-muted-foreground py-8 text-center">Nenhuma sessão com esses filtros.</TableCell></TableRow>
+                )}
+                {paginacao.linhas.map((r) => (
                   <TableRow key={r.id}>
                     <TableCell className="text-sm font-medium">{r.operator}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{fmtDate(r.started_at)}</TableCell>
@@ -231,6 +253,8 @@ export function PresenceSessionsTab({ dateFrom, dateTo, operatorFilter }: Props)
                 ))}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
+            </>
           )}
         </CardContent>
       </Card>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -8,6 +8,12 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import { createClientUser, listClientUsers, updateUserPassword } from "@/lib/ge/users.functions";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 type Role = "admin_client" | "operator";
 
@@ -33,6 +39,17 @@ export function ClientUsersDialog({
     queryFn: () => fetchUsers({ data: { clientId } }),
     enabled: open,
   });
+
+  type U = NonNullable<typeof users>[number];
+  const linhas = useMemo<U[]>(() => users ?? [], [users]);
+  const colunas = useMemo<TableColumn<U>[]>(() => [
+    { id: "nome", label: "Nome", value: (u) => u.full_name },
+    { id: "email", label: "Email", value: (u) => u.email },
+    { id: "papeis", label: "Papéis", value: (u) => u.roles.join(", ") },
+  ], []);
+  const tabela = useTableColumns("ge-usuarios-cliente", colunas, linhas);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ge-usuarios-cliente", resetKeys: [tabela.filters, clientId] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
@@ -119,22 +136,23 @@ export function ClientUsersDialog({
           </div>
         </form>
 
+        <TableToolbar state={tabela} fileName={`usuarios-${clientName}`} semColunas count={tabela.filteredRows.length} />
         <div className="rounded border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Papéis</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("email")}</TableHead>
+                <TableHead>{th("papeis")}</TableHead>
                 <TableHead></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
                 <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Carregando...</TableCell></TableRow>
-              ) : (users ?? []).length === 0 ? (
-                <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Nenhum usuário ainda</TableCell></TableRow>
-              ) : (users ?? []).map((u) => (
+              ) : tabela.filteredRows.length === 0 ? (
+                <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">{linhas.length === 0 ? "Nenhum usuário ainda" : "Nenhum usuário com esses filtros"}</TableCell></TableRow>
+              ) : paginacao.linhas.map((u) => (
                 <TableRow key={u.id}>
                   <TableCell>{u.full_name ?? "—"}</TableCell>
                   <TableCell className="text-xs">{u.email}</TableCell>
@@ -148,6 +166,7 @@ export function ClientUsersDialog({
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </div>
       </DialogContent>
     </Dialog>

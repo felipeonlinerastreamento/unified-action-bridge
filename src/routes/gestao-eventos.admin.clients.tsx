@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +11,12 @@ import { toast } from "sonner";
 import { ClientUsersDialog } from "@/components/ge/admin/client-users-dialog";
 import { ClientEventTypesDialog } from "@/components/ge/admin/client-event-types-dialog";
 import { ClientFeaturesDialog } from "@/components/ge/admin/client-features-dialog";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/gestao-eventos/admin/clients")({
   component: AdminClients,
@@ -65,6 +71,24 @@ function AdminClients() {
     queryFn: async () =>
       (await supabase.from("ge_client_external_accounts").select("client_id, api_type, external_account_id")).data ?? [],
   });
+
+  const listaClientes = clients ?? [];
+  const colunas = useMemo<TableColumn<(typeof listaClientes)[number]>[]>(() => {
+    const codigo = (clientId: string, apiType: ApiType) =>
+      (mappings ?? []).find((m) => m.client_id === clientId && m.api_type === apiType)?.external_account_id ?? "";
+    return [
+      { id: "nome", label: "Nome", value: (c) => c.name },
+      { id: "email", label: "Email", value: (c) => c.email_contact },
+      { id: "grupo", label: "Grupo", value: (c) => (groups ?? []).find((g) => g.id === c.group_id)?.name ?? "Sem grupo" },
+      { id: "empresa", label: "Cliente no Gestão", value: (c) => (empresas ?? []).find((e) => e.id === (c as any).company_id)?.name ?? "" },
+      { id: "movias", label: "Cód. Movias", value: (c) => codigo(c.id, "movias") },
+      { id: "yuv", label: "Cód. YUV", value: (c) => codigo(c.id, "yuv") },
+      { id: "status", label: "Status", value: (c) => (c.is_active ? "Ativo" : "Inativo") },
+    ];
+  }, [groups, empresas, mappings]);
+  const tabela = useTableColumns("ge-admin-clientes", colunas, listaClientes);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "ge-admin-clientes", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   if (!isPlatformAdmin) {
     return <div className="text-muted-foreground">Apenas administradores da plataforma podem gerenciar clientes.</div>;
@@ -133,21 +157,25 @@ function AdminClients() {
       </Card>
       <Card>
         <CardContent className="p-0">
+          <div className="px-3 pt-3"><TableToolbar state={tabela} fileName="clientes-gestao-eventos" count={tabela.filteredRows.length} semColunas /></div>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead>Email</TableHead>
-                <TableHead>Grupo</TableHead>
-                <TableHead>Cliente no Gestão</TableHead>
-                <TableHead>Cód. Movias</TableHead>
-                <TableHead>Cód. YUV</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead>{th("email")}</TableHead>
+                <TableHead>{th("grupo")}</TableHead>
+                <TableHead>{th("empresa")}</TableHead>
+                <TableHead>{th("movias")}</TableHead>
+                <TableHead>{th("yuv")}</TableHead>
+                <TableHead>{th("status")}</TableHead>
                 <TableHead></TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(clients ?? []).map((c) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground py-6">Nenhum cliente.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell>{c.name}</TableCell>
                   <TableCell>{c.email_contact ?? "—"}</TableCell>
@@ -196,6 +224,7 @@ function AdminClients() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
       {usersDialog && (

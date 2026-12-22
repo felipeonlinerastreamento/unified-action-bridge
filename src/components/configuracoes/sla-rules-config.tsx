@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2 } from "lucide-react";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 const TIME_REF_LABELS: Record<string, string> = {
   from_open: "Desde a abertura",
@@ -98,6 +104,17 @@ export function SlaRulesConfig() {
     setEditing(null);
     setOpen(true);
   };
+
+  const colunas = useMemo<TableColumn<SlaRule>[]>(() => [
+    { id: "setor", label: "Setor", value: (r) => r.sector_name },
+    { id: "regra", label: "Regra", value: (r) => r.rule_name },
+    { id: "base", label: "Base", value: (r) => TIME_REF_LABELS[r.time_reference] ?? r.time_reference },
+    { id: "faixas", label: "Faixas", value: (r) => `${r.green_limit_minutes} / ${r.yellow_limit_minutes} / ${r.orange_limit_minutes} / ${r.red_limit_minutes}+` },
+    { id: "status", label: "Status", value: (r) => (r.is_active ? "Ativa" : "Inativa") },
+  ], []);
+  const tabela = useTableColumns("config-sla-regras", colunas, rules);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-sla-regras", resetKeys: [tabela.filters] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   return (
     <Card>
@@ -187,19 +204,26 @@ export function SlaRulesConfig() {
         {rules.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-8">Nenhuma regra de SLA configurada. Clique em "Nova Regra" para começar.</p>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="regras-sla" semColunas count={tabela.filteredRows.length} />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Setor</TableHead>
-                <TableHead>Regra</TableHead>
-                <TableHead>Base</TableHead>
-                <TableHead>Faixas</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>{th("setor")}</TableHead>
+                <TableHead>{th("regra")}</TableHead>
+                <TableHead>{th("base")}</TableHead>
+                <TableHead>{th("faixas")}</TableHead>
+                <TableHead>{th("status")}</TableHead>
                 <TableHead className="w-24">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rules.map((rule) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">Nenhuma regra com esses filtros.</TableCell>
+                </TableRow>
+              )}
+              {paginacao.linhas.map((rule) => (
                 <TableRow key={rule.id}>
                   <TableCell className="font-medium">{rule.sector_name}</TableCell>
                   <TableCell>{rule.rule_name}</TableCell>
@@ -229,6 +253,8 @@ export function SlaRulesConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
     </Card>

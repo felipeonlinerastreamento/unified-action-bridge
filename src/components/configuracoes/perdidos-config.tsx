@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -29,6 +29,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { PackageX, Plus, Pencil, Trash2, Loader2 } from "lucide-react";
 import { formatBRL, type PerdidosCatalogItem } from "@/hooks/use-perdidos";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export function PerdidosConfig() {
   const qc = useQueryClient();
@@ -51,6 +57,16 @@ export function PerdidosConfig() {
       return (data || []) as any;
     },
   });
+
+  const colunas = useMemo<TableColumn<PerdidosCatalogItem>[]>(() => [
+    { id: "nome", label: "Nome", value: (it) => it.name },
+    { id: "qtd", label: "Qtd. Padrão", value: (it) => it.default_quantity, kind: "number" },
+    { id: "valor", label: "Valor unitário", value: (it) => it.default_unit_value, kind: "number" },
+    { id: "ativo", label: "Ativo", value: (it) => (it.is_active ? "Sim" : "Não") },
+  ], []);
+  const tabela = useTableColumns("config-perdidos-itens", colunas, items);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "config-perdidos-itens", resetKeys: [tabela.filters, items] });
+  const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const reset = () => {
     setEditing(null);
@@ -150,18 +166,23 @@ export function PerdidosConfig() {
             Nenhum item cadastrado.
           </div>
         ) : (
+          <div className="space-y-2">
+          <TableToolbar state={tabela} fileName="itens-perdidos" count={tabela.filteredRows.length} semColunas />
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Nome</TableHead>
-                <TableHead className="w-[120px]">Qtd. Padrão</TableHead>
-                <TableHead className="w-[140px]">Valor unitário</TableHead>
-                <TableHead className="w-[80px]">Ativo</TableHead>
+                <TableHead>{th("nome")}</TableHead>
+                <TableHead className="w-[120px]">{th("qtd")}</TableHead>
+                <TableHead className="w-[140px]">{th("valor")}</TableHead>
+                <TableHead className="w-[80px]">{th("ativo")}</TableHead>
                 <TableHead className="w-[100px]">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((it) => (
+              {tabela.filteredRows.length === 0 && (
+                <TableRow><TableCell colSpan={5} className="text-center py-6 text-sm text-muted-foreground">Nenhum item com esses filtros.</TableCell></TableRow>
+              )}
+              {paginacao.linhas.map((it) => (
                 <TableRow key={it.id}>
                   <TableCell className="font-medium">{it.name}</TableCell>
                   <TableCell>{it.default_quantity}</TableCell>
@@ -187,6 +208,8 @@ export function PerdidosConfig() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
+          </div>
         )}
       </CardContent>
 

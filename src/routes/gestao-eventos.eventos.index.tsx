@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { geDb as supabase } from "@/lib/ge/db";
 import { useAuth } from "@/lib/ge/auth";
 import { FEATURES, useFeatures } from "@/lib/ge/features";
@@ -19,6 +19,12 @@ import { useServerFn } from "@tanstack/react-start";
 import { eventRuleKey } from "@/lib/ge/event-types";
 import { resolveEventDriver } from "@/lib/ge/driver-resolution";
 import { getSyncDiagnostics } from "@/lib/ge/sync-diagnostics.functions";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 
 export const Route = createFileRoute("/gestao-eventos/eventos/")({
   component: EventsPage,
@@ -241,6 +247,24 @@ function EventsList() {
     );
   });
 
+  // Filtro de data (de/até) no cabeçalho, exportação e páginas de 50/100/Todos; os demais filtros por coluna continuam nos seletores abaixo do título.
+  type Evento = (typeof filtered)[number];
+  const colunas = useMemo<TableColumn<Evento>[]>(() => [
+    { id: "data", label: "Data", kind: "date", value: (e) => format(new Date(e.event_time), "dd/MM/yyyy HH:mm"), range: (e) => format(new Date(e.event_time), "yyyy-MM-dd") },
+    { id: "tipo", label: "Tipo", value: (e) => e.event_type },
+    { id: "motorista", label: "Motorista", value: (e) => resolveEventDriver(e, drivers)?.full_name ?? e.driver_name ?? "Não identificado" },
+    { id: "placa", label: "Placa", value: (e) => e.license_plate ?? "" },
+    { id: "frota", label: "Frota", value: (e) => (fleets ?? []).find((f) => f.id === e.fleet_id)?.name ?? "" },
+    { id: "risco", label: "Risco", value: (e) => RISCO_LABEL[e.risk_level] ?? e.risk_level },
+    { id: "status", label: "Status", value: (e) => STATUS_LABEL[e.status] ?? e.status },
+    { id: "plataforma", label: "Plataforma", value: (e) => PLATAFORMA_LABEL[e.api_source] ?? e.api_source },
+  ], [drivers, fleets]);
+  const tabela = useTableColumns("ge-eventos", colunas, filtered);
+  const paginacao = usePagination(tabela.filteredRows, {
+    storageKey: "ge-eventos",
+    resetKeys: [tabela.filters, search, colType, colDriver, colPlate, colFleet, colRisk, colStatus, colPlatform, riskFilter, treatmentFilter, analysisFilter, dateFrom, dateTo, clientId],
+  });
+
 
   return (
     <div className="space-y-6">
@@ -315,12 +339,13 @@ function EventsList() {
           </div>
         </CardContent>
       </Card>
+      <TableToolbar state={tabela} fileName="eventos" semColunas count={tabela.filteredRows.length} />
       <Card>
         <CardContent className="p-0">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Data</TableHead>
+                <TableHead><ColumnFilterHeader column={colunas[0]} state={tabela} /></TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Motorista</TableHead>
                 <TableHead>Placa</TableHead>
@@ -365,10 +390,10 @@ function EventsList() {
               {isLoading && (
                 <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">Carregando...</TableCell></TableRow>
               )}
-              {!isLoading && filtered.length === 0 && (
+              {!isLoading && tabela.filteredRows.length === 0 && (
                 <TableRow><TableCell colSpan={9} className="py-8 text-center text-muted-foreground">Nenhum evento encontrado.</TableCell></TableRow>
               )}
-              {filtered.map((e) => (
+              {paginacao.linhas.map((e) => (
                 <TableRow key={e.id} className={riskRowClass(e.risk_level)}>
                   <TableCell className="text-sm">{format(new Date(e.event_time), "dd/MM/yyyy HH:mm")}</TableCell>
                   <TableCell><Badge variant="outline">{e.event_type}</Badge></TableCell>
@@ -396,11 +421,16 @@ function EventsList() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
     </div>
   );
 }
+
+const RISCO_LABEL: Record<string, string> = { none: "Nenhum", low: "Leve", medium: "Moderado", high: "Grave", critical: "Crítico" };
+const STATUS_LABEL: Record<string, string> = { pending: "Pendente", in_treatment: "Em tratativa", treated: "Tratado", closed: "Fechado" };
+const PLATAFORMA_LABEL: Record<string, string> = { yuv: "Fadiga", movias: "Telemetria" };
 
 function riskRowClass(level: string): string {
   switch (level) {

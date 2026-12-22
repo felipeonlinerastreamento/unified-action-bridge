@@ -9,6 +9,12 @@ import {
 import { ReportKpiCard } from "./report-kpi-card";
 import { ChartFrame } from "./chart-frame";
 import { exportToCSV } from "./export-utils";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import {
   Loader2, Users, UserPlus, UserMinus, RefreshCw, TrendingDown,
   Car, Award, Download, Snowflake,
@@ -213,6 +219,51 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
     exportToCSV(data, `retencao-clientes-${dateFrom}-a-${dateTo}`);
   };
 
+  // ===== Filtros por coluna + paginação das tabelas =====
+  type LinhaEsf = (typeof esfriando)[number];
+  const colEsf = useMemo<TableColumn<LinhaEsf>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (c) => c.cliente },
+    { id: "d30", label: "0–30d", kind: "number", value: (c) => c.d30 },
+    { id: "d60", label: "31–60d", kind: "number", value: (c) => c.d60 },
+    { id: "d90", label: "61–90d", kind: "number", value: (c) => c.d90 },
+    { id: "queda", label: "Queda", kind: "number", value: (c) => c.queda },
+  ], []);
+  const tabEsf = useTableColumns("retencao-esfriando", colEsf, esfriando);
+  const pagEsf = usePagination(tabEsf.filteredRows, { storageKey: "retencao-esfriando", resetKeys: [tabEsf.filters, dateFrom, dateTo] });
+  const thEsf = (id: string) => <ColumnFilterHeader column={colEsf.find((c) => c.id === id)!} state={tabEsf} />;
+
+  type LinhaAbc = (typeof abc.linhas)[number];
+  const linhasClasse = useMemo(() => abc.linhas.filter((l) => l.classe === classeAberta), [abc, classeAberta]);
+  const colClasse = useMemo<TableColumn<LinhaAbc>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (l) => l.cliente },
+    { id: "total", label: "Atend.", kind: "number", value: (l) => l.total },
+    { id: "pct", label: "% do total", kind: "number", value: (l) => Number(l.pct.toFixed(1)) },
+  ], []);
+  const tabClasse = useTableColumns("retencao-abc-classe", colClasse, linhasClasse);
+  const pagClasse = usePagination(tabClasse.filteredRows, { storageKey: "retencao-abc-classe", resetKeys: [tabClasse.filters, classeAberta, dateFrom, dateTo] });
+  const thClasse = (id: string) => <ColumnFilterHeader column={colClasse.find((c) => c.id === id)!} state={tabClasse} />;
+
+  const colAbc = useMemo<TableColumn<LinhaAbc>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (l) => l.cliente },
+    { id: "total", label: "Atend.", kind: "number", value: (l) => l.total },
+    { id: "pctAcum", label: "% acum.", kind: "number", value: (l) => Number(l.pctAcum.toFixed(1)) },
+    { id: "classe", label: "Classe", value: (l) => l.classe },
+  ], []);
+  const tabAbc = useTableColumns("retencao-abc-ranking", colAbc, abc.linhas);
+  const pagAbc = usePagination(tabAbc.filteredRows, { storageKey: "retencao-abc-ranking", resetKeys: [tabAbc.filters, dateFrom, dateTo] });
+  const thAbc = (id: string) => <ColumnFilterHeader column={colAbc.find((c) => c.id === id)!} state={tabAbc} />;
+
+  type LinhaFrota = (typeof frota)[number];
+  const colFrota = useMemo<TableColumn<LinhaFrota>[]>(() => [
+    { id: "cliente", label: "Cliente", value: (f) => f.cliente },
+    { id: "placas", label: "Frota (placas)", kind: "number", value: (f) => f.placas },
+    { id: "recentes", label: "Com serviço nos últimos 90d", kind: "number", value: (f) => f.placasRecentes },
+    { id: "situacao", label: "Situação", value: (f) => (f.classificacao === "novo" ? "Novo" : f.classificacao === "perdido" ? "Perdido" : "Recorrente") },
+  ], []);
+  const tabFrota = useTableColumns("retencao-frota", colFrota, frota);
+  const pagFrota = usePagination(tabFrota.filteredRows, { storageKey: "retencao-frota", resetKeys: [tabFrota.filters, dateFrom, dateTo] });
+  const thFrota = (id: string) => <ColumnFilterHeader column={colFrota.find((c) => c.id === id)!} state={tabFrota} />;
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-16 text-muted-foreground">
@@ -294,19 +345,20 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
+            <div className="px-3 pb-2"><TableToolbar state={tabEsf} fileName="clientes-esfriando" semColunas count={tabEsf.filteredRows.length} /></div>
             <div className="max-h-[280px] overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead className="text-right">0–30d</TableHead>
-                    <TableHead className="text-right">31–60d</TableHead>
-                    <TableHead className="text-right">61–90d</TableHead>
-                    <TableHead className="text-right">Queda</TableHead>
+                    <TableHead>{thEsf("cliente")}</TableHead>
+                    <TableHead className="text-right">{thEsf("d30")}</TableHead>
+                    <TableHead className="text-right">{thEsf("d60")}</TableHead>
+                    <TableHead className="text-right">{thEsf("d90")}</TableHead>
+                    <TableHead className="text-right">{thEsf("queda")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {esfriando.map((c) => (
+                  {pagEsf.linhas.map((c) => (
                     <TableRow key={c.cliente} className={c.zerou ? "bg-red-50 dark:bg-red-950/30" : ""}>
                       <TableCell className="text-xs font-medium">
                         {c.cliente}
@@ -326,12 +378,13 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {esfriando.length === 0 && (
+                  {tabEsf.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-6">Nenhum cliente esfriando detectado</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
             </div>
+            <TablePagination state={pagEsf} />
           </CardContent>
         </Card>
       </div>
@@ -369,29 +422,31 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
+            <div className="px-3 pb-2"><TableToolbar state={tabClasse} fileName={`clientes-classe-${classeAberta}`} semColunas count={tabClasse.filteredRows.length} /></div>
             <div className="max-h-[320px] overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead className="text-right">Atend.</TableHead>
-                    <TableHead className="text-right">% do total</TableHead>
+                    <TableHead>{thClasse("cliente")}</TableHead>
+                    <TableHead className="text-right">{thClasse("total")}</TableHead>
+                    <TableHead className="text-right">{thClasse("pct")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {abc.linhas.filter((l) => l.classe === classeAberta).map((l) => (
+                  {pagClasse.linhas.map((l) => (
                     <TableRow key={l.cliente}>
                       <TableCell className="text-xs font-medium">{l.cliente}</TableCell>
                       <TableCell className="text-right text-xs">{l.total}</TableCell>
                       <TableCell className="text-right text-xs">{l.pct.toFixed(1)}%</TableCell>
                     </TableRow>
                   ))}
-                  {abc.linhas.filter((l) => l.classe === classeAberta).length === 0 && (
+                  {tabClasse.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground py-6">Nenhum cliente nesta classe</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
             </div>
+            <TablePagination state={pagClasse} />
           </CardContent>
         </Card>
       )}
@@ -436,18 +491,19 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
+            <div className="px-3 pb-2"><TableToolbar state={tabAbc} fileName="ranking-abc-clientes" semColunas count={tabAbc.filteredRows.length} /></div>
             <div className="max-h-[320px] overflow-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Cliente</TableHead>
-                    <TableHead className="text-right">Atend.</TableHead>
-                    <TableHead className="text-right">% acum.</TableHead>
-                    <TableHead className="text-center">Classe</TableHead>
+                    <TableHead>{thAbc("cliente")}</TableHead>
+                    <TableHead className="text-right">{thAbc("total")}</TableHead>
+                    <TableHead className="text-right">{thAbc("pctAcum")}</TableHead>
+                    <TableHead className="text-center">{thAbc("classe")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {abc.linhas.map((l) => (
+                  {pagAbc.linhas.map((l) => (
                     <TableRow key={l.cliente}>
                       <TableCell className="text-xs font-medium">{l.cliente}</TableCell>
                       <TableCell className="text-right text-xs">{l.total}</TableCell>
@@ -466,12 +522,13 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {abc.linhas.length === 0 && (
+                  {tabAbc.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-6">Sem dados no período</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
             </div>
+            <TablePagination state={pagAbc} />
           </CardContent>
         </Card>
       </div>
@@ -485,18 +542,19 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
+          <div className="px-3 pb-2"><TableToolbar state={tabFrota} fileName="frota-por-cliente" semColunas count={tabFrota.filteredRows.length} /></div>
           <div className="max-h-[360px] overflow-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead className="text-right">Frota (placas)</TableHead>
-                  <TableHead className="text-right">Com serviço nos últimos 90d</TableHead>
-                  <TableHead className="text-center">Situação</TableHead>
+                  <TableHead>{thFrota("cliente")}</TableHead>
+                  <TableHead className="text-right">{thFrota("placas")}</TableHead>
+                  <TableHead className="text-right">{thFrota("recentes")}</TableHead>
+                  <TableHead className="text-center">{thFrota("situacao")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {frota.map((f) => (
+                {pagFrota.linhas.map((f) => (
                   <TableRow key={f.cliente}>
                     <TableCell className="text-xs font-medium">{f.cliente}</TableCell>
                     <TableCell className="text-right text-xs">{f.placas}</TableCell>
@@ -515,12 +573,13 @@ export function CustomerRetentionTab({ dateFrom, dateTo }: Props) {
                     </TableCell>
                   </TableRow>
                 ))}
-                {frota.length === 0 && (
+                {tabFrota.filteredRows.length === 0 && (
                   <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground py-6">Nenhuma placa registrada no período</TableCell></TableRow>
                 )}
               </TableBody>
             </Table>
           </div>
+          <TablePagination state={pagFrota} />
         </CardContent>
       </Card>
     </div>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -21,6 +21,12 @@ import {
   getLatestAiManagerReport,
 } from "@/lib/ai-manager.functions";
 import { ManagerInstructionsCard } from "./manager-instructions-card";
+import type { TableColumn } from "@/lib/table-columns";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 type Aggregate = {
   operators: Array<{
@@ -69,6 +75,35 @@ export function OperatorPerformanceView() {
   const generatedAt = report?.generated_at ? new Date(report.generated_at) : null;
 
   const scoreById = new Map((ai?.communicationScores || []).map((s) => [s.operatorId, s.score]));
+
+  type Op = Aggregate["operators"][number];
+  type Treino = NonNullable<AiPart["trainingRecommendations"]>[number];
+  const operadores = useMemo<Op[]>(() => agg?.operators ?? [], [agg]);
+  const treinos = useMemo<Treino[]>(() => ai?.trainingRecommendations ?? [], [ai]);
+  const colunasOp = useMemo<TableColumn<Op>[]>(() => {
+    const scores = new Map((ai?.communicationScores || []).map((s) => [s.operatorId, s.score]));
+    return [
+      { id: "operador", label: "Operador", value: (o) => o.name },
+      { id: "setor", label: "Setor", value: (o) => o.sector },
+      { id: "atend", label: "Atend.", value: (o) => o.attendances, kind: "number" },
+      { id: "tma", label: "TMA", value: (o) => o.avgHandlingMinutes, kind: "number" },
+      { id: "csat", label: "CSAT", value: (o) => (o.csat != null ? Number(o.csat.toFixed(1)) : null), kind: "number" },
+      { id: "reab", label: "Reab.", value: (o) => o.reopenedTickets, kind: "number" },
+      { id: "comunic", label: "Comunic. (IA)", value: (o) => scores.get(o.id) ?? null, kind: "number" },
+    ];
+  }, [ai]);
+  const tabelaOp = useTableColumns("ai-manager-operadores", colunasOp, operadores);
+  const paginacaoOp = usePagination(tabelaOp.filteredRows, { storageKey: "ai-manager-operadores", resetKeys: [tabelaOp.filters, operadores] });
+  const thOp = (id: string) => <ColumnFilterHeader column={colunasOp.find((c) => c.id === id)!} state={tabelaOp} />;
+  const colunasTreino = useMemo<TableColumn<Treino>[]>(() => [
+    { id: "alvo", label: "Alvo", value: (t) => t.target },
+    { id: "escopo", label: "Escopo", value: (t) => t.scope },
+    { id: "tema", label: "Tema", value: (t) => t.topic },
+    { id: "motivo", label: "Motivo", value: (t) => t.reason },
+  ], []);
+  const tabelaTreino = useTableColumns("ai-manager-treinamentos", colunasTreino, treinos);
+  const paginacaoTreino = usePagination(tabelaTreino.filteredRows, { storageKey: "ai-manager-treinamentos", resetKeys: [tabelaTreino.filters, treinos] });
+  const thTreino = (id: string) => <ColumnFilterHeader column={colunasTreino.find((c) => c.id === id)!} state={tabelaTreino} />;
 
   const totalAttendances = agg ? agg.operators.reduce((a, o) => a + o.attendances, 0) : 0;
   const avgTma = agg && agg.operators.length > 0
@@ -224,21 +259,22 @@ export function OperatorPerformanceView() {
           {/* Tabela */}
           <Card>
             <CardHeader className="pb-2"><CardTitle className="text-base">Operadores</CardTitle></CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
+              <TableToolbar state={tabelaOp} fileName="desempenho-operadores" semColunas count={tabelaOp.filteredRows.length} />
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Operador</TableHead>
-                    <TableHead>Setor</TableHead>
-                    <TableHead className="text-center">Atend.</TableHead>
-                    <TableHead className="text-center">TMA</TableHead>
-                    <TableHead className="text-center">CSAT</TableHead>
-                    <TableHead className="text-center">Reab.</TableHead>
-                    <TableHead className="text-center">Comunic. (IA)</TableHead>
+                    <TableHead>{thOp("operador")}</TableHead>
+                    <TableHead>{thOp("setor")}</TableHead>
+                    <TableHead className="text-center">{thOp("atend")}</TableHead>
+                    <TableHead className="text-center">{thOp("tma")}</TableHead>
+                    <TableHead className="text-center">{thOp("csat")}</TableHead>
+                    <TableHead className="text-center">{thOp("reab")}</TableHead>
+                    <TableHead className="text-center">{thOp("comunic")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {agg.operators.map((o) => {
+                  {paginacaoOp.linhas.map((o) => {
                     const score = scoreById.get(o.id);
                     return (
                       <TableRow key={o.id}>
@@ -256,11 +292,12 @@ export function OperatorPerformanceView() {
                       </TableRow>
                     );
                   })}
-                  {agg.operators.length === 0 && (
+                  {tabelaOp.filteredRows.length === 0 && (
                     <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Sem dados no período</TableCell></TableRow>
                   )}
                 </TableBody>
               </Table>
+              <TablePagination state={paginacaoOp} />
             </CardContent>
           </Card>
 
@@ -286,18 +323,19 @@ export function OperatorPerformanceView() {
                   <GraduationCap className="h-4 w-4 text-primary" /> Recomendação de treinamentos
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-2">
+                <TableToolbar state={tabelaTreino} fileName="recomendacao-treinamentos" semColunas count={tabelaTreino.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Alvo</TableHead>
-                      <TableHead>Escopo</TableHead>
-                      <TableHead>Tema</TableHead>
-                      <TableHead>Motivo</TableHead>
+                      <TableHead>{thTreino("alvo")}</TableHead>
+                      <TableHead>{thTreino("escopo")}</TableHead>
+                      <TableHead>{thTreino("tema")}</TableHead>
+                      <TableHead>{thTreino("motivo")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {ai.trainingRecommendations.map((t, i) => (
+                    {paginacaoTreino.linhas.map((t, i) => (
                       <TableRow key={i}>
                         <TableCell className="font-medium">{t.target}</TableCell>
                         <TableCell><Badge variant={t.scope === "setor" ? "default" : "secondary"}>{t.scope}</Badge></TableCell>
@@ -307,6 +345,7 @@ export function OperatorPerformanceView() {
                     ))}
                   </TableBody>
                 </Table>
+                <TablePagination state={paginacaoTreino} />
               </CardContent>
             </Card>
           )}

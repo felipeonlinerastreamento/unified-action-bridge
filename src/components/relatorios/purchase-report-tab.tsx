@@ -32,6 +32,12 @@ import {
   FileSpreadsheet,
 } from "lucide-react";
 import { ReportKpiCard } from "./report-kpi-card";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
+import type { TableColumn } from "@/lib/table-columns";
 import { exportToCSV } from "./export-utils";
 import {
   usePurchaseFlowConfig,
@@ -217,6 +223,45 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
     exportToCSV(data, `compras-${dateFrom}-a-${dateTo}`);
   };
 
+  // Filtros por coluna + páginas 50/100/Todos
+  type LinhaItem = (typeof byItem)[number];
+  const colunasItem = useMemo<TableColumn<LinhaItem>[]>(() => [
+    { id: "item", label: "Item", value: (e) => e.name },
+    { id: "compras", label: "Nº compras", value: (e) => e.occurrences, kind: "number" },
+    { id: "qtd", label: "Qtd. total", value: (e) => e.qty, kind: "number" },
+    { id: "ultima_compra", label: "Última compra", value: (e) => formatDate(e.lastDate), range: (e) => e.lastDate?.slice(0, 10), kind: "date" },
+    { id: "fornecedor", label: "Fornecedor", value: (e) => e.lastSupplier },
+    { id: "min", label: "Mín.", value: (e) => Number(e.min.toFixed(2)), kind: "number" },
+    { id: "med", label: "Méd.", value: (e) => Number(e.avg.toFixed(2)), kind: "number" },
+    { id: "max", label: "Máx.", value: (e) => Number(e.max.toFixed(2)), kind: "number" },
+    { id: "ultima", label: "Última", value: (e) => Number(e.lastPrice.toFixed(2)), kind: "number" },
+    { id: "variacao", label: "Variação (%)", value: (e) => Number(e.variation.toFixed(1)), kind: "number" },
+  ], []);
+  const tabelaItem = useTableColumns("relatorios-compras-variacao", colunasItem, byItem);
+  const paginacaoItem = usePagination(tabelaItem.filteredRows, { storageKey: "relatorios-compras-variacao", resetKeys: [tabelaItem.filters, byItem] });
+  const thItem = (id: string) => <ColumnFilterHeader column={colunasItem.find((c) => c.id === id)!} state={tabelaItem} />;
+
+  type LinhaFreq = (typeof frequency)[number];
+  const colunasFreq = useMemo<TableColumn<LinhaFreq>[]>(() => [
+    { id: "item", label: "Item", value: (f) => f.name },
+    { id: "compras", label: "Compras (30d)", value: (f) => f.count, kind: "number" },
+    { id: "sugestao", label: "Sugestão", value: (f) => (f.count >= 5 ? "Considere comprar em volume maior — economia em frete e preço unitário." : "Frequência moderada.") },
+  ], []);
+  const tabelaFreq = useTableColumns("relatorios-compras-frequencia", colunasFreq, frequency);
+  const paginacaoFreq = usePagination(tabelaFreq.filteredRows, { storageKey: "relatorios-compras-frequencia", resetKeys: [tabelaFreq.filters, frequency] });
+  const thFreq = (id: string) => <ColumnFilterHeader column={colunasFreq.find((c) => c.id === id)!} state={tabelaFreq} />;
+
+  type LinhaForn = (typeof supplierConcentration)[number];
+  const colunasForn = useMemo<TableColumn<LinhaForn>[]>(() => [
+    { id: "fornecedor", label: "Fornecedor", value: (f) => f.name },
+    { id: "volume", label: "Volume (R$)", value: (f) => Number(f.total.toFixed(2)), kind: "number" },
+    { id: "share", label: "% do total", value: (f) => Number(f.share.toFixed(1)), kind: "number" },
+    { id: "risco", label: "Risco", value: (f) => (f.share > 70 ? "Alta dependência" : "OK") },
+  ], []);
+  const tabelaForn = useTableColumns("relatorios-compras-fornecedores", colunasForn, supplierConcentration);
+  const paginacaoForn = usePagination(tabelaForn.filteredRows, { storageKey: "relatorios-compras-fornecedores", resetKeys: [tabelaForn.filters, supplierConcentration] });
+  const thForn = (id: string) => <ColumnFilterHeader column={colunasForn.find((c) => c.id === id)!} state={tabelaForn} />;
+
   return (
     <div className="space-y-4">
       {/* KPIs */}
@@ -300,24 +345,28 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
                 <p className="text-sm text-muted-foreground text-center py-4">
                   Sem dados de compra no período.
                 </p>
-              ) : (
+              ) : (<div className="space-y-2">
+                <TableToolbar state={tabelaItem} fileName={`compras-variacao-${dateFrom}-a-${dateTo}`} semColunas count={tabelaItem.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Item</TableHead>
-                      <TableHead className="text-right">Nº compras</TableHead>
-                      <TableHead className="text-right">Qtd. total</TableHead>
-                      <TableHead>Última compra</TableHead>
-                      <TableHead>Fornecedor</TableHead>
-                      <TableHead className="text-right">Mín.</TableHead>
-                      <TableHead className="text-right">Méd.</TableHead>
-                      <TableHead className="text-right">Máx.</TableHead>
-                      <TableHead className="text-right">Última</TableHead>
-                      <TableHead className="text-right">Variação</TableHead>
+                      <TableHead>{thItem("item")}</TableHead>
+                      <TableHead className="text-right">{thItem("compras")}</TableHead>
+                      <TableHead className="text-right">{thItem("qtd")}</TableHead>
+                      <TableHead>{thItem("ultima_compra")}</TableHead>
+                      <TableHead>{thItem("fornecedor")}</TableHead>
+                      <TableHead className="text-right">{thItem("min")}</TableHead>
+                      <TableHead className="text-right">{thItem("med")}</TableHead>
+                      <TableHead className="text-right">{thItem("max")}</TableHead>
+                      <TableHead className="text-right">{thItem("ultima")}</TableHead>
+                      <TableHead className="text-right">{thItem("variacao")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {byItem.map((e) => {
+                    {tabelaItem.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={10} className="text-center text-sm text-muted-foreground py-4">Nenhum item com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoItem.linhas.map((e) => {
                       const above = e.variation > 0;
                       const exceeds = Math.abs(e.variation) > threshold;
                       const cls = !exceeds
@@ -360,7 +409,8 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
                     })}
                   </TableBody>
                 </Table>
-              )}
+                <TablePagination state={paginacaoItem} />
+              </div>)}
             </CardContent>
           </Card>
 
@@ -376,17 +426,21 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
                 <p className="text-sm text-muted-foreground text-center py-4">
                   Nenhum item com 3+ compras nos últimos 30 dias.
                 </p>
-              ) : (
+              ) : (<div className="space-y-2">
+                <TableToolbar state={tabelaFreq} fileName={`compras-frequencia-${dateFrom}-a-${dateTo}`} semColunas count={tabelaFreq.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Item</TableHead>
-                      <TableHead className="text-right">Compras (30d)</TableHead>
-                      <TableHead>Sugestão</TableHead>
+                      <TableHead>{thFreq("item")}</TableHead>
+                      <TableHead className="text-right">{thFreq("compras")}</TableHead>
+                      <TableHead>{thFreq("sugestao")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {frequency.map((f) => (
+                    {tabelaFreq.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={3} className="text-center text-sm text-muted-foreground py-4">Nenhum item com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoFreq.linhas.map((f) => (
                       <TableRow key={f.name} className={f.count >= 5 ? "bg-amber-50" : ""}>
                         <TableCell className="font-medium">{f.name}</TableCell>
                         <TableCell className="text-right">{f.count}</TableCell>
@@ -399,7 +453,8 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
                     ))}
                   </TableBody>
                 </Table>
-              )}
+                <TablePagination state={paginacaoFreq} />
+              </div>)}
             </CardContent>
           </Card>
 
@@ -415,18 +470,22 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
                 <p className="text-sm text-muted-foreground text-center py-4">
                   Sem dados.
                 </p>
-              ) : (
+              ) : (<div className="space-y-2">
+                <TableToolbar state={tabelaForn} fileName={`compras-fornecedores-${dateFrom}-a-${dateTo}`} semColunas count={tabelaForn.filteredRows.length} />
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Fornecedor</TableHead>
-                      <TableHead className="text-right">Volume (R$)</TableHead>
-                      <TableHead className="text-right">% do total</TableHead>
-                      <TableHead>Risco</TableHead>
+                      <TableHead>{thForn("fornecedor")}</TableHead>
+                      <TableHead className="text-right">{thForn("volume")}</TableHead>
+                      <TableHead className="text-right">{thForn("share")}</TableHead>
+                      <TableHead>{thForn("risco")}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {supplierConcentration.map((s) => {
+                    {tabelaForn.filteredRows.length === 0 && (
+                      <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground py-4">Nenhum fornecedor com esses filtros.</TableCell></TableRow>
+                    )}
+                    {paginacaoForn.linhas.map((s) => {
                       const high = s.share > 70;
                       return (
                         <TableRow key={s.name} className={high ? "bg-red-50" : ""}>
@@ -447,7 +506,8 @@ export function PurchaseReportTab({ dateFrom, dateTo }: Props) {
                     })}
                   </TableBody>
                 </Table>
-              )}
+                <TablePagination state={paginacaoForn} />
+              </div>)}
             </CardContent>
           </Card>
         </>
