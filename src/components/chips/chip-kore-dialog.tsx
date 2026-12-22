@@ -1,10 +1,16 @@
-// Diagnóstico de um chip Kore (Estoque › Chips e Configurações › Integrações): cadastro, conexão, bloqueios,
+// Diagnóstico de um chip Kore (Estoque › Chips, Configurações › Integrações e Central › Ações pela placa): cadastro, conexão, bloqueios,
 // sessões de dados de hoje e ontem, histórico de ações e bloquear/desbloquear (só admin/gestor, com motivo).
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Loader2, RefreshCw, Lock, Unlock } from "lucide-react";
+import { Loader2, RefreshCw, Lock, Unlock, Search } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useTableColumns } from "@/components/data-table/use-table-columns";
+import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
+import { TableToolbar } from "@/components/data-table/table-toolbar";
+import type { TableColumn } from "@/lib/table-columns";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -23,11 +29,61 @@ const dataHora = (v: string | null | undefined) => {
 };
 const duracao = (s: number | null) => (s == null ? "—" : s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
 
-export function ChipKoreDialog({ iccid, onClose }: { iccid: string; onClose: () => void }) {
+type Sessao = { inicio: string | null; fim: string | null; duracao: number | null; total: string | number | null; apn: string | null; tecnologia: string | null };
+const diaDe = (v: string | null) => { const iso = dataKore(v); return iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }) : null; };
+const diaBR = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
+const COLUNAS_SESSAO: TableColumn<Sessao>[] = [
+  { id: "inicio", label: "Início", value: (s) => diaDe(s.inicio), kind: "date", optionLabel: diaBR },
+  { id: "fim", label: "Fim", value: (s) => diaDe(s.fim), kind: "date", optionLabel: diaBR },
+  { id: "duracao", label: "Duração (s)", value: (s) => s.duracao, kind: "number" },
+  { id: "total", label: "Total", value: (s) => (s.total == null ? null : String(s.total)) },
+  { id: "apn", label: "APN", value: (s) => s.apn },
+  { id: "tecnologia", label: "Tecnologia", value: (s) => s.tecnologia },
+];
+
+function SessoesKore({ sessoes, iccid }: { sessoes: Sessao[]; iccid: string }) {
+  const tabela = useTableColumns("chip-kore-sessoes", COLUNAS_SESSAO, sessoes);
+  return (
+    <div className="space-y-2">
+      <TableToolbar state={tabela} fileName={`sessoes-kore-${iccid}`} count={tabela.filteredRows.length} />
+      <div className="overflow-x-auto rounded border">
+        <Table>
+          <TableHeader><TableRow>
+            {tabela.visibleColumns.map((c) => <TableHead key={c.id} className="text-xs whitespace-nowrap"><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
+          </TableRow></TableHeader>
+          <TableBody>
+            {tabela.filteredRows.map((s, i) => (
+              <TableRow key={i}>
+                {tabela.visibleColumns.map((c) => (
+                  <TableCell key={c.id} className="text-xs p-1.5">
+                    {c.id === "inicio" ? dataHora(s.inicio) : c.id === "fim" ? dataHora(s.fim) : c.id === "duracao" ? duracao(s.duracao) : String(c.value(s) ?? "—")}
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+            {!tabela.filteredRows.length && <TableRow><TableCell colSpan={tabela.visibleColumns.length} className="text-center text-xs text-muted-foreground py-3">Nenhuma sessão com esses filtros.</TableCell></TableRow>}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
+export function ChipKoreDialog({ iccid, placa, placasSugeridas = [], onClose }: {
+  iccid?: string | null; placa?: string | null; placasSugeridas?: string[]; onClose: () => void;
+}) {
   const diagnostico = useServerFn(diagnosticoChipKore);
   const executar = useServerFn(acaoChipKore);
-  const q = useQuery({ queryKey: ["chip-kore", iccid], retry: false, staleTime: 0, queryFn: () => diagnostico({ data: { iccid } }) });
+  const [alvo, setAlvo] = useState<{ iccid?: string; placa?: string } | null>(iccid ? { iccid } : placa ? { placa } : null);
+  const [digitado, setDigitado] = useState(placa ?? "");
+  const q = useQuery({ queryKey: ["chip-kore", alvo], enabled: !!alvo, retry: false, staleTime: 0, queryFn: () => diagnostico({ data: alvo! }) });
   const d = q.data as any;
+  const iccidAtual: string = d?.iccid ?? iccid ?? "";
+  const buscar = (v: string) => {
+    const t = v.trim();
+    if (!t) return;
+    setAlvo(/^\d[\d\s]{14,}$/.test(t) ? { iccid: t.replace(/\D/g, "") } : { placa: t.toUpperCase() });
+  };
   const sim = d?.sim ?? {};
   const [acao, setAcao] = useState<AcaoKore | null>(null);
   const [motivo, setMotivo] = useState("");
@@ -38,7 +94,7 @@ export function ChipKoreDialog({ iccid, onClose }: { iccid: string; onClose: () 
     if (!acao) return;
     setEnviando(true);
     try {
-      const r = await executar({ data: { iccid, acao, motivo, tipoBloqueio } });
+      const r = await executar({ data: { iccid: iccidAtual, acao, motivo, tipoBloqueio } });
       toast.success(r.detalhe);
       setAcao(null); setMotivo("");
       q.refetch();
@@ -66,10 +122,27 @@ export function ChipKoreDialog({ iccid, onClose }: { iccid: string; onClose: () 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Chip Kore {iccid}</DialogTitle>
+          <DialogTitle>Chip Kore {iccidAtual}</DialogTitle>
           <DialogDescription>Situação do chip direto na Kore (Saitro).</DialogDescription>
         </DialogHeader>
-        {q.isLoading && <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Consultando a Kore…</div>}
+        {!iccid && (
+          <div className="space-y-2">
+            <Label>Placa ou ICCID</Label>
+            <div className="flex gap-2">
+              <Input value={digitado} onChange={(e) => setDigitado(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buscar(digitado)}
+                placeholder="ABC1D23 ou 8955…" className="font-mono max-w-xs" />
+              <Button variant="outline" onClick={() => buscar(digitado)}><Search className="h-4 w-4 mr-1" />Consultar</Button>
+            </div>
+            {placasSugeridas.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {placasSugeridas.map((p) => (
+                  <Button key={p} size="sm" variant="outline" className="h-7 font-mono" onClick={() => { setDigitado(p); buscar(p); }}>{p}</Button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {q.isFetching && !d && <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Consultando a Kore…</div>}
         {q.error && <p className="text-sm text-destructive">{(q.error as Error).message}</p>}
         {d && !d.encontrado && <p className="text-sm">{d.motivo}</p>}
         {d?.encontrado && (
@@ -89,12 +162,7 @@ export function ChipKoreDialog({ iccid, onClose }: { iccid: string; onClose: () 
               <div className="font-medium mb-1">Sessões de dados (hoje e ontem)</div>
               {d.erroSessoes && <p className="text-xs text-destructive">{d.erroSessoes}</p>}
               {d.sessoes.length === 0 ? <p className="text-muted-foreground">Nenhuma sessão de dados.</p> : (
-                <table className="w-full text-xs">
-                  <thead><tr className="text-left text-muted-foreground"><th>Início</th><th>Fim</th><th>Duração</th><th>Total</th><th>APN</th><th>Tecnologia</th></tr></thead>
-                  <tbody>{d.sessoes.map((s: any, i: number) => (
-                    <tr key={i} className="border-t"><td>{dataHora(s.inicio)}</td><td>{dataHora(s.fim)}</td><td>{duracao(s.duracao)}</td><td>{s.total ?? "—"}</td><td>{s.apn ?? "—"}</td><td>{s.tecnologia ?? "—"}</td></tr>
-                  ))}</tbody>
-                </table>
+                <SessoesKore sessoes={d.sessoes as Sessao[]} iccid={iccidAtual} />
               )}
             </div>
             {d.historico.length > 0 && (

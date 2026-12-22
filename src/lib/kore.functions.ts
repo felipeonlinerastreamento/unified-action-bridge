@@ -128,11 +128,20 @@ const diaSP = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/Sa
 /** Diagnóstico de um chip Kore: cadastro, conexão, bloqueios e sessões de dados de hoje e ontem. */
 export const diagnosticoChipKore = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ iccid: z.string().min(15).max(40) }).parse(d))
+  .inputValidator((d) => z.object({ iccid: z.string().max(40).optional(), placa: z.string().max(12).optional() })
+    .refine((x) => !!(x.iccid?.trim() || x.placa?.trim()), "Informe o ICCID ou a placa.").parse(d))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context as any;
     await assertChips(supabase);
-    const iccid = data.iccid.replace(/\D/g, "");
+    let iccid = (data.iccid ?? "").replace(/\D/g, "");
+    // Pela placa (menu Ações da Central): mesma busca do diagnóstico 1NCE.
+    if (!iccid && data.placa) {
+      const { iccidDaPlaca } = await import("@/lib/chip-da-placa.server");
+      const r = await iccidDaPlaca(supabase, data.placa);
+      if (!r) throw new Error(`Não achei chip para a placa ${data.placa.toUpperCase()} (sem equipamento com chip no GSystem).`);
+      iccid = r.iccid;
+    }
+    if (iccid.length < 15) throw new Error("ICCID inválido.");
     const k = await import("@/lib/kore.server");
     if (!(await k.koreConfigurado())) throw new Error("Integração Kore não configurada (Configurações › Integrações).");
     const msisdn = await msisdnDoChip(iccid);

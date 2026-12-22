@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Chip1nceDialog } from "@/components/chips/chip-1nce-dialog";
+import { ChipKoreDialog } from "@/components/chips/chip-kore-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -45,6 +46,7 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
   const { active: termosAtivos } = useTechnicalTermTypes();
   const [enviarSi, setEnviarSi] = useState(false);
   const [chip1nce, setChip1nce] = useState(false);
+  const [chipKore, setChipKore] = useState(false);
   const qc = useQueryClient();
   const situacaoFn = useServerFn(situacaoServicoDaConversa);
   const situacao = useQuery({
@@ -71,7 +73,10 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
     },
     {
       titulo: "Chip",
-      itens: [{ id: "chip-1nce", rotulo: "Diagnóstico do chip 1NCE", acao: () => setChip1nce(true) }],
+      itens: [
+        { id: "chip-1nce", rotulo: "Diagnóstico do chip 1NCE", acao: () => setChip1nce(true) },
+        { id: "chip-kore", rotulo: "Diagnóstico do chip Kore", acao: () => setChipKore(true) },
+      ],
     },
     // Grupo "Equipamento (estoque e GSystem)" retirado do menu a pedido do Felipe (09/12); o diálogo
     // AcaoEquipamentoDialog continua no código, sem entrada no menu.
@@ -132,6 +137,13 @@ export function MenuAcoesEquipamento({ chatId, clienteDoc, clienteNome, placas =
           placa={[...new Set(placas.map(placaNormal).filter(placaValida))][0] ?? null}
           placasSugeridas={[...new Set(placas.map(placaNormal).filter(placaValida))].slice(0, 6)}
           onClose={() => setChip1nce(false)}
+        />
+      )}
+      {chipKore && (
+        <ChipKoreDialog
+          placa={[...new Set(placas.map(placaNormal).filter(placaValida))][0] ?? null}
+          placasSugeridas={[...new Set(placas.map(placaNormal).filter(placaValida))].slice(0, 6)}
+          onClose={() => setChipKore(false)}
         />
       )}
       {enviarSi && s?.prefill && <EnviarAoSeuInstalador term={s.prefill as TermPrefill} onClose={() => setEnviarSi(false)} onDone={() => { setEnviarSi(false); void situacao.refetch(); }} />}
