@@ -29,6 +29,8 @@ import { NOME_ORGAO } from "@/lib/finance-negativacao";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 
 const TIPOS_ACAO: Record<string, string> = {
@@ -189,6 +191,7 @@ function ListaClientes({ lista, onAbrir }: { lista: ClienteInadimplente[]; onAbr
   ];
   const tabela = useTableColumns("fin-inadimplencia", colunas, filtrada);
   const visiveis = tabela.filteredRows;
+  const paginacao = usePagination(visiveis, { storageKey: "fin-inadimplencia", resetKeys: [tabela.filters, filtrada] });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   const total = visiveis.reduce((s, c) => s + c.valor, 0);
   return (
@@ -216,7 +219,7 @@ function ListaClientes({ lista, onAbrir }: { lista: ClienteInadimplente[]; onAbr
             <TableHead className="text-right">{th("faturas")}</TableHead><TableHead className="text-right">{th("atraso")}</TableHead><TableHead>{th("contato")}</TableHead><TableHead>{th("sinais")}</TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {visiveis.slice(0, 500).map((c) => (
+            {paginacao.linhas.map((c) => (
               <TableRow key={c.chave} className="cursor-pointer" onClick={() => onAbrir(c.chave)}>
                 <TableCell className="font-medium">{c.nome}<div className="text-[11px] text-muted-foreground">{c.documento ?? "sem CPF/CNPJ"}</div></TableCell>
                 <TableCell><Badge variant="outline" className={SITUACAO[c.situacao].cls} title={c.situacaoTexto ?? undefined}>{SITUACAO[c.situacao].texto}</Badge></TableCell>
@@ -236,7 +239,7 @@ function ListaClientes({ lista, onAbrir }: { lista: ClienteInadimplente[]; onAbr
             {!visiveis.length && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-6">Nenhum cliente em atraso com esses filtros.</TableCell></TableRow>}
           </TableBody>
         </Table>
-        {visiveis.length > 500 && <p className="text-xs text-muted-foreground mt-2">Mostrando os 500 maiores. Use os filtros para ver os demais.</p>}
+        <TablePagination state={paginacao} />
       </CardContent>
     </Card>
   );

@@ -25,6 +25,8 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import { SITUACOES, TRANSICOES, bloqueioLiberacao, chaveSerie, diasDesde, resumoPorModelo, rotuloSituacao, type Situacao } from "@/lib/disponibilidade";
 import { hasChip } from "@/lib/estoque-kpis";
 import { sincronizarComSeuInstalador } from "@/lib/disponibilidade-sync";
@@ -154,6 +156,7 @@ export function DisponibilidadeTab() {
   ], [porChave, porSerie, kitPorEquip]);
   const tabela = useTableColumns("estoque-disponibilidade-v1", colunas, filtrados);
   const linhas = tabela.filteredRows;
+  const paginacao = usePagination(linhas, { storageKey: "estoque-disponibilidade", resetKeys: [tabela.filters, filtrados] });
   const resumo = useMemo(() => resumoPorModelo(itens.filter((i) => fOperador === "all" || i.liberado_por_nome === fOperador)), [itens, fOperador]);
 
   return (
@@ -243,7 +246,7 @@ export function DisponibilidadeTab() {
                 <TableRow><TableCell colSpan={tabela.visibleColumns.length || 1} className="text-center py-8"><Loader2 className="h-5 w-5 animate-spin mx-auto" /></TableCell></TableRow>
               ) : linhas.length === 0 ? (
                 <TableRow><TableCell colSpan={tabela.visibleColumns.length || 1} className="text-center py-8 text-muted-foreground">Nenhum equipamento.</TableCell></TableRow>
-              ) : linhas.slice(0, 500).map((i) => {
+              ) : paginacao.linhas.map((i) => {
                 const chip = chipDe(i);
                 const cel: Record<string, React.ReactNode> = {
                   serie: <TableCell key="serie" className="font-mono text-xs">{i.serie}</TableCell>,
@@ -278,7 +281,7 @@ export function DisponibilidadeTab() {
               })}
             </TableBody>
           </Table>
-          {linhas.length > 500 && <p className="p-2 text-xs text-muted-foreground">Mostrando 500 de {linhas.length}. Use os filtros.</p>}
+          <TablePagination state={paginacao} />
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">Reserva para chamado é feita no painel de Liberação do Laboratório (Atendimentos). O que volta do campo passa obrigatoriamente por Em manutenção antes de ficar Disponível.</p>

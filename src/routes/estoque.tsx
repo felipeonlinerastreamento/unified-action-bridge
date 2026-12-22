@@ -31,6 +31,8 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export const Route = createFileRoute("/estoque")({
   component: EstoquePage,
@@ -657,13 +659,10 @@ function CadastrosTable({
     : cadastroColumns(identifierLabel, kind), [identifierLabel, kind, equipDe]);
   const table = useTableColumns(`estoque-${kind}-v3`, columns, items);
   const mov = useMovimentacoesItem();
-  // Paginado de 100 em 100: milhares de linhas deixavam a tela lenta e o filtro parecia não responder.
+  // Paginado (50/100/todos): milhares de linhas deixavam a tela lenta e o filtro parecia não responder.
   const todas = table.filteredRows;
-  const [pagina, setPagina] = useState(0);
-  useEffect(() => { setPagina(0); }, [table.filters, items]);
-  const totalPaginas = Math.max(1, Math.ceil(todas.length / 100));
-  const p = Math.min(pagina, totalPaginas - 1);
-  const rows = todas.slice(p * 100, p * 100 + 100);
+  const paginacao = usePagination(todas, { storageKey: `estoque-${kind}`, resetKeys: [table.filters, items] });
+  const rows = paginacao.linhas;
 
   if (error) {
     return (
@@ -793,14 +792,7 @@ function CadastrosTable({
             )}
           </TableBody>
         </Table>
-        {totalPaginas > 1 && (
-          <div className="flex items-center justify-end gap-2 border-t px-3 py-2 text-xs text-muted-foreground">
-            <span>{p * 100 + 1}–{Math.min(todas.length, (p + 1) * 100)} de {todas.length}</span>
-            <Button size="sm" variant="outline" disabled={p === 0} onClick={() => setPagina(p - 1)}>Anterior</Button>
-            <span>Página {p + 1} de {totalPaginas}</span>
-            <Button size="sm" variant="outline" disabled={p >= totalPaginas - 1} onClick={() => setPagina(p + 1)}>Próxima</Button>
-          </div>
-        )}
+        <TablePagination state={paginacao} />
       </CardContent>
       {mov.dialog}
     </Card>
@@ -858,11 +850,13 @@ const VEICULO_COLUMNS: TableColumn<any>[] = [
 function VeiculosTable({ rows: input, loading }: { rows: any[]; loading: boolean }) {
   const table = useTableColumns("estoque-veiculos", VEICULO_COLUMNS, input);
   const mov = useMovimentacoesItem();
-  const rows = table.filteredRows;
+  const todas = table.filteredRows;
+  const paginacao = usePagination(todas, { storageKey: "estoque-veiculos", resetKeys: [table.filters, input] });
+  const rows = paginacao.linhas;
   return (
     <Card>
       <div className="p-3 border-b">
-        <TableToolbar state={table} fileName="estoque-veiculos" count={rows.length} />
+        <TableToolbar state={table} fileName="estoque-veiculos" count={todas.length} />
       </div>
       <CardContent className="p-0 overflow-x-auto">
         <Table>
@@ -917,6 +911,7 @@ function VeiculosTable({ rows: input, loading }: { rows: any[]; loading: boolean
             )}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </CardContent>
       {mov.dialog}
     </Card>
