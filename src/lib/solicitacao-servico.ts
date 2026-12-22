@@ -34,6 +34,8 @@ export type DadosSolicitacao = {
   localizacao?: string;
   localOcultacao?: string;
   procedimentos?: Procedimento[];
+  /** Manutenção: "Tentar recuperar" feito antes (reinício por SMS), para o técnico saber o que já foi tentado. */
+  tentativaRecuperacao?: string;
   /** Itens que o Laboratório precisa liberar (catálogo Liberação de Equipamento): o chamado entra na fila do Laboratório. */
   itensLaboratorio?: { itemId: string | null; itemName: string; quantity: number }[];
   /** Retirada: data prevista de retorno do equipamento ao Laboratório (AAAA-MM-DD). */
@@ -93,6 +95,7 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
     for (const p of d.procedimentos ?? []) {
       linhas.push(`• ${p.item}: ${p.situacao === "feito" ? "feito" : `não foi possível${p.motivo ? ` — ${String(p.motivo).trim()}` : ""}`}`);
     }
+    if (String(d.tentativaRecuperacao ?? "").trim()) linhas.push(`• ${String(d.tentativaRecuperacao).trim()}`);
   }
   linhas.push(`• Endereço: ${String(d.endereco).trim()}`);
   linhas.push(`• Contato responsável: ${String(d.contatoNome).trim()} — ${String(d.contatoTelefone).trim()}`);

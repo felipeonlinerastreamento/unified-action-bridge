@@ -35,6 +35,7 @@ const dadosSchema = z.object({
     situacao: z.enum(["feito", "nao_foi_possivel", ""]),
     motivo: z.string().max(500).optional(),
   })).max(10).optional(),
+  tentativaRecuperacao: z.string().max(300).optional(),
 });
 
 const placaLimpa = (p: string) => p.toUpperCase().replace(/[^A-Z0-9]/g, "");

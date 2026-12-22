@@ -13,6 +13,8 @@ import { CRITICIDADE_LABEL, getCriticality, todaySP, STATUS_SEM_COMUNICACAO, typ
 import { logRc, rc, useRcInvalidate, type RcClient, type RcImportTemplate, type RcRecovered, type RcTemplate } from "./use-rc";
 import { UploadPlanilhas, type ResumoImportacao } from "./upload-planilhas";
 import { NotificarDialog } from "./notificar-dialog";
+import { RecuperarPlaca, useAcessoRecuperacao, useSituacaoRecuperacoes } from "@/components/configurador/recuperar-placa";
+import { chavePlacaRecuperacao } from "@/lib/recuperacao";
 
 export const COR: Record<Criticidade, string> = {
   green: "bg-emerald-500/15 text-emerald-700 border-emerald-500/40",
@@ -46,6 +48,10 @@ export function PainelTab({ vehicles, clients, recovered, templates, importTempl
     const t = q.trim().toLowerCase();
     return !t || `${v.plate} ${v.client_name} ${v.observation}`.toLowerCase().includes(t);
   }).sort((a, b) => b.days_offline - a.days_offline);
+
+  const visiveis = rows.slice(0, 1000);
+  const acessoRec = useAcessoRecuperacao();
+  const recs = useSituacaoRecuperacoes(visiveis.map((v) => v.plate));
 
   const porCrit = (c: Criticidade) => daSessao.filter((v) => getCriticality(v.days_offline) === c).length;
   const semana = Date.now() - 7 * 86_400_000;
@@ -110,7 +116,7 @@ export function PainelTab({ vehicles, clients, recovered, templates, importTempl
           </TableHeader>
           <TableBody>
             {rows.length === 0 && <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground py-8">Nenhuma placa nesta sessão.</TableCell></TableRow>}
-            {rows.slice(0, 1000).map((v) => (
+            {visiveis.map((v) => (
               <TableRow key={v.id}>
                 <TableCell className="font-mono font-semibold">{v.plate}{v.was_recovered && <Badge variant="outline" className="ml-1 text-[10px]" title={`Já foi recuperada ${v.recovery_count}x`}>↺{v.recovery_count}</Badge>}</TableCell>
                 <TableCell className="max-w-[200px] truncate" title={v.client_name}>{v.client_name}</TableCell>
@@ -124,7 +130,8 @@ export function PainelTab({ vehicles, clients, recovered, templates, importTempl
                 <TableCell>
                   <Input className="h-7 text-xs" value={editObs[v.id] ?? v.observation} onChange={(e) => setEditObs((x) => ({ ...x, [v.id]: e.target.value }))} onBlur={() => salvarObs(v)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
                 </TableCell>
-                <TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <RecuperarPlaca compacto placa={v.plate} pode={!!acessoRec.data?.pode} situacao={recs.data?.[chavePlacaRecuperacao(v.plate)]} />
                   <Button size="icon" variant="ghost" className="h-7 w-7" title="Notificar cliente" onClick={() => { const c = clientById.get(v.client_id); if (c) setNotificar(c); else toast.error("Cliente não encontrado."); }}><Send className="h-4 w-4" /></Button>
                 </TableCell>
               </TableRow>
