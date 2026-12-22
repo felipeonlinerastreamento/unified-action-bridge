@@ -226,3 +226,66 @@ describe("empresa pelos chamados do telefone", () => {
     expect(variacoesTelefone("5531994920703")).toContain("5531994920703");
   });
 });
+
+// Agendamento, casos de 22/12.
+import { FERRAMENTAS_AGENDAMENTO, conferirLocalDaVisita, pendenciasDaFicha as fichaPend, promptAgendamento, proximoHorarioLivre } from "./robo-agendamento";
+
+describe("agendamento 22/12: duas opções de horário (Cofermon)", () => {
+  const agora = new Date("2026-12-22T14:53:00Z");
+  const ficha = {
+    servico: "manutencao",
+    endereco: "Rua Aquiles de Almeida, 100, Casa Grande, São Joaquim de Bicas - MG",
+    opcoes: [{ data: "2026-12-23", horario: "8h às 11h" }, { data: "2026-12-28", horario: "manhã" }],
+    placas: ["OMH9353", "SHD9J31"],
+    contato_nome: "Ronaldo",
+    contato_telefone: "11940084378",
+    aceite_taxa: true,
+  };
+  const taxa = { distanciaIdaKm: 55.9, cobra: true, kmCobrados: 55.9, valor: 139.8 };
+  test("2 opções completam a ficha", () => {
+    expect(fichaPend(ficha, taxa, agora)).toEqual([]);
+  });
+  test("1 opção ainda falta", () => {
+    expect(fichaPend({ ...ficha, opcoes: ficha.opcoes.slice(0, 1) }, taxa, agora)).toEqual(["2 opções de dia e horário a partir de hoje (há 1)"]);
+  });
+  test("o prompt pede 2 opções e não uma terceira", () => {
+    const t = promptAgendamento({ modoAgendamento: true, cfg: { raioKm: 30, valorKm: 2.5, idaVolta: false }, hoje: "2026-12-22" });
+    expect(t).toContain("2 opções de dia e horário");
+    expect(t).not.toContain("3 opções");
+    expect(t).toContain("não peça uma terceira");
+  });
+});
+
+describe("agendamento 22/12: endereço da visita antes da taxa", () => {
+  test("sem confirmar que é o local da visita, não calcula", () => {
+    expect(conferirLocalDaVisita({ endereco: "Avenida Jorge Sachs, 1075" })).toContain("onde o veículo vai estar");
+    expect(conferirLocalDaVisita({ endereco: "Avenida Jorge Sachs, 1075", local_da_visita: false })).not.toBeNull();
+    expect(conferirLocalDaVisita({ endereco: "Rua Aquiles de Almeida, 100", local_da_visita: true })).toBeNull();
+  });
+  test("a ferramenta exige o campo e o prompt manda perguntar", () => {
+    const f = FERRAMENTAS_AGENDAMENTO.find((x) => x.name === "calcular_deslocamento") as any;
+    expect(f.input_schema.required).toContain("local_da_visita");
+    const t = promptAgendamento({ modoAgendamento: false, cfg: { raioKm: 30, valorKm: 2.5, idaVolta: false }, hoje: "2026-12-22" });
+    expect(t).toContain("entrega de cartão");
+  });
+});
+
+describe("agendamento 22/12: horário de hoje que já passou", () => {
+  test("terça 9h24: oferece hoje a partir das 11h", () => {
+    expect(proximoHorarioLivre(new Date("2026-12-22T12:24:00Z"))).toBe("hoje a partir das 11h");
+  });
+  test("antes das 8h: hoje a partir das 8h", () => {
+    expect(proximoHorarioLivre(new Date("2026-12-22T09:30:00Z"))).toBe("hoje a partir das 8h");
+  });
+  test("terça 16h30: amanhã às 8h", () => {
+    expect(proximoHorarioLivre(new Date("2026-12-22T19:30:00Z"))).toBe("amanhã (23/12) a partir das 8h");
+  });
+  test("sexta à tarde: segunda", () => {
+    expect(proximoHorarioLivre(new Date("2026-12-25T20:00:00Z"))).toBe("segunda (28/12) a partir das 8h");
+  });
+  test("o prompt não deixa citar a hora atual", () => {
+    const t = promptAgendamento({ modoAgendamento: false, cfg: { raioKm: 30, valorKm: 2.5, idaVolta: false }, hoje: "2026-12-22", proximoHorario: "hoje a partir das 11h" });
+    expect(t).toContain('não diga a hora atual nem que "já passou"');
+    expect(t).toContain("hoje a partir das 11h");
+  });
+});
