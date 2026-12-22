@@ -111,3 +111,26 @@ export function categoriaTravaAResolver(category?: string | null): boolean {
   const c = String(category ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return CATEGORIAS_TRAVA_A_RESOLVER.includes(c);
 }
+
+/** Escolha de "qual protocolo esta finalização fecha": um protocolo aberto da conversa ou um novo. */
+export type ProtocoloAberto = { id: string; tech_stage?: string | null; created_at?: string | null };
+export const PROTOCOLO_NOVO = "novo";
+/** Protocolo técnico aberto há mais que isso já não é o assunto da conversa de hoje (padrão = protocolo novo). */
+export const HORAS_PROTOCOLO_TECNICO_DA_CONVERSA = 12;
+
+/**
+ * Um mesmo contato pode ter vários protocolos abertos; quem finaliza escolhe qual fecha.
+ * Padrão: o protocolo comum ("A resolver") mais recente da conversa; se só houver protocolo
+ * de serviço técnico, ele só é o padrão quando foi aberto nas últimas 12 h (a própria conversa
+ * do agendamento). Fora isso, protocolo novo: o técnico fica aberto e a conversa recebe a
+ * mensagem de finalização com a avaliação.
+ */
+export function protocoloPadraoAoFinalizar(abertos: ProtocoloAberto[], agoraMs: number): string {
+  const ordenados = [...abertos].sort((a, b) => Date.parse(b.created_at ?? "") - Date.parse(a.created_at ?? ""));
+  const comum = ordenados.find((t) => !t.tech_stage);
+  if (comum) return comum.id;
+  const tecnico = ordenados[0];
+  if (!tecnico) return PROTOCOLO_NOVO;
+  const idadeH = (agoraMs - Date.parse(tecnico.created_at ?? "")) / 3_600_000;
+  return idadeH >= 0 && idadeH < HORAS_PROTOCOLO_TECNICO_DA_CONVERSA ? tecnico.id : PROTOCOLO_NOVO;
+}
