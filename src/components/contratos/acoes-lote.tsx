@@ -13,6 +13,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { categorizarContratos, moverContratosPasta, pastasContratos, reenviarContratosLote, sincronizarPendentesAutentiqueFn } from "@/lib/contratos.functions";
+import { marcarAssinaturaGsystemFn } from "@/lib/contratos-gsystem.functions";
 
 type Sel = { id: string; numero: number; status: string; provedor: string; pasta?: string | null; signatario_email: string | null; signatario_telefone: string | null };
 type Modo = "autentique" | "whatsapp" | "email" | "whatsapp_email";
@@ -24,11 +25,30 @@ export function AcoesLote({ selecionados, pastasLocais, onLimpar }: { selecionad
   const sincronizar = useServerFn(sincronizarPendentesAutentiqueFn);
   const categorizar = useServerFn(categorizarContratos);
   const pdfFn = useServerFn(pdfContratoFn);
+  const marcarFn = useServerFn(marcarAssinaturaGsystemFn);
+  const [marcando, setMarcando] = useState(false);
   const [baixando, setBaixando] = useState<string | null>(null);
   const [sinc, setSinc] = useState(false);
   if (!selecionados.length) return null;
   const pendentes = selecionados.filter((c) => c.status === "enviado");
   const doAutentique = selecionados.filter((c) => c.provedor === "autentique");
+  const doGsystem = selecionados.filter((c) => c.provedor === "gsystem" && (c.status === "assinado" || c.status === "nao_assinado"));
+
+  /** Contratos trazidos do GSystem (assinados fora do sistema): marca vários como assinados ou sem assinatura. */
+  const marcarGsystem = async (assinado: boolean) => {
+    const alvo = doGsystem.filter((c) => c.status !== (assinado ? "assinado" : "nao_assinado"));
+    if (!alvo.length) { toast.info(assinado ? "Os marcados do GSystem já estão como assinados." : "Os marcados do GSystem já estão sem assinatura."); return; }
+    setMarcando(true);
+    let ok = 0;
+    const falhas: string[] = [];
+    try {
+      for (const c of alvo) {
+        try { await marcarFn({ data: { id: c.id, assinado } }); ok++; } catch (e: any) { falhas.push(`nº ${c.numero}: ${e?.message ?? e}`); }
+      }
+      if (ok) toast.success(`${ok} documento(s) do GSystem marcado(s) como ${assinado ? "assinado(s)" : "sem assinatura"}.`);
+      if (falhas.length) toast.error(falhas.slice(0, 3).join(" · "));
+    } finally { setMarcando(false); qc.invalidateQueries({ queryKey: ["contratos"] }); }
+  };
 
   const atualizar = async () => {
     setSinc(true);
@@ -99,6 +119,15 @@ export function AcoesLote({ selecionados, pastasLocais, onLimpar }: { selecionad
           <Button size="sm" variant="outline" onClick={() => setDlg("pasta")}><FolderInput className="h-4 w-4 mr-1" />Mudar de pasta</Button>
           {doAutentique.length > 0 && (
             <Button size="sm" variant="outline" onClick={atualizar} disabled={sinc}>{sinc ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}Atualizar do Autentique</Button>
+          )}
+          {doGsystem.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button size="sm" variant="outline" disabled={marcando}>{marcando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Assinatura (GSystem: {doGsystem.length})</Button></DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => void marcarGsystem(true)}>Marcar como assinado (assinado fora do sistema)</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void marcarGsystem(false)}>Marcar como sem assinatura</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           )}
           <Button size="sm" variant="ghost" className="ml-auto" onClick={onLimpar}><X className="h-4 w-4 mr-1" />Limpar seleção</Button>
         </CardContent>

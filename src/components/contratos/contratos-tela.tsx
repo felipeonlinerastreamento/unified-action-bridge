@@ -26,8 +26,8 @@ import {
   type DadosContrato, type Veiculo, type SituacaoContrato,
 } from "@/lib/contratos";
 import { TermoAnexoDialog } from "./novo-termo";
-import { BuscarEmpresa, GerarEmMassaDialog } from "./gerar-em-massa";
-import { contatosDaEmpresa, contatoPadrao, tipoPessoaDoDocumento, type ContatoContrato } from "@/lib/contratos-empresas";
+import { GerarEmMassaDialog, NomeComEmpresas } from "./gerar-em-massa";
+import { contatosDaEmpresa, contatoPadrao, tipoPessoaDoDocumento, type ContatoContrato, type EmpresaContrato } from "@/lib/contratos-empresas";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
 import { ReajustesTab } from "./reajustes-tab";
@@ -93,6 +93,9 @@ export function ContratosTela() {
   );
 }
 
+/** Situações que contam como assinado no painel, de qualquer origem. */
+const ASSINADOS: SituacaoContrato[] = ["assinado", "vigente", "vencendo"];
+
 const brlCurto = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
 function FinBadge({ f }: { f?: { status: string; contrato: number | null; realizado: number | null; diferenca: number | null; pct: number | null; origem: string } }) {
   if (!f || f.status === "sem_dados") return <span className="text-xs text-muted-foreground" title="Sem valor no contrato ou sem faturas/pagamentos para comparar">—</span>;
@@ -138,7 +141,7 @@ function Lista({ gestor }: { gestor: boolean }) {
   });
   const linhas = useMemo(() => contratos.filter((c) => {
     const s = situacao(c, hoje);
-    if (f !== "all" && s !== f) return false;
+    if (f === "__assinados" ? !ASSINADOS.includes(s) : f !== "all" && s !== f) return false;
     if (cat !== "all" && (c.categoria ?? "cliente") !== cat) return false;
     if (tipoDoc !== "all" && tipoDoDocumento(c) !== tipoDoc) return false;
     if (origem !== "all" && (c.provedor ?? "proprio") !== origem) return false;
@@ -150,14 +153,24 @@ function Lista({ gestor }: { gestor: boolean }) {
   const pastas = useMemo(() => [...new Set(contratos.map((c) => c.pasta).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [contratos]);
   const todosMarcados = linhas.length > 0 && linhas.every((c) => sel.includes(c.id));
   const contar = (s: SituacaoContrato) => contratos.filter((c) => situacao(c, hoje) === s).length;
+  // Um painel só: todas as origens (assinatura própria, Autentique, GSystem) somam nos mesmos cartões.
+  const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
+    { f: "all", rotulo: "Todos", n: contratos.length },
+    { f: "__assinados", rotulo: "Assinados", n: contratos.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
+    { f: "enviado", rotulo: STATUS_LABEL.enviado, n: contar("enviado") },
+    { f: "nao_assinado", rotulo: STATUS_LABEL.nao_assinado, n: contar("nao_assinado") },
+    { f: "vencendo", rotulo: STATUS_LABEL.vencendo, n: contar("vencendo"), cor: contar("vencendo") ? "text-amber-600" : "" },
+    { f: "rascunho", rotulo: STATUS_LABEL.rascunho, n: contar("rascunho") },
+    ...(contratos.some((c) => c.status === "aceito_tacito") ? [{ f: "aceito_tacito", rotulo: STATUS_LABEL.aceito_tacito, n: contar("aceito_tacito") }] : []),
+  ];
 
   return (
     <div className="space-y-3">
       <GsystemNaLista gestor={gestor} filtrarGsystem={() => setOrigem("gsystem")} />
-      <div className="grid gap-2 grid-cols-2 sm:grid-cols-5">
-        {(["enviado", "vigente", "vencendo", "rascunho", ...(contratos.some((c) => c.status === "nao_assinado") ? ["nao_assinado"] : []), ...(contratos.some((c) => c.status === "aceito_tacito") ? ["aceito_tacito"] : [])] as SituacaoContrato[]).map((s) => (
-          <Card key={s} className="cursor-pointer" onClick={() => setF(f === s ? "all" : s)}>
-            <CardContent className="p-3"><div className="text-xs text-muted-foreground">{STATUS_LABEL[s]}</div><div className={`text-2xl font-semibold ${s === "vencendo" && contar(s) ? "text-amber-600" : ""}`}>{contar(s)}</div></CardContent>
+      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-7">
+        {cartoes.map((k) => (
+          <Card key={k.f} className={`cursor-pointer ${f === k.f ? "ring-2 ring-primary" : ""}`} onClick={() => setF(f === k.f ? "all" : k.f)}>
+            <CardContent className="p-3"><div className="text-xs text-muted-foreground">{k.rotulo}</div><div className={`text-2xl font-semibold ${k.cor ?? ""}`}>{k.n}</div></CardContent>
           </Card>
         ))}
       </div>
@@ -170,6 +183,7 @@ function Lista({ gestor }: { gestor: boolean }) {
           <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todas as situações</SelectItem>
+            <SelectItem value="__assinados">Assinados (todos)</SelectItem>
             {(Object.keys(STATUS_LABEL) as SituacaoContrato[]).map((s) => <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -278,6 +292,15 @@ function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | nu
     if (d.modelo !== "termo_ciencia") void doBuscar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [buscarGsystemApos]);
+  const escolherEmpresa = (e: EmpresaContrato) => {
+    const tipo = tipoPessoaDoDocumento(e.cnpj);
+    if (!tipo) { toast.error("Essa empresa não tem CPF/CNPJ válido em Contatos › Empresas."); return; }
+    const lista = contatosDaEmpresa(e);
+    setContatosEmpresa(lista);
+    setD((p) => ({ ...p, cliente_nome: e.name, cliente_documento: soDigitos(e.cnpj), tipo_pessoa: tipo, contrato_referencia: null }));
+    usarContato(contatoPadrao(lista));
+    setBuscarGsystemApos(true);
+  };
   // Termo de ciência (modelo termo_ciencia): só contratante, contrato citado, local e data.
   const ciencia = d.modelo === "termo_ciencia";
   const contratosDoCliente = useMemo(() => todos.filter((x) => soDigitos(x.cliente_documento) === soDigitos(d.cliente_documento) && soDigitos(d.cliente_documento).length >= 11
@@ -360,15 +383,6 @@ function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | nu
 
         <section className="space-y-3">
           <h3 className="font-semibold text-sm">Contratante</h3>
-          <BuscarEmpresa onEscolher={(e) => {
-            const tipo = tipoPessoaDoDocumento(e.cnpj);
-            if (!tipo) { toast.error("Essa empresa não tem CPF/CNPJ válido em Contatos › Empresas."); return; }
-            const lista = contatosDaEmpresa(e);
-            setContatosEmpresa(lista);
-            setD((p) => ({ ...p, cliente_nome: e.name, cliente_documento: soDigitos(e.cnpj), tipo_pessoa: tipo, contrato_referencia: null }));
-            usarContato(contatoPadrao(lista));
-            setBuscarGsystemApos(true);
-          }} />
           {contatosEmpresa.length > 1 && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Label>Quem assina</Label>
@@ -387,7 +401,7 @@ function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | nu
               <Select value={d.tipo_pessoa} onValueChange={(v) => set("tipo_pessoa", v as "PJ" | "PF")}><SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent><SelectItem value="PJ">Pessoa jurídica</SelectItem><SelectItem value="PF">Pessoa física</SelectItem></SelectContent></Select>
             </div>
-            {campo("Nome / Razão social", "cliente_nome")}
+            <NomeComEmpresas valor={d.cliente_nome} onChange={(v) => set("cliente_nome", v)} onEscolher={escolherEmpresa} />
           </div>
           {!ciencia && campo("Endereço completo (rua, nº, bairro, cidade/UF, CEP)", "endereco")}
           {ciencia ? null : d.tipo_pessoa === "PJ" ? (
