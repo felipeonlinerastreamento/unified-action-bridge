@@ -111,3 +111,23 @@ export function categoriaTravaAResolver(category?: string | null): boolean {
   const c = String(category ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return CATEGORIAS_TRAVA_A_RESOLVER.includes(c);
 }
+
+/**
+ * A conversa tem um protocolo de serviço técnico aberto (tech_stage) e o operador finaliza
+ * com outra categoria (ex.: dúvida de plataforma dias depois do agendamento): é um assunto novo.
+ * O protocolo técnico fica como está, a conversa ganha protocolo próprio e recebe a mensagem
+ * de finalização com a avaliação. Mesma categoria, categoria que trava "A resolver" ou que exige
+ * termo continuam no protocolo técnico ("A resolver", sem mensagem de encerramento).
+ */
+export function finalizacaoEhAssuntoNovo(o: {
+  ticket?: { tech_stage?: string | null; status?: string | null; category?: string | null } | null;
+  categoriaEscolhida?: string | null;
+  categoriaExigeTermo?: boolean;
+}): boolean {
+  const t = o.ticket;
+  if (!t?.tech_stage || t.status === "finalizado") return false;
+  const norm = (s?: string | null) => String(s ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const escolhida = norm(o.categoriaEscolhida);
+  if (!escolhida || o.categoriaExigeTermo || categoriaTravaAResolver(escolhida)) return false;
+  return escolhida !== norm(t.category);
+}

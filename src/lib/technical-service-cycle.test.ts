@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { categoriaTravaAResolver, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, finalizacaoEhAssuntoNovo, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
@@ -85,5 +85,23 @@ describe("seleção automática do protocolo", () => {
     assert.equal(protocoloExato("1242", lista), null);
     assert.equal(protocoloExato("UAG7F62", lista), null);
     assert.equal(protocoloExato("12426", []), null);
+  });
+});
+
+describe("finalizar conversa com protocolo técnico aberto", () => {
+  const tecnico = { tech_stage: "a_resolver", status: "aberto", category: "Pane Rastreador" };
+  it("outra categoria é assunto novo (sai a avaliação)", () => {
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "Suporte Plataforma" }), true);
+  });
+  it("mesma categoria, sem categoria, Agendamento ou categoria com termo ficam no protocolo técnico", () => {
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: " pane rastreador " }), false);
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "" }), false);
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "Agendamento" }), false);
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "Serviço Técnico", categoriaExigeTermo: true }), false);
+  });
+  it("sem protocolo técnico aberto não muda nada", () => {
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: { ...tecnico, tech_stage: null }, categoriaEscolhida: "Suporte" }), false);
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: { ...tecnico, status: "finalizado" }, categoriaEscolhida: "Suporte" }), false);
+    assert.equal(finalizacaoEhAssuntoNovo({ ticket: null, categoriaEscolhida: "Suporte" }), false);
   });
 });

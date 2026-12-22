@@ -1,4 +1,4 @@
-import { categoriaTravaAResolver } from "@/lib/technical-service-cycle";
+import { categoriaTravaAResolver, finalizacaoEhAssuntoNovo } from "@/lib/technical-service-cycle";
 import { estaApagada, opcoesDeApagar, type ModoApagar } from "@/lib/apagar-mensagem";
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
@@ -2340,11 +2340,22 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       let status = statusIn;
       let pendingResolve = status === "A resolver";
 
+      // Conversa com protocolo de serviço técnico aberto, finalizada com outra categoria:
+      // é assunto novo. O protocolo técnico fica intocado e a conversa segue o fluxo normal
+      // (protocolo próprio + mensagem de finalização com avaliação).
+      const catEscolhidaFinalizar = tipoPendencia ? tiposPendencia.find((t) => t.Key === tipoPendencia) : undefined;
+      const assuntoNovo = !linkedId && finalizacaoEhAssuntoNovo({
+        ticket: currentTicket as any,
+        categoriaEscolhida: catEscolhidaFinalizar?.Descricao || null,
+        categoriaExigeTermo: !!catEscolhidaFinalizar && catEscolhidaFinalizar.termType !== "none",
+      });
+      const ticketBase: any = assuntoNovo ? null : currentTicket;
+
       // Categoria que exige termo técnico: sem termo enviado, abre o formulário
       // (e finaliza sozinho depois do envio); com termo, encerra o chat e o
       // protocolo fica obrigatoriamente "A resolver" (status único no protocolo).
       {
-        const tk: any = currentTicket;
+        const tk: any = ticketBase;
         const cat = tipoPendencia
           ? tiposPendencia.find((t) => t.Key === tipoPendencia)
           : findCategoryByLabel(tiposPendencia, tk?.category);
@@ -2372,7 +2383,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
       // Chamado de serviço técnico (solicitação pelo menu Ações ou termo enviado) fica aberto até o teste de
       // equipamento ser finalizado com este protocolo: encerrar a conversa deixa o chamado "A resolver".
-      if ((currentTicket as any)?.tech_stage && (currentTicket as any)?.status !== "finalizado" && !linkedId) {
+      if (ticketBase?.tech_stage && ticketBase?.status !== "finalizado" && !linkedId) {
         pendingResolve = true;
         status = "A resolver";
       }
@@ -2406,7 +2417,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
       // Agendamento de serviço técnico: o atendimento não finaliza o chamado; ele fica
       // "A resolver" até o setor de teste finalizar (teste "Serviço concluído" com este protocolo).
-      if (!linkedId && categoriaTravaAResolver(resolvedCategoryLabel || (currentTicket as any)?.category)) {
+      if (!linkedId && categoriaTravaAResolver(resolvedCategoryLabel || ticketBase?.category)) {
         pendingResolve = true;
         status = "A resolver";
       }
@@ -2448,7 +2459,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         !!teFresh?.target_sector_name &&
         isTesteEquipamentoCategory(resolvedCategoryLabel, teFresh);
 
-      let ticketForProtocol = currentTicket;
+      let ticketForProtocol = ticketBase;
       // Recarrega o ticket do banco para garantir que mudanças recentes
       // (ex.: troca de cliente feita no diálogo de finalização) sejam
       // consideradas — o cache do React Query pode não ter revalidado ainda.
@@ -2525,7 +2536,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           .order("created_at", { ascending: false })
           .limit(10);
         // Grupo dos técnicos: cada teste de equipamento é um chamado próprio.
-        const existing = isTEFlow && isGroupChat(chatDetail) ? [] : (existingRaw || []).filter((t: any) => !isRoutedTeTicket(t));
+        const existing = isTEFlow && isGroupChat(chatDetail)
+          ? []
+          : (existingRaw || []).filter((t: any) => !isRoutedTeTicket(t) && !(assuntoNovo && t.tech_stage));
         if (existing.length > 0) {
           ticketForProtocol = existing[0] as any;
         } else {
@@ -2601,7 +2614,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       // routing rules, etc.) NEVER block the actual chat finalization. The user
       // clicked "Finalizar" — the chat MUST be closed regardless of side-effects.
       try {
-      const activeTicket = currentTicket || ticketForProtocol;
+      const activeTicket = ticketBase || ticketForProtocol;
       if (activeTicket && cadastrosPendentes.length) {
         const { error: cpErr } = await (supabase as any)
           .from("cadastros_veiculo_pendentes")
@@ -3119,7 +3132,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           console.warn("[Finalize] oportunidade IA falhou:", e?.message),
         );
       }
-      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras, responsavelOportunidade };
+      const protocoloTecnicoAberto = assuntoNovo && currentTicket
+        ? formatTicketProtocol(currentTicket as any, chatDetail?.protocol || selectedChatId)
+        : null;
+      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras, responsavelOportunidade, protocoloTecnicoAberto };
     },
     onSuccess: async (result) => {
       const wantFinancial = finalizeFinancial;
@@ -3329,9 +3345,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         toast.success(proto ? `Marcado como "A resolver" — protocolo #${proto} continua aberto` : 'Marcado como "A resolver" — protocolo continua aberto');
       } else {
         toast.success(
-          result?.protocolosExtras?.length
+          (result?.protocolosExtras?.length
             ? `Atendimento finalizado — também foram abertos os protocolos ${result.protocolosExtras.map((p: string) => `#${p}`).join(", ")}`
-            : "Atendimento finalizado",
+            : "Atendimento finalizado")
+          + (result?.protocoloTecnicoAberto ? `. O protocolo #${result.protocoloTecnicoAberto} (serviço técnico) continua aberto.` : ""),
         );
       }
       if (selectedChatId) {
