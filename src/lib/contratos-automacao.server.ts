@@ -11,7 +11,7 @@ import {
   CONFIG_PADRAO, INDICE_LABEL, SERIE_BCB, acumulado12, avisosVencimento, conferirValor, lembretesDevidos, mensagemReajuste,
   percentualReajuste, rascunhoDaProposta, reajustesPendentes, valorMensalVigente, type ConfigContratos, type Indice,
 } from "@/lib/contratos-automacao";
-import { soDigitos, rotuloDocumento } from "@/lib/contratos";
+import { soDigitos, rotuloDocumento, tacitoVencido, PRAZO_CIENCIA_DIAS } from "@/lib/contratos";
 
 const db = supabaseAdmin as any;
 
@@ -92,6 +92,11 @@ export async function rotinaDiariaContratos(limiteMs = 50_000) {
     cfg.indices = r.indices;
     if (r.erros.length) erros.push(...r.erros.map((e) => `índice ${e}`));
   }
+
+  // 1b) termo de ciência sem resposta em 5 dias corridos → "Aceito tacitamente" (com evento e aviso a quem criou)
+  let tacitos = 0;
+  try { tacitos = await marcarAceitesTacitos(); } catch (e: any) { erros.push(`aceite tácito: ${e?.message ?? e}`); }
+  resumo.aceitesTacitos = tacitos;
 
   // 2) lembretes de assinatura
   let lembretes = 0, lembretesFalha = 0;
@@ -300,4 +305,23 @@ export async function pdfDoContrato(id: string): Promise<{ nome: string; base64:
   const { gerarPdfContrato } = await import("@/lib/contrato-pdf.server");
   const pdf = await gerarPdfContrato({ html: c.conteudo_html, titulo: rotuloDocumento(c), rodape: `${rotuloDocumento(c)} — ${c.cliente_nome}${c.hash_sha256 ? ` — SHA-256 do texto ${String(c.hash_sha256).slice(0, 16)}…` : ""}` });
   return { nome, base64: b64(pdf) };
+}
+
+/** Termos de ciência enviados há 5 dias corridos ou mais, sem assinatura: passam a "Aceito tacitamente". */
+export async function marcarAceitesTacitos(agora = new Date().toISOString()) {
+  const enviados = await lerContratos(["enviado"]);
+  let n = 0;
+  for (const c of enviados) {
+    if (!tacitoVencido(c, agora)) continue;
+    const { data: upd } = await db.from("contratos").update({ status: "aceito_tacito" }).eq("id", c.id).eq("status", "enviado").select("id");
+    if (!upd?.length) continue;
+    n++;
+    await db.from("contratos_eventos").insert({
+      contrato_id: c.id, tipo: "aceito_tacito", user_id: null,
+      descricao: `Sem assinatura nem ressalva registrada em ${PRAZO_CIENCIA_DIAS} dias corridos desde o envio (${String(c.enviado_em).slice(0, 10).split("-").reverse().join("/")}).`,
+    });
+    await notificar([c.created_by], "📄 Termo de ciência aceito tacitamente",
+      `${rotuloDocumento(c)} (${c.cliente_nome}) passou ${PRAZO_CIENCIA_DIAS} dias sem resposta e foi marcado como aceito tacitamente.`, c.id);
+  }
+  return n;
 }

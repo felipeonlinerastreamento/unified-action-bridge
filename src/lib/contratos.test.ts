@@ -141,3 +141,38 @@ it("valida quem assina o termo anexado", () => {
   assert.match(validarSignatariosTermo([{ nome: "Ana Souza", telefone: "1234" }])!, /WhatsApp inválido/);
   assert.match(validarSignatariosTermo([{ nome: "Ana Souza", email: "a@x.com" }, { nome: "Ana S.", email: "A@x.com" }])!, /repetido/);
 });
+
+import { contratoParaReferencia, ehTermoCiencia, montarTermoCiencia, tacitoVencido, textoContratoReferencia } from "./contratos";
+import { MODELO_TERMO_CIENCIA } from "./contratos-modelos";
+
+describe("termo de ciência", () => {
+  it("cita o contrato anterior e preenche cliente e data", () => {
+    const d = D({ modelo: "termo_ciencia", data_documento: "2026-12-22", contrato_referencia: { id: "c1", numero: 12, enviado_em: "2026-11-10T13:00:00Z" } });
+    const r = montarTermoCiencia(MODELO_TERMO_CIENCIA, d);
+    assert.deepEqual(r.faltando, []);
+    assert.match(r.html, /Transportes X Ltda, inscrito\(a\) no CPF\/CNPJ sob nº 11\.222\.333\/0001-81/);
+    assert.match(r.html, /o Contrato nº 12, encaminhado em 10\/11\/2026/);
+    assert.match(r.html, /22 de dezembro de 2026/);
+    assert.doesNotMatch(r.html, /ANEXO I/);
+    assert.equal(textoContratoReferencia(null), "o instrumento contratual");
+  });
+  it("escolhe o contrato enviado mais recente do mesmo cliente", () => {
+    const lista = [
+      { id: "a", numero: 5, status: "assinado", enviado_em: "2026-01-01T00:00:00Z", cliente_documento: "11.222.333/0001-81", tipo_documento: "contrato" },
+      { id: "b", numero: 9, status: "enviado", enviado_em: "2026-11-01T00:00:00Z", cliente_documento: "11222333000181", tipo_documento: "contrato" },
+      { id: "c", numero: 10, status: "rascunho", enviado_em: null, cliente_documento: "11222333000181", tipo_documento: "contrato" },
+      { id: "d", numero: 11, status: "enviado", enviado_em: "2026-12-01T00:00:00Z", cliente_documento: "11222333000181", tipo_documento: "termo" },
+      { id: "e", numero: 12, status: "enviado", enviado_em: "2026-12-05T00:00:00Z", cliente_documento: "99999999000199", tipo_documento: "contrato" },
+    ];
+    assert.equal(contratoParaReferencia(lista, "11222333000181")?.id, "b");
+    assert.equal(contratoParaReferencia(lista, "123"), null);
+  });
+  it("vira aceito tácito só depois de 5 dias corridos enviado", () => {
+    const c = { status: "enviado", enviado_em: "2026-12-10T12:00:00Z", dados: { modelo: "termo_ciencia" } };
+    assert.equal(ehTermoCiencia(c), true);
+    assert.equal(tacitoVencido(c, "2026-12-15T11:59:00Z"), false);
+    assert.equal(tacitoVencido(c, "2026-12-15T12:00:00Z"), true);
+    assert.equal(tacitoVencido({ ...c, status: "assinado" }, "2026-12-30T00:00:00Z"), false);
+    assert.equal(tacitoVencido({ ...c, dados: {} }, "2026-12-30T00:00:00Z"), false);
+  });
+});
