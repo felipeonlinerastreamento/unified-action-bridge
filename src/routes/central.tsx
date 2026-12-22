@@ -1,4 +1,4 @@
-import { categoriaTravaAResolver, finalizacaoEhAssuntoNovo } from "@/lib/technical-service-cycle";
+import { categoriaTravaAResolver, protocoloPadraoAoFinalizar, PROTOCOLO_NOVO } from "@/lib/technical-service-cycle";
 import { estaApagada, opcoesDeApagar, type ModoApagar } from "@/lib/apagar-mensagem";
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
@@ -501,6 +501,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
   const [finalizeSubcategoryId, setFinalizeSubcategoryId] = useState<string>("");
   const [finalizeEquipmentModelId, setFinalizeEquipmentModelId] = useState<string>("");
   const [linkedTicketId, setLinkedTicketId] = useState<string>("");
+  // Qual protocolo aberto da conversa esta finalização fecha ("" = padrão, PROTOCOLO_NOVO = abre um novo).
+  const [finalizeAlvo, setFinalizeAlvo] = useState<string>("");
   const [linkedTicketSearch, setLinkedTicketSearch] = useState<string>("");
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
@@ -1629,6 +1631,29 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     enabled: !!selectedChatId && isAuthenticated,
   });
 
+  // Todos os protocolos abertos desta conversa: um contato pode ter vários ao mesmo tempo
+  // (ex.: retirada agendada + uma dúvida de hoje); na finalização o operador escolhe qual fecha.
+  const { data: chatOpenTickets = [] } = useQuery({
+    queryKey: ["service-tickets-abertos-conversa", selectedChatId],
+    queryFn: async () => {
+      if (!selectedChatId) return [];
+      const { data: raw } = await supabase
+        .from("service_tickets")
+        .select("*")
+        .eq("attendance_id", selectedChatId)
+        .neq("status", "finalizado")
+        .order("created_at", { ascending: false })
+        .limit(20);
+      return (raw || []).filter((t: any) => !isRoutedTeTicket(t)) as any[];
+    },
+    enabled: !!selectedChatId && isAuthenticated,
+  });
+  const alvoPadraoFinalizar = protocoloPadraoAoFinalizar(chatOpenTickets as any[], Date.now());
+  const alvoFinalizar =
+    finalizeAlvo && (finalizeAlvo === PROTOCOLO_NOVO || (chatOpenTickets as any[]).some((t) => t.id === finalizeAlvo))
+      ? finalizeAlvo
+      : alvoPadraoFinalizar;
+
   // Company linked directly to the open ticket (fallback when phone lookup fails)
   const { data: ticketCompanyLookup } = useQuery({
     queryKey: ["ticket-company-lookup", currentTicket?.company_id],
@@ -2333,23 +2358,29 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
 
   // Finalize chat
   const finalizeMutation = useMutation({
-    mutationFn: async ({ notes, status: statusIn, tipoPendencia, skipClosingMessage: skipMsg, escalateGestao, linkedTicketId: linkedId, placasExtras: extrasIn }: { notes?: string; status?: string; tipoPendencia?: string; skipClosingMessage?: boolean; escalateGestao?: boolean; linkedTicketId?: string; placasExtras?: string[] } = {}) => {
+    mutationFn: async ({ notes, status: statusIn, tipoPendencia, skipClosingMessage: skipMsg, escalateGestao, linkedTicketId: linkedId, placasExtras: extrasIn, protocoloAlvo }: { notes?: string; status?: string; tipoPendencia?: string; skipClosingMessage?: boolean; escalateGestao?: boolean; linkedTicketId?: string; placasExtras?: string[]; protocoloAlvo?: string } = {}) => {
       // "A resolver" = mantém protocolo aberto. O chat sai da Central, mas o
       // ticket NÃO é finalizado e o cliente continua no mesmo protocolo na
       // próxima mensagem (sem disparo do bot/saudação).
       let status = statusIn;
       let pendingResolve = status === "A resolver";
 
-      // Conversa com protocolo de serviço técnico aberto, finalizada com outra categoria:
-      // é assunto novo. O protocolo técnico fica intocado e a conversa segue o fluxo normal
-      // (protocolo próprio + mensagem de finalização com avaliação).
+      // Um contato pode ter vários protocolos abertos. O operador escolhe qual esta finalização
+      // fecha (protocoloAlvo): um aberto da conversa, ou PROTOCOLO_NOVO (os abertos ficam como
+      // estão e a conversa ganha protocolo próprio + mensagem de finalização com avaliação).
+      // Sem escolha (ex.: finalização automática após o termo), segue o chamado aberto mais recente.
+      // Categoria que exige termo técnico continua no chamado aberto (o termo é dele).
       const catEscolhidaFinalizar = tipoPendencia ? tiposPendencia.find((t) => t.Key === tipoPendencia) : undefined;
-      const assuntoNovo = !linkedId && finalizacaoEhAssuntoNovo({
-        ticket: currentTicket as any,
-        categoriaEscolhida: catEscolhidaFinalizar?.Descricao || null,
-        categoriaExigeTermo: !!catEscolhidaFinalizar && catEscolhidaFinalizar.termType !== "none",
-      });
-      const ticketBase: any = assuntoNovo ? null : currentTicket;
+      const exigeTermo = !!catEscolhidaFinalizar && catEscolhidaFinalizar.termType !== "none";
+      const alvo = !linkedId && !exigeTermo ? protocoloAlvo : undefined;
+      let ticketBase: any = currentTicket;
+      if (alvo === PROTOCOLO_NOVO) {
+        ticketBase = null;
+      } else if (alvo && alvo !== (currentTicket as any)?.id) {
+        const { data: escolhido } = await supabase.from("service_tickets").select("*").eq("id", alvo).maybeSingle();
+        if (escolhido && (escolhido as any).status !== "finalizado") ticketBase = escolhido;
+      }
+      const abrirProtocoloNovo = alvo === PROTOCOLO_NOVO;
 
       // Categoria que exige termo técnico: sem termo enviado, abre o formulário
       // (e finaliza sozinho depois do envio); com termo, encerra o chat e o
@@ -2538,7 +2569,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
         // Grupo dos técnicos: cada teste de equipamento é um chamado próprio.
         const existing = isTEFlow && isGroupChat(chatDetail)
           ? []
-          : (existingRaw || []).filter((t: any) => !isRoutedTeTicket(t) && !(assuntoNovo && t.tech_stage));
+          : abrirProtocoloNovo
+            ? []
+            : (existingRaw || []).filter((t: any) => !isRoutedTeTicket(t));
         if (existing.length > 0) {
           ticketForProtocol = existing[0] as any;
         } else {
@@ -3132,10 +3165,13 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           console.warn("[Finalize] oportunidade IA falhou:", e?.message),
         );
       }
-      const protocoloTecnicoAberto = assuntoNovo && currentTicket
-        ? formatTicketProtocol(currentTicket as any, chatDetail?.protocol || selectedChatId)
-        : null;
-      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras, responsavelOportunidade, protocoloTecnicoAberto };
+      // Protocolos da conversa que continuam abertos (para o aviso ao operador).
+      const outrosAbertos = alvo
+        ? (chatOpenTickets as any[])
+            .filter((t) => t.id !== ticketForProtocol?.id)
+            .map((t) => formatTicketProtocol(t as any, chatDetail?.protocol || selectedChatId))
+        : [];
+      return { success: true, ticketId: ticketForProtocol?.id || null, escalateGestao: !!escalateGestao, pendingResolve, protocolosExtras, responsavelOportunidade, outrosAbertos };
     },
     onSuccess: async (result) => {
       const wantFinancial = finalizeFinancial;
@@ -3348,7 +3384,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
           (result?.protocolosExtras?.length
             ? `Atendimento finalizado — também foram abertos os protocolos ${result.protocolosExtras.map((p: string) => `#${p}`).join(", ")}`
             : "Atendimento finalizado")
-          + (result?.protocoloTecnicoAberto ? `. O protocolo #${result.protocoloTecnicoAberto} (serviço técnico) continua aberto.` : ""),
+          + (result?.outrosAbertos?.length
+            ? `. Continua${result.outrosAbertos.length > 1 ? "m" : ""} aberto${result.outrosAbertos.length > 1 ? "s" : ""}: ${result.outrosAbertos.map((p: string) => `#${p}`).join(", ")}.`
+            : ""),
         );
       }
       if (selectedChatId) {
@@ -3369,6 +3407,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       setFinalizeEquipmentModelId("");
       setLinkedTicketId("");
       setLinkedTicketSearch("");
+      setFinalizeAlvo("");
+      void queryClient.invalidateQueries({ queryKey: ["service-tickets-abertos-conversa"] });
       setPlacasExtras([]);
       setVariosChamados(false);
 
@@ -6297,6 +6337,42 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
               );
             })()}
 
+            {/* Protocolos abertos desta conversa: o operador escolhe qual esta finalização fecha */}
+            {!linkedTicketId && (chatOpenTickets as any[]).length > 0 && (
+              <div className="space-y-2 rounded-md border-2 border-amber-300/60 bg-amber-50/40 dark:bg-amber-950/20 p-3">
+                <Label className="text-xs font-medium">Esta conversa tem protocolo aberto. Qual esta finalização fecha?</Label>
+                <RadioGroup value={alvoFinalizar} onValueChange={setFinalizeAlvo} className="space-y-1">
+                  {(chatOpenTickets as any[]).map((t) => (
+                    <label key={t.id} className="flex items-start gap-2 rounded-md border p-2 cursor-pointer hover:bg-muted/40">
+                      <RadioGroupItem value={t.id} id={`alvo-${t.id}`} className="mt-0.5" />
+                      <div className="text-xs space-y-0.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-medium">#{formatTicketProtocol(t as any, chatDetail?.protocol || selectedChatId)}</span>
+                          {t.plate && <Badge variant="outline" className="text-[10px]">{t.plate}</Badge>}
+                          {t.tech_stage && <Badge variant="secondary" className="text-[10px]">Serviço técnico</Badge>}
+                        </div>
+                        <div className="text-muted-foreground">
+                          {t.category || "Sem categoria"} · aberto em {new Date(t.created_at).toLocaleDateString("pt-BR")}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {t.tech_stage
+                            ? 'Fica "A resolver" até o teste; não envia mensagem de finalização.'
+                            : "Finaliza este protocolo e envia a mensagem de finalização com a avaliação."}
+                        </div>
+                      </div>
+                    </label>
+                  ))}
+                  <label className="flex items-start gap-2 rounded-md border p-2 cursor-pointer hover:bg-muted/40">
+                    <RadioGroupItem value={PROTOCOLO_NOVO} id="alvo-novo" className="mt-0.5" />
+                    <div className="text-xs">
+                      <div className="font-medium">Assunto novo: abrir outro protocolo</div>
+                      <div className="text-muted-foreground">Os protocolos acima continuam abertos; esta conversa é finalizada e recebe a avaliação.</div>
+                    </div>
+                  </label>
+                </RadioGroup>
+              </div>
+            )}
+
             {/* Vincular a um protocolo aberto da mesma empresa */}
             <div className="space-y-2 rounded-md border p-3 bg-muted/20">
               <Label className="text-xs font-medium">Vincular a um protocolo aberto</Label>
@@ -6554,6 +6630,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                   escalateGestao: isAdmin && escalateToGestao,
                   linkedTicketId: linkedTicketId || undefined,
                   placasExtras: abrirVarios ? placasFinalizar.slice(1) : undefined,
+                  protocoloAlvo: !linkedTicketId && (chatOpenTickets as any[]).length ? alvoFinalizar : undefined,
                 });
                 setShowFinalizeReview(false);
               }}

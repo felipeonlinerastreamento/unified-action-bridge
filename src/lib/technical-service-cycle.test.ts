@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { categoriaTravaAResolver, finalizacaoEhAssuntoNovo, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, protocoloPadraoAoFinalizar, PROTOCOLO_NOVO, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
@@ -88,20 +88,21 @@ describe("seleção automática do protocolo", () => {
   });
 });
 
-describe("finalizar conversa com protocolo técnico aberto", () => {
-  const tecnico = { tech_stage: "a_resolver", status: "aberto", category: "Pane Rastreador" };
-  it("outra categoria é assunto novo (sai a avaliação)", () => {
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "Suporte Plataforma" }), true);
+describe("finalizar com vários protocolos abertos no mesmo contato", () => {
+  const agora = Date.parse("2026-12-22T16:22:00Z");
+  const tecnicoAntigo = { id: "12800", tech_stage: "a_resolver", created_at: "2026-12-18T19:53:55Z" };
+  const tecnicoDeHoje = { id: "12900", tech_stage: "aguardando_agendamento", created_at: "2026-12-22T15:00:00Z" };
+  const comum = { id: "12950", tech_stage: null, created_at: "2026-12-20T10:00:00Z" };
+  it("sem protocolo aberto: protocolo novo", () => {
+    assert.equal(protocoloPadraoAoFinalizar([], agora), PROTOCOLO_NOVO);
   });
-  it("mesma categoria, sem categoria, Agendamento ou categoria com termo ficam no protocolo técnico", () => {
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: " pane rastreador " }), false);
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "" }), false);
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "Agendamento" }), false);
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: tecnico, categoriaEscolhida: "Serviço Técnico", categoriaExigeTermo: true }), false);
+  it("só protocolo técnico de dias atrás: protocolo novo (sai a avaliação, técnico fica aberto)", () => {
+    assert.equal(protocoloPadraoAoFinalizar([tecnicoAntigo], agora), PROTOCOLO_NOVO);
   });
-  it("sem protocolo técnico aberto não muda nada", () => {
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: { ...tecnico, tech_stage: null }, categoriaEscolhida: "Suporte" }), false);
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: { ...tecnico, status: "finalizado" }, categoriaEscolhida: "Suporte" }), false);
-    assert.equal(finalizacaoEhAssuntoNovo({ ticket: null, categoriaEscolhida: "Suporte" }), false);
+  it("protocolo técnico aberto nesta conversa: continua nele", () => {
+    assert.equal(protocoloPadraoAoFinalizar([tecnicoAntigo, tecnicoDeHoje], agora), "12900");
+  });
+  it("protocolo comum aberto tem preferência sobre o técnico", () => {
+    assert.equal(protocoloPadraoAoFinalizar([tecnicoDeHoje, comum, tecnicoAntigo], agora), "12950");
   });
 });
