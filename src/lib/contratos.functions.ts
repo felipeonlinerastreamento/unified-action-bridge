@@ -9,10 +9,10 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
-  montarDocumento, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
+  montarDocumento, montarTermoCiencia, ehTermoCiencia, NOME_TERMO_CIENCIA, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
   MAX_TENTATIVAS_CODIGO, VALIDADE_CODIGO_MIN, type DadosContrato,
 } from "@/lib/contratos";
-import { MODELO_CONTRATO_LICENCIAMENTO, MODELO_TERMO_ADESAO } from "@/lib/contratos-modelos";
+import { MODELO_CONTRATO_LICENCIAMENTO, MODELO_TERMO_ADESAO, MODELO_TERMO_CIENCIA } from "@/lib/contratos-modelos";
 import { isValidCpf } from "@/lib/crm-proposal";
 
 type Admin = any;
@@ -52,16 +52,21 @@ async function modelos(admin: Admin) {
   const faltam = [
     { chave: "licenciamento", nome: "Contrato de Licenciamento de Uso de Software", conteudo: MODELO_CONTRATO_LICENCIAMENTO },
     { chave: "termo_adesao", nome: "Termo de Adesão (Anexo I)", conteudo: MODELO_TERMO_ADESAO },
+    { chave: "termo_ciencia", nome: NOME_TERMO_CIENCIA, conteudo: MODELO_TERMO_CIENCIA },
   ].filter((m) => !porChave.has(m.chave));
   if (faltam.length) {
     await admin.from("contratos_modelos").upsert(faltam, { onConflict: "chave", ignoreDuplicates: true });
     for (const m of faltam) porChave.set(m.chave, { ...m, versao: 1 });
   }
-  return { contrato: porChave.get("licenciamento") as any, termo: porChave.get("termo_adesao") as any };
+  return { contrato: porChave.get("licenciamento") as any, termo: porChave.get("termo_adesao") as any, ciencia: porChave.get("termo_ciencia") as any };
 }
 
 /** Texto do contrato (contrato + Anexo I) e as versões dos modelos usados. */
-export async function documentoDoContrato(admin: Admin, c: any, extras: { assinaturas?: string } = {}) {
+export async function documentoDoContrato(admin: Admin, c: any, extras: { assinaturas?: string } = {}): Promise<{ html: string; faltando: string[]; versoes: Record<string, number> }> {
+  if (ehTermoCiencia(c)) {
+    const m = await modelos(admin);
+    return { ...montarTermoCiencia(m.ciencia.conteudo, c.dados as DadosContrato, extras), versoes: { termo_ciencia: m.ciencia.versao } };
+  }
   if (tipoDoDocumento(c) === "termo") throw new Error("Termo anexado é enviado pelo Autentique na criação.");
   const m = await modelos(admin);
   return { ...montarDocumento(m.contrato.conteudo, m.termo.conteudo, c.dados as DadosContrato, extras), versoes: { licenciamento: m.contrato.versao, termo_adesao: m.termo.versao } };
@@ -220,6 +225,7 @@ export const previaContrato = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertContratos((context as any).supabase);
     const m = await modelos(await adminDb());
+    if ((data.dados as DadosContrato)?.modelo === "termo_ciencia") return montarTermoCiencia(m.ciencia.conteudo, data.dados as DadosContrato);
     return montarDocumento(m.contrato.conteudo, m.termo.conteudo, data.dados as DadosContrato);
   });
 
@@ -287,7 +293,7 @@ export const enviarContrato = createServerFn({ method: "POST" })
     const admin = await adminDb();
     const { data: c } = await admin.from("contratos").select("*").eq("id", data.id).maybeSingle();
     if (!c) throw new Error("Contrato não encontrado.");
-    if (c.status === "assinado" || c.status === "cancelado") throw new Error("Este contrato já foi assinado ou cancelado.");
+    if (c.status === "assinado" || c.status === "cancelado" || c.status === "aceito_tacito") throw new Error("Este documento já foi assinado, aceito ou cancelado.");
     if (c.provedor === "autentique") throw new Error("Este contrato está no Autentique: use o link do Autentique.");
     if (!c.signatario_nome || !isValidCpf(c.signatario_cpf)) throw new Error("Informe nome e CPF válido do signatário.");
     if (data.whatsapp && !soDigitos(c.signatario_telefone)) throw new Error("Informe o WhatsApp do signatário.");
@@ -309,7 +315,10 @@ export const enviarContrato = createServerFn({ method: "POST" })
 
     const brand = await marca(admin);
     const url = `${baseUrl(brand)}/contrato/${c.token}`;
-    const r = await mandarLink(admin, brand, c, url, { whatsapp: data.whatsapp, email: data.email }, "Para abrir, informe seu CPF. A assinatura é confirmada com um código enviado a você.");
+    const prazo = ehTermoCiencia(c)
+      ? "Você tem 5 (cinco) dias corridos, a partir do recebimento, para apresentar eventual ressalva respondendo a esta mensagem. Sem manifestação nesse prazo, as condições do contrato poderão ser consideradas aceitas.\n\n"
+      : "";
+    const r = await mandarLink(admin, brand, c, url, { whatsapp: data.whatsapp, email: data.email }, `${prazo}Para abrir, informe seu CPF. A assinatura é confirmada com um código enviado a você.`);
     return { url, ...r };
   });
 
@@ -542,7 +551,8 @@ export const enviarCodigoAssinatura = createServerFn({ method: "POST" })
     const admin = await adminDb();
     const c = await contratoPorToken(admin, data.token);
     confereCpf(c, data.cpf);
-    if (c.status !== "enviado") throw new Error("Este contrato não está aguardando assinatura.");
+    // Termo de ciência aceito tacitamente ainda pode ser assinado (vira assinado).
+    if (c.status !== "enviado" && c.status !== "aceito_tacito") throw new Error("Este contrato não está aguardando assinatura.");
     const destino = data.canal === "whatsapp" ? soDigitos(c.signatario_telefone) : String(c.signatario_email || "");
     if (!destino) throw new Error("Não há contato cadastrado para este canal.");
     const { data: atual } = await admin.from("contratos_codigos").select("*").eq("contrato_id", c.id).maybeSingle();
@@ -576,7 +586,8 @@ export const assinarContrato = createServerFn({ method: "POST" })
     const admin = await adminDb();
     const c = await contratoPorToken(admin, data.token);
     confereCpf(c, data.cpf);
-    if (c.status !== "enviado") throw new Error("Este contrato não está aguardando assinatura.");
+    // Termo de ciência aceito tacitamente ainda pode ser assinado (vira assinado).
+    if (c.status !== "enviado" && c.status !== "aceito_tacito") throw new Error("Este contrato não está aguardando assinatura.");
     const { data: cod } = await admin.from("contratos_codigos").select("*").eq("contrato_id", c.id).maybeSingle();
     if (!cod) throw new Error("Peça o código de verificação primeiro.");
     if (Date.parse(cod.expira_em) < Date.now()) throw new Error("O código expirou. Peça um novo.");
@@ -590,7 +601,7 @@ export const assinarContrato = createServerFn({ method: "POST" })
     const { data: ok, error } = await admin.from("contratos").update({
       status: "assinado", assinado_em: agora, assinatura_nome: data.nome, assinatura_ip: ip(), assinatura_user_agent: ua(),
       assinatura_canal: `${cod.canal}:${mascararDestino(cod.destino)}`,
-    }).eq("id", c.id).eq("status", "enviado").select("id");
+    }).eq("id", c.id).in("status", ["enviado", "aceito_tacito"]).select("id");
     if (error || !ok?.length) throw new Error("Não foi possível registrar a assinatura. Tente novamente.");
     await admin.from("contratos_codigos").delete().eq("contrato_id", c.id);
     await evento(admin, c.id, "assinado_contratante",

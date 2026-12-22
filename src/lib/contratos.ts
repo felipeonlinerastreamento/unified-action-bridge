@@ -4,7 +4,7 @@
  * máscara de dados e trilha de auditoria.
  */
 
-export type StatusContrato = "rascunho" | "enviado" | "assinado" | "cancelado" | "nao_assinado"; // nao_assinado: trazido do GSystem sem sinal de assinatura
+export type StatusContrato = "rascunho" | "enviado" | "assinado" | "cancelado" | "nao_assinado" | "aceito_tacito"; // nao_assinado: trazido do GSystem sem sinal de assinatura; aceito_tacito: termo de ciência sem resposta no prazo
 export type SituacaoContrato = StatusContrato | "vigente" | "vencendo" | "encerrado";
 
 export type Veiculo = { placa: string; chassi?: string; renavam?: string; marca?: string; modelo?: string; ano?: string };
@@ -40,6 +40,10 @@ export type DadosContrato = {
   email_cobranca?: string;
   local?: string;
   data_documento?: string;   // AAAA-MM-DD
+  /** Modelo do documento: contrato de licenciamento (padrão) ou termo de ciência. */
+  modelo?: "licenciamento" | "termo_ciencia";
+  /** Termo de ciência: contrato do cliente enviado antes, citado no texto. */
+  contrato_referencia?: { id: string; numero: number; enviado_em: string | null } | null;
 };
 
 export const PLANOS = [
@@ -52,6 +56,7 @@ export const PLANOS = [
 
 export const STATUS_LABEL: Record<SituacaoContrato, string> = {
   rascunho: "Rascunho", enviado: "Aguardando assinatura", assinado: "Assinado", cancelado: "Cancelado", nao_assinado: "Sem assinatura",
+  aceito_tacito: "Aceito tacitamente",
   vigente: "Vigente", vencendo: "Vencendo", encerrado: "Encerrado",
 };
 
@@ -120,12 +125,54 @@ export function textoVeiculos(vs: Veiculo[]): string {
   }).join("\n");
 }
 
+// ------------------------------------------------------------------ termo de ciência (22/12/2026)
+/** Termo de Ciência das Condições Contratuais: cita o contrato enviado antes; 5 dias corridos sem resposta = aceito tacitamente. */
+export const MODELO_CIENCIA = "termo_ciencia" as const;
+export const NOME_TERMO_CIENCIA = "Termo de Ciência das Condições Contratuais";
+export const PRAZO_CIENCIA_DIAS = 5;
+
+export function ehTermoCiencia(c: { dados?: unknown } | null | undefined): boolean {
+  return (c?.dados as DadosContrato | undefined)?.modelo === MODELO_CIENCIA;
+}
+
+/** "o Contrato nº 12, encaminhado em 10/11/2026" (ou o texto genérico, sem contrato escolhido). */
+export function textoContratoReferencia(ref: DadosContrato["contrato_referencia"]): string {
+  if (!ref?.numero) return "o instrumento contratual";
+  const quando = ref.enviado_em ? `, encaminhado em ${ref.enviado_em.slice(0, 10).split("-").reverse().join("/")}` : "";
+  return `o Contrato nº ${ref.numero}${quando}`;
+}
+
+/** Contrato a citar: o mais recente do cliente já enviado (não rascunho/cancelado nem outro termo). */
+export function contratoParaReferencia<T extends { id: string; numero: number; status: string; enviado_em: string | null; created_at?: string | null; cliente_documento: string; tipo_documento?: string | null }>(lista: T[], documento: string): T | null {
+  const doc = soDigitos(documento);
+  if (doc.length < 11) return null;
+  const cand = lista.filter((c) => soDigitos(c.cliente_documento) === doc && tipoDoDocumento(c) === "contrato" && !["rascunho", "cancelado"].includes(c.status));
+  cand.sort((a, b) => String(b.enviado_em ?? b.created_at ?? "").localeCompare(String(a.enviado_em ?? a.created_at ?? "")) || b.numero - a.numero);
+  return cand[0] ?? null;
+}
+
+/** Termo de ciência enviado há 5 dias corridos ou mais, ainda sem assinatura: vira "Aceito tacitamente". */
+export function tacitoVencido(c: { status: string; enviado_em: string | null; dados?: unknown }, agoraIso: string, prazoDias = PRAZO_CIENCIA_DIAS): boolean {
+  if (!ehTermoCiencia(c) || c.status !== "enviado" || !c.enviado_em) return false;
+  return Date.parse(agoraIso) - Date.parse(c.enviado_em) >= prazoDias * 86_400_000;
+}
+
+/** Documento do termo de ciência (uma seção só, sem Anexo I). */
+export function montarTermoCiencia(modelo: string, d: DadosContrato, extras: { assinaturas?: string } = {}) {
+  const vars = variaveisDe(d, extras);
+  const texto = preencher(modelo, vars);
+  return { html: `<section class="contrato">${textoParaHtml(texto)}</section>`, faltando: camposFaltando(modelo, vars) };
+}
+
 /** Valores de cada campo {{...}} dos modelos a partir dos dados. */
 export function variaveisDe(d: DadosContrato, extras: { assinaturas?: string } = {}): Record<string, string> {
   const x = (cond: boolean) => (cond ? "(X)" : "( )");
   const hoje = d.data_documento || d.vigencia_inicio;
   return {
     cliente_qualificacao: qualificacao(d),
+    cliente_nome: d.cliente_nome ?? "",
+    cliente_documento: d.cliente_documento ? formatarDoc(d.cliente_documento) : "",
+    contrato_referencia: textoContratoReferencia(d.contrato_referencia),
     "x:plano_simples": x(d.planos.includes("simples")),
     "x:plano_porta": x(d.planos.includes("porta")),
     "x:plano_monitriip": x(d.planos.includes("monitriip")),
@@ -233,6 +280,7 @@ export const EVENTO_LABEL: Record<string, string> = {
   criado: "Contrato criado",
   enviado: "Enviado para assinatura",
   reenviado: "Link reenviado",
+  aceito_tacito: "Aceito tacitamente (prazo sem resposta)",
   visualizado: "Aberto pelo signatário (CPF conferido)",
   codigo_enviado: "Código de verificação enviado",
   codigo_invalido: "Código de verificação incorreto",

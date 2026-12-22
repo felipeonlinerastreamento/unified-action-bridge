@@ -22,6 +22,7 @@ import { formatDataBR, hojeSP } from "@/lib/finance";
 import { formatCpf, isValidCpf } from "@/lib/crm-proposal";
 import {
   PLANOS, STATUS_LABEL, EVENTO_LABEL, situacao, fimVigencia, formatarDoc, soDigitos, mascararCpf, rotuloDocumento, tipoDoDocumento,
+  ehTermoCiencia, contratoParaReferencia, NOME_TERMO_CIENCIA, PRAZO_CIENCIA_DIAS,
   type DadosContrato, type Veiculo, type SituacaoContrato,
 } from "@/lib/contratos";
 import { TermoAnexoDialog } from "./novo-termo";
@@ -36,7 +37,7 @@ import { CONTRATO_CSS } from "./contrato-css";
 const db = supabase as any; // tabelas novas ainda fora dos tipos gerados
 
 type Contrato = {
-  id: string; numero: number; status: "rascunho" | "enviado" | "assinado" | "cancelado" | "nao_assinado"; cliente_nome: string; cliente_documento: string;
+  id: string; numero: number; status: "rascunho" | "enviado" | "assinado" | "cancelado" | "nao_assinado" | "aceito_tacito"; cliente_nome: string; cliente_documento: string;
   dados: DadosContrato; vigencia_inicio: string | null; vigencia_meses: number; renovacao_automatica: boolean;
   valor_mensal: number | null; valor_implantacao: number | null; signatario_nome: string | null; signatario_cpf: string | null;
   signatario_email: string | null; signatario_telefone: string | null; conteudo_html: string | null; hash_sha256: string | null;
@@ -60,7 +61,7 @@ function SituacaoBadge({ s }: { s: SituacaoContrato }) {
   const cls: Record<string, string> = {
     rascunho: "", enviado: "border-amber-500 text-amber-600", assinado: "bg-emerald-600 text-white hover:bg-emerald-600",
     vigente: "bg-emerald-600 text-white hover:bg-emerald-600", vencendo: "bg-amber-500 text-white hover:bg-amber-500", encerrado: "", cancelado: "",
-    nao_assinado: "border-red-500/60 text-red-700",
+    nao_assinado: "border-red-500/60 text-red-700", aceito_tacito: "bg-sky-600 text-white hover:bg-sky-600",
   };
   return <Badge variant={s === "rascunho" || s === "encerrado" ? "secondary" : s === "cancelado" ? "outline" : s === "enviado" || s === "nao_assinado" ? "outline" : "default"} className={cls[s]}>{STATUS_LABEL[s]}</Badge>;
 }
@@ -151,7 +152,7 @@ function Lista({ gestor }: { gestor: boolean }) {
     <div className="space-y-3">
       <GsystemNaLista gestor={gestor} filtrarGsystem={() => setOrigem("gsystem")} />
       <div className="grid gap-2 grid-cols-2 sm:grid-cols-5">
-        {(["enviado", "vigente", "vencendo", "rascunho", ...(contratos.some((c) => c.status === "nao_assinado") ? ["nao_assinado"] : [])] as SituacaoContrato[]).map((s) => (
+        {(["enviado", "vigente", "vencendo", "rascunho", ...(contratos.some((c) => c.status === "nao_assinado") ? ["nao_assinado"] : []), ...(contratos.some((c) => c.status === "aceito_tacito") ? ["aceito_tacito"] : [])] as SituacaoContrato[]).map((s) => (
           <Card key={s} className="cursor-pointer" onClick={() => setF(f === s ? "all" : s)}>
             <CardContent className="p-3"><div className="text-xs text-muted-foreground">{STATUS_LABEL[s]}</div><div className={`text-2xl font-semibold ${s === "vencendo" && contar(s) ? "text-amber-600" : ""}`}>{contar(s)}</div></CardContent>
           </Card>
@@ -220,7 +221,7 @@ function Lista({ gestor }: { gestor: boolean }) {
             <TableBody>
               {linhas.length === 0 && <TableRow><TableCell colSpan={8} className="text-center text-sm text-muted-foreground py-8">Nenhum contrato.</TableCell></TableRow>}
               {linhas.map((c) => (
-                <TableRow key={c.id} className="cursor-pointer" onClick={() => (c.status === "rascunho" && tipoDoDocumento(c) === "contrato" ? setEditar(c) : setAbrir(c))}>
+                <TableRow key={c.id} className="cursor-pointer" onClick={() => (c.status === "rascunho" && (tipoDoDocumento(c) === "contrato" || ehTermoCiencia(c)) ? setEditar(c) : setAbrir(c))}>
                   <TableCell onClick={(e) => e.stopPropagation()}><Checkbox checked={sel.includes(c.id)} onCheckedChange={(v) => setSel((x) => (v ? [...x, c.id] : x.filter((id) => id !== c.id)))} aria-label={`Marcar contrato ${c.numero}`} /></TableCell>
                   <TableCell>{c.numero}</TableCell>
                   <TableCell className="font-medium">{c.cliente_nome}<div className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}{c.provedor === "autentique" && <Badge variant="outline" className="ml-2 text-[10px]">Autentique</Badge>}{c.provedor === "gsystem" && <Badge variant="outline" className="ml-2 text-[10px]">GSystem</Badge>}{tipoDoDocumento(c) === "termo" && <Badge variant="outline" className="ml-1 text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></TableCell>
@@ -235,7 +236,7 @@ function Lista({ gestor }: { gestor: boolean }) {
           </Table>
         )}
       </Card>
-      {editar && <Editor contrato={editar === "novo" ? null : editar} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
+      {editar && <Editor contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
       {novoTermo && <TermoAnexoDialog documentos={contratos.filter((c) => c.status !== "cancelado")} onClose={() => setNovoTermo(false)} onEnviado={(id) => { setNovoTermo(false); void abrirPorId(id); }} />}
     </div>
@@ -248,7 +249,7 @@ const vazio = (): DadosContrato => ({
   vigencia_meses: 12, vigencia_inicio: hojeSP(), veiculos: [], equipamentos: EQUIPAMENTOS_PADRAO, local: "São José da Lapa, MG",
 });
 
-function Editor({ contrato, onClose, onAbrir }: { contrato: Contrato | null; onClose: () => void; onAbrir: (c: Contrato) => void }) {
+function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | null; todos: Contrato[]; onClose: () => void; onAbrir: (c: Contrato) => void }) {
   const qc = useQueryClient();
   const buscar = useServerFn(buscarClienteGsystem);
   const previa = useServerFn(previaContrato);
@@ -262,6 +263,15 @@ function Editor({ contrato, onClose, onAbrir }: { contrato: Contrato | null; onC
   const [salvando, setSalvando] = useState(false);
   const [preview, setPreview] = useState<{ html: string; faltando: string[] } | null>(null);
   const set = <K extends keyof DadosContrato>(k: K, v: DadosContrato[K]) => setD((p) => ({ ...p, [k]: v }));
+  // Termo de ciência (modelo termo_ciencia): só contratante, contrato citado, local e data.
+  const ciencia = d.modelo === "termo_ciencia";
+  const contratosDoCliente = useMemo(() => todos.filter((x) => soDigitos(x.cliente_documento) === soDigitos(d.cliente_documento) && soDigitos(d.cliente_documento).length >= 11
+    && tipoDoDocumento(x) === "contrato" && !["rascunho", "cancelado"].includes(x.status)), [todos, d.cliente_documento]);
+  useEffect(() => {
+    if (!ciencia || d.contrato_referencia) return;
+    const ref = contratoParaReferencia(todos, d.cliente_documento);
+    if (ref) setD((p) => ({ ...p, contrato_referencia: { id: ref.id, numero: ref.numero, enviado_em: ref.enviado_em } }));
+  }, [ciencia, d.cliente_documento, d.contrato_referencia, todos]);
 
   const doBuscar = async () => {
     if (soDigitos(d.cliente_documento).length < 11) { toast.error("Informe o CPF/CNPJ do cliente."); return; }
@@ -282,11 +292,16 @@ function Editor({ contrato, onClose, onAbrir }: { contrato: Contrato | null; onC
     if (!d.cliente_nome.trim() || soDigitos(d.cliente_documento).length < 11) { toast.error("Informe nome e CPF/CNPJ do cliente."); return null; }
     if (sig.cpf && !isValidCpf(sig.cpf)) { toast.error("CPF do signatário inválido."); return null; }
     setSalvando(true);
+    const extrasCiencia = ciencia ? {
+      tipo_documento: "termo", modelo_termo_nome: NOME_TERMO_CIENCIA, origem_contrato_id: d.contrato_referencia?.id ?? null,
+      vigencia_inicio: null, renovacao_automatica: false, valor_mensal: null, valor_implantacao: null,
+    } : {};
     const row = {
       cliente_nome: d.cliente_nome.trim(), cliente_documento: soDigitos(d.cliente_documento), dados: { ...d, cliente_documento: soDigitos(d.cliente_documento) },
       vigencia_inicio: d.vigencia_inicio || null, vigencia_meses: d.vigencia_meses || 12, renovacao_automatica: renova,
       valor_mensal: num(d.valor_mensalidade), valor_implantacao: num(d.valor_implantacao),
       signatario_nome: sig.nome.trim() || null, signatario_cpf: soDigitos(sig.cpf) || null, signatario_email: sig.email.trim() || null, signatario_telefone: soDigitos(sig.telefone) || null,
+      ...extrasCiencia,
     };
     const q = contrato ? db.from("contratos").update(row).eq("id", contrato.id) : db.from("contratos").insert(row);
     const { data, error } = await q.select(COLS).single();
@@ -313,7 +328,20 @@ function Editor({ contrato, onClose, onAbrir }: { contrato: Contrato | null; onC
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{contrato ? `Contrato nº ${contrato.numero} (rascunho)` : "Novo contrato"}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{contrato ? `${rotuloDocumento(contrato)} (rascunho)` : ciencia ? "Novo termo de ciência" : "Novo contrato"}</DialogTitle></DialogHeader>
+
+        {!contrato && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Label className="text-sm">Documento</Label>
+            <Select value={d.modelo ?? "licenciamento"} onValueChange={(v) => setD((p) => ({ ...p, modelo: v as any, data_documento: v === "termo_ciencia" ? p.data_documento || hojeSP() : p.data_documento }))}>
+              <SelectTrigger className="w-[340px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="licenciamento">Contrato de licenciamento + Termo de Adesão</SelectItem>
+                <SelectItem value="termo_ciencia">{NOME_TERMO_CIENCIA}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
 
         <section className="space-y-3">
           <h3 className="font-semibold text-sm">Contratante</h3>
@@ -328,14 +356,38 @@ function Editor({ contrato, onClose, onAbrir }: { contrato: Contrato | null; onC
             </div>
             {campo("Nome / Razão social", "cliente_nome")}
           </div>
-          {campo("Endereço completo (rua, nº, bairro, cidade/UF, CEP)", "endereco")}
-          {d.tipo_pessoa === "PJ" ? (
+          {!ciencia && campo("Endereço completo (rua, nº, bairro, cidade/UF, CEP)", "endereco")}
+          {ciencia ? null : d.tipo_pessoa === "PJ" ? (
             <div className="grid gap-3 sm:grid-cols-3">{campo("Representante legal", "representante_nome")}{campo("RG do representante", "representante_rg")}{campo("CPF do representante", "representante_cpf")}</div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-3">{campo("Estado civil", "estado_civil")}{campo("Profissão", "profissao")}{campo("RG", "rg")}</div>
           )}
         </section>
 
+        {ciencia && (
+          <section className="space-y-3">
+            <h3 className="font-semibold text-sm">Termo</h3>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-3"><Label>Contrato citado no termo</Label>
+                <Select value={d.contrato_referencia?.id ?? "nenhum"} onValueChange={(v) => {
+                  const x = contratosDoCliente.find((y) => y.id === v);
+                  set("contrato_referencia", x ? { id: x.id, numero: x.numero, enviado_em: x.enviado_em ?? x.created_at } : null);
+                }}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="nenhum">Sem citar contrato (texto genérico)</SelectItem>
+                    {contratosDoCliente.map((x) => <SelectItem key={x.id} value={x.id}>Contrato nº {x.numero} · {STATUS_LABEL[x.status as SituacaoContrato]}{x.enviado_em ? ` · enviado em ${formatDataBR(x.enviado_em.slice(0, 10))}` : ""}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground mt-1">{contratosDoCliente.length ? "O último contrato enviado ao cliente já vem escolhido." : "Nenhum contrato deste CPF/CNPJ na lista de Contratos."} O texto cita o número e a data de envio. Sem assinatura em {PRAZO_CIENCIA_DIAS} dias corridos depois do envio, o termo vira "Aceito tacitamente".</p>
+              </div>
+              <div><Label>Data do termo</Label><Input type="date" value={d.data_documento ?? ""} onChange={(e) => set("data_documento", e.target.value)} /></div>
+              {campo("Local", "local")}
+            </div>
+          </section>
+        )}
+
+        {!ciencia && <>
         <section className="space-y-3">
           <h3 className="font-semibold text-sm">Plano, instalação e vigência</h3>
           <div className="flex flex-wrap gap-4">
@@ -380,6 +432,7 @@ function Editor({ contrato, onClose, onAbrir }: { contrato: Contrato | null; onC
             {campo("E-mail de cobrança", "email_cobranca")}{campo("Local", "local")}
           </div>
         </section>
+        </>}
 
         <section className="space-y-3">
           <h3 className="font-semibold text-sm">Quem assina pelo contratante</h3>
@@ -566,13 +619,20 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
           </CardContent></Card>
         )}
 
+        {ehTermoCiencia(c) && c.enviado_em && (
+          <p className="text-sm text-muted-foreground">
+            Prazo para ressalvas: até {dh(new Date(Date.parse(c.enviado_em) + PRAZO_CIENCIA_DIAS * 86_400_000).toISOString())}
+            {c.status === "aceito_tacito" ? " — passou sem resposta: aceito tacitamente. O cliente ainda pode assinar pelo link." : c.status === "enviado" ? ". Sem assinatura até lá, vira \"Aceito tacitamente\" sozinho." : "."}
+            {(c.dados as DadosContrato)?.contrato_referencia?.numero ? ` Cita o Contrato nº ${(c.dados as DadosContrato).contrato_referencia!.numero}.` : ""}
+          </p>
+        )}
         {(c.status === "enviado" || c.status === "assinado") && c.provedor === "autentique" && (
           <Card><CardContent className="p-3 text-sm space-y-1">
             <div>CONTRATANTE: {c.assinado_em ? `${c.assinatura_nome} em ${dh(c.assinado_em)} (IP ${c.assinatura_ip ?? "—"}${c.assinatura_geo ? `, ${c.assinatura_geo}` : ""})` : "aguardando"}</div>
             <div>CONTRATADA: {c.contratada_assinado_em ? `${c.contratada_assinado_nome} em ${dh(c.contratada_assinado_em)}` : "aguardando (assine pelo e-mail do Autentique)"}</div>
           </CardContent></Card>
         )}
-        {(c.status === "enviado" || c.status === "assinado") && c.provedor === "proprio" && (
+        {(c.status === "enviado" || c.status === "assinado" || c.status === "aceito_tacito") && c.provedor === "proprio" && (
           <Card><CardHeader className="pb-2"><CardTitle className="text-sm">Assinaturas</CardTitle></CardHeader>
             <CardContent className="text-sm space-y-2">
               <div>CONTRATANTE: {c.assinado_em ? `${c.assinatura_nome} em ${dh(c.assinado_em)} (IP ${c.assinatura_ip ?? "—"})` : "aguardando"}</div>
@@ -639,7 +699,7 @@ function Modelos() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Campos disponíveis: {"{{cliente_qualificacao}} {{x:plano_frotas}} {{vigencia_texto}} {{vigencia_inicio_extenso}} {{remuneracao}} {{veiculos}} {{equipamentos}} {{valor_implantacao}} {{valor_mensalidade}} {{email_cobranca}} {{local}} {{data_extenso}} {{assinaturas}}"} e os demais valores do Termo. Linha curta em maiúsculas vira título.
+        Campos disponíveis: {"{{cliente_nome}} {{cliente_documento}} {{contrato_referencia}} {{cliente_qualificacao}} {{x:plano_frotas}} {{vigencia_texto}} {{vigencia_inicio_extenso}} {{remuneracao}} {{veiculos}} {{equipamentos}} {{valor_implantacao}} {{valor_mensalidade}} {{email_cobranca}} {{local}} {{data_extenso}} {{assinaturas}}"} e os demais valores do Termo. Linha curta em maiúsculas vira título.
       </p>
       {modelos.filter((m: any) => (m.tipo ?? "contrato") !== "termo").map((m: any) => (
         <Card key={m.id}>
