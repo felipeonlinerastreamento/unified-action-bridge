@@ -307,6 +307,8 @@ export const EVENTO_LABEL: Record<string, string> = {
   desligado_autentique: "Desligado do contrato do Autentique",
   marcado_assinado: "Marcado como assinado",
   marcado_nao_assinado: "Marcado como sem assinatura",
+  marcado_aguardando: "Voltou para aguardando assinatura",
+  observacao: "Observação",
   ajustado: "Dados do contrato completados",
   pasta: "Pasta alterada",
   categoria: "Categoria alterada",

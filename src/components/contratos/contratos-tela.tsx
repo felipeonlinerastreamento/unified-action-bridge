@@ -36,11 +36,13 @@ import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 import { EQUIPAMENTOS_PADRAO } from "@/lib/contratos-modelos";
 import { AcoesLote } from "./acoes-lote";
+import { AlterarSituacaoDialog } from "./alterar-situacao";
+import { MoverCategoriaDialog } from "./mover-categoria";
 import { ReajustesTab } from "./reajustes-tab";
 import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem } from "./gsystem-tab";
 import { ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
-import { ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
+import { salvarObservacaoContratoFn, ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
 
 const db = supabase as any; // tabelas novas ainda fora dos tipos gerados
@@ -59,6 +61,7 @@ type Contrato = {
   provedor_signatarios?: SignatarioAutentique[] | null; created_by?: string | null;
   pasta?: string | null;
   categoria?: "cliente" | "fornecedor" | null;
+  observacao?: string | null;
   tipo_documento?: "contrato" | "termo" | null; modelo_termo_id?: string | null; modelo_termo_nome?: string | null; origem_contrato_id?: string | null;
 };
 const COLS = "id, numero, status, cliente_nome, cliente_documento, dados, vigencia_inicio, vigencia_meses, renovacao_automatica, valor_mensal, valor_implantacao, signatario_nome, signatario_cpf, signatario_email, signatario_telefone, conteudo_html, hash_sha256, token, enviado_em, visualizado_em, assinado_em, assinatura_nome, assinatura_ip, assinatura_user_agent, assinatura_canal, contratada_assinado_nome, contratada_assinado_em, contratada_ip, testemunhas, cancelado_motivo, created_at, provedor, provedor_documento_id, provedor_link, provedor_verificacao, provedor_sandbox, arquivo_assinado_url, assinatura_geo, provedor_signatarios, created_by, tipo_documento, modelo_termo_id, modelo_termo_nome, origem_contrato_id";
@@ -89,10 +92,12 @@ export function ContratosTela() {
       <Tabs defaultValue="lista">
         <TabsList>
           <TabsTrigger value="lista">Contratos</TabsTrigger>
+          <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
           <TabsTrigger value="reajustes">Reajustes</TabsTrigger>
           {gestor && <TabsTrigger value="modelos">Modelos</TabsTrigger>}
         </TabsList>
-        <TabsContent value="lista" className="mt-4"><Lista gestor={gestor} /></TabsContent>
+        <TabsContent value="lista" className="mt-4"><Lista gestor={gestor} categoria="cliente" /></TabsContent>
+        <TabsContent value="fornecedores" className="mt-4"><Lista gestor={gestor} categoria="fornecedor" /></TabsContent>
         <TabsContent value="reajustes" className="mt-4"><ReajustesTab gestor={gestor} /></TabsContent>
         {gestor && <TabsContent value="modelos" className="mt-4"><Modelos /></TabsContent>}
       </Tabs>
@@ -114,7 +119,8 @@ function FinBadge({ f }: { f?: { status: string; contrato: number | null; realiz
 }
 
 // ------------------------------------------------------------------ lista
-function Lista({ gestor }: { gestor: boolean }) {
+/** Lista de contratos de uma aba: "Contratos" (clientes) ou "Fornecedores". */
+function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | "fornecedor" }) {
   const hoje = hojeSP();
   const [origem, setOrigem] = useState<"all" | "proprio" | "autentique" | "gsystem">("all");
   const [q, setQ] = useState("");
@@ -123,7 +129,6 @@ function Lista({ gestor }: { gestor: boolean }) {
   const [editar, setEditar] = useState<Contrato | "novo" | null>(null);
   const [abrir, setAbrir] = useState<Contrato | null>(null);
   const [pasta, setPasta] = useState("all");
-  const [cat, setCat] = useState<"all" | "cliente" | "fornecedor">("all");
   const [tipoDoc, setTipoDoc] = useState<"all" | "contrato" | "termo">("all");
   const [statusCli, setStatusCli] = useState<"all" | "Ativo" | "Inativo" | "Sem cadastro">("all");
   // Status do cliente (ativo/inativo) pelo cadastro de Empresas, que segue a situação no GSystem.
@@ -145,7 +150,7 @@ function Lista({ gestor }: { gestor: boolean }) {
   const [emMassa, setEmMassa] = useState(false);
   const qcLista = useQueryClient();
   const abrirPorId = async (id: string) => {
-    const { data } = await db.from("contratos").select(`${COLS}, pasta, categoria`).eq("id", id).maybeSingle();
+    const { data } = await db.from("contratos").select(`${COLS}, pasta, categoria, observacao`).eq("id", id).maybeSingle();
     qcLista.invalidateQueries({ queryKey: ["contratos"] });
     if (data) setAbrir(data as Contrato);
   };
@@ -158,18 +163,18 @@ function Lista({ gestor }: { gestor: boolean }) {
     queryKey: ["contratos"],
     queryFn: async () => {
       // A coluna "pasta" vem da migração 0061; sem ela a lista continua funcionando.
-      let r = await db.from("contratos").select(`${COLS}, pasta, categoria`).order("numero", { ascending: false }).limit(2000);
+      let r = await db.from("contratos").select(`${COLS}, pasta, categoria, observacao`).order("numero", { ascending: false }).limit(2000);
       if (r.error) r = await db.from("contratos").select(COLS).order("numero", { ascending: false }).limit(2000);
       return (r.data || []) as Contrato[];
     },
   });
   // Documento do GSystem ligado a um contrato do Autentique (o mesmo documento) não aparece de novo.
-  const visiveis = useMemo(() => contratos.filter((c) => !ehCopiaLigada(c)), [contratos]);
+  const daAba = useMemo(() => contratos.filter((c) => (c.categoria ?? "cliente") === categoria), [contratos, categoria]);
+  const visiveis = useMemo(() => daAba.filter((c) => !ehCopiaLigada(c)), [daAba]);
   const doAutentique = useMemo(() => contratos.filter((c) => c.provedor === "autentique" && c.status !== "cancelado"), [contratos]);
   const linhas = useMemo(() => visiveis.filter((c) => {
     const s = situacao(c, hoje);
     if (f === "__pendentes" ? !ehPendente(s) : f === "__assinados" ? !ASSINADOS.includes(s) : f !== "all" && s !== f) return false;
-    if (cat !== "all" && (c.categoria ?? "cliente") !== cat) return false;
     if (tipoDoc !== "all" && tipoDoDocumento(c) !== tipoDoc) return false;
     if (origem !== "all" && (c.provedor ?? "proprio") !== origem) return false;
     if (statusCli !== "all" && statusClienteDoContrato(c.cliente_documento, mapaCli ?? new Map()) !== statusCli) return false;
@@ -177,7 +182,7 @@ function Lista({ gestor }: { gestor: boolean }) {
     if (pasta === "sem" ? !!c.pasta : pasta !== "all" && c.pasta !== pasta) return false;
     const t = q.trim().toLowerCase();
     return !t || `${c.numero} ${c.cliente_nome} ${c.cliente_documento} ${c.modelo_termo_nome ?? ""}`.toLowerCase().includes(t);
-  }), [visiveis, q, f, hoje, pasta, cat, tipoDoc, origem, statusCli, mapaCli, soDivergentes, finPor]);
+  }), [visiveis, q, f, hoje, pasta, tipoDoc, origem, statusCli, mapaCli, soDivergentes, finPor]);
   const ORIGEM: Record<string, string> = { proprio: "Assinatura própria", autentique: "Autentique", gsystem: "GSystem" };
   const colunas = useMemo<TableColumn<Contrato>[]>(() => [
     { id: "numero", label: "Nº", value: (c) => c.numero, kind: "number" },
@@ -189,6 +194,7 @@ function Lista({ gestor }: { gestor: boolean }) {
     { id: "origem", label: "Origem", value: (c) => ORIGEM[c.provedor ?? "proprio"] ?? c.provedor },
     { id: "categoria", label: "Categoria", value: (c) => (c.categoria === "fornecedor" ? "Fornecedor" : "Cliente"), defaultVisible: false },
     { id: "pasta", label: "Pasta", value: (c) => c.pasta ?? "", defaultVisible: false },
+    { id: "observacao", label: "Observação", value: (c) => c.observacao ?? "", defaultVisible: categoria === "fornecedor" },
     { id: "vigencia_inicio", label: "Início da vigência", value: (c) => c.vigencia_inicio ?? "", kind: "date" },
     { id: "vigencia_fim", label: "Fim da vigência", value: (c) => (c.vigencia_inicio ? fimVigencia(c.vigencia_inicio, c.vigencia_meses, c.renovacao_automatica, hoje) : ""), kind: "date" },
     { id: "enviado", label: "Enviado", value: (c) => (c.enviado_em ? c.enviado_em.slice(0, 10) : ""), kind: "date" },
@@ -196,9 +202,9 @@ function Lista({ gestor }: { gestor: boolean }) {
     ...(fin?.permitido ? [{ id: "financeiro", label: "Financeiro", value: (c: Contrato) => finPor[c.id]?.status ?? "" }] : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [mapaCli, hoje, fin?.permitido, finPor]);
-  const tabela = useTableColumns("contratos-lista", colunas, linhas);
+  const tabela = useTableColumns(`contratos-lista-${categoria}`, colunas, linhas);
   const filtradas = tabela.filteredRows as Contrato[];
-  const pag = usePagination(filtradas, { storageKey: "contratos-lista", resetKeys: [q, f, pasta, cat, tipoDoc, origem, statusCli, soDivergentes, tabela.filters] });
+  const pag = usePagination(filtradas, { storageKey: `contratos-lista-${categoria}`, resetKeys: [q, f, pasta, tipoDoc, origem, statusCli, soDivergentes, tabela.filters] });
   const pastas = useMemo(() => [...new Set(contratos.map((c) => c.pasta).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b, "pt-BR")), [contratos]);
   const todosMarcados = filtradas.length > 0 && filtradas.every((c) => sel.includes(c.id));
   const contar = (s: SituacaoContrato) => visiveis.filter((c) => situacao(c, hoje) === s).length;
@@ -229,6 +235,7 @@ function Lista({ gestor }: { gestor: boolean }) {
       case "financeiro": return <FinBadge f={finPor[c.id]} />;
       case "categoria": return c.categoria === "fornecedor" ? "Fornecedor" : "Cliente";
       case "pasta": return c.pasta ?? "—";
+      case "observacao": return <span className="text-xs whitespace-normal line-clamp-2 max-w-[280px] inline-block" title={c.observacao ?? ""}>{c.observacao || "—"}</span>;
       default: return String(colunas.find((x) => x.id === id)?.value(c) ?? "");
     }
   };
@@ -260,34 +267,26 @@ function Lista({ gestor }: { gestor: boolean }) {
           <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Contratos e termos</SelectItem>
-            <SelectItem value="contrato">Contratos ({contratos.filter((c) => tipoDoDocumento(c) === "contrato").length})</SelectItem>
-            <SelectItem value="termo">Termos ({contratos.filter((c) => tipoDoDocumento(c) === "termo").length})</SelectItem>
+            <SelectItem value="contrato">Contratos ({daAba.filter((c) => tipoDoDocumento(c) === "contrato").length})</SelectItem>
+            <SelectItem value="termo">Termos ({daAba.filter((c) => tipoDoDocumento(c) === "termo").length})</SelectItem>
           </SelectContent>
         </Select>
         <Select value={origem} onValueChange={(v) => setOrigem(v as any)}>
           <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todas as origens</SelectItem>
-            <SelectItem value="proprio">Assinatura própria ({contratos.filter((c) => (c.provedor ?? "proprio") === "proprio").length})</SelectItem>
-            <SelectItem value="autentique">Autentique ({contratos.filter((c) => c.provedor === "autentique").length})</SelectItem>
-            <SelectItem value="gsystem">GSystem ({contratos.filter((c) => c.provedor === "gsystem").length})</SelectItem>
+            <SelectItem value="proprio">Assinatura própria ({daAba.filter((c) => (c.provedor ?? "proprio") === "proprio").length})</SelectItem>
+            <SelectItem value="autentique">Autentique ({daAba.filter((c) => c.provedor === "autentique").length})</SelectItem>
+            <SelectItem value="gsystem">GSystem ({daAba.filter((c) => c.provedor === "gsystem").length})</SelectItem>
           </SelectContent>
         </Select>
         <Select value={statusCli} onValueChange={(v) => setStatusCli(v as any)}>
           <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Cliente ativo e inativo</SelectItem>
-            <SelectItem value="Ativo">Cliente ativo ({contratos.filter((c) => statusDe(c) === "Ativo").length})</SelectItem>
-            <SelectItem value="Inativo">Cliente inativo ({contratos.filter((c) => statusDe(c) === "Inativo").length})</SelectItem>
-            <SelectItem value="Sem cadastro">Sem cadastro em Empresas ({contratos.filter((c) => statusDe(c) === "Sem cadastro").length})</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={cat} onValueChange={(v) => setCat(v as any)}>
-          <SelectTrigger className="w-[170px]"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Clientes e fornecedores</SelectItem>
-            <SelectItem value="cliente">Contratos com clientes ({contratos.filter((c) => (c.categoria ?? "cliente") === "cliente").length})</SelectItem>
-            <SelectItem value="fornecedor">Contratos com fornecedores ({contratos.filter((c) => c.categoria === "fornecedor").length})</SelectItem>
+            <SelectItem value="Ativo">Cliente ativo ({daAba.filter((c) => statusDe(c) === "Ativo").length})</SelectItem>
+            <SelectItem value="Inativo">Cliente inativo ({daAba.filter((c) => statusDe(c) === "Inativo").length})</SelectItem>
+            <SelectItem value="Sem cadastro">Sem cadastro em Empresas ({daAba.filter((c) => statusDe(c) === "Sem cadastro").length})</SelectItem>
           </SelectContent>
         </Select>
         {pastas.length > 0 && (
@@ -334,7 +333,7 @@ function Lista({ gestor }: { gestor: boolean }) {
           </>
         )}
       </Card>
-      {editar && <Editor contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
+      {editar && <Editor categoria={categoria} contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
       {emMassa && <GerarEmMassaDialog onClose={() => setEmMassa(false)} />}
       {novoTermo && <TermoAnexoDialog documentos={contratos.filter((c) => c.status !== "cancelado")} onClose={() => setNovoTermo(false)} onEnviado={(id) => { setNovoTermo(false); void abrirPorId(id); }} />}
@@ -348,7 +347,7 @@ const vazio = (): DadosContrato => ({
   vigencia_meses: 12, vigencia_inicio: hojeSP(), veiculos: [], equipamentos: EQUIPAMENTOS_PADRAO, local: "São José da Lapa, MG",
 });
 
-function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | null; todos: Contrato[]; onClose: () => void; onAbrir: (c: Contrato) => void }) {
+function Editor({ contrato, todos, onClose, onAbrir, categoria = "cliente" }: { contrato: Contrato | null; todos: Contrato[]; onClose: () => void; onAbrir: (c: Contrato) => void; categoria?: "cliente" | "fornecedor" }) {
   const qc = useQueryClient();
   const buscar = useServerFn(buscarClienteGsystem);
   const previa = useServerFn(previaContrato);
@@ -421,7 +420,8 @@ function Editor({ contrato, todos, onClose, onAbrir }: { contrato: Contrato | nu
       signatario_nome: sig.nome.trim() || null, signatario_cpf: soDigitos(sig.cpf) || null, signatario_email: sig.email.trim() || null, signatario_telefone: soDigitos(sig.telefone) || null,
       ...extrasCiencia,
     };
-    const q = contrato ? db.from("contratos").update(row).eq("id", contrato.id) : db.from("contratos").insert(row);
+    // Criado na aba Fornecedores já nasce como contrato de fornecedor.
+    const q = contrato ? db.from("contratos").update(row).eq("id", contrato.id) : db.from("contratos").insert(categoria === "fornecedor" ? { ...row, categoria } : row);
     const { data, error } = await q.select(COLS).single();
     setSalvando(false);
     if (error) { toast.error(error.message); return null; }
@@ -621,7 +621,7 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
   const hoje = hojeSP();
   const { data: c = contrato, refetch } = useQuery({
     queryKey: ["contrato", contrato.id],
-    queryFn: async () => (await db.from("contratos").select(COLS).eq("id", contrato.id).single()).data as Contrato,
+    queryFn: async () => { const r = await db.from("contratos").select(`${COLS}, categoria, observacao`).eq("id", contrato.id).single(); return (r.error ? (await db.from("contratos").select(COLS).eq("id", contrato.id).single()).data : r.data) as Contrato; },
     initialData: contrato,
   });
   const { data: eventos = [], refetch: refEv } = useQuery({
@@ -672,6 +672,14 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
     setOcupado(true);
     try { await assinar({ data: { id: c.id, papel, cpf: cpfTest } }); toast.success("Assinatura registrada."); atualizar(); }
     catch (e: any) { toast.error(e?.message ?? "Falha."); } finally { setOcupado(false); }
+  };
+  const [altSit, setAltSit] = useState(false);
+  const [mover, setMover] = useState(false);
+  const salvarObsFn = useServerFn(salvarObservacaoContratoFn);
+  const [obsEd, setObsEd] = useState<string | null>(null);
+  const salvarObs = async () => {
+    try { await salvarObsFn({ data: { id: c.id, observacao: obsEd ?? "" } }); toast.success("Observação salva."); setObsEd(null); atualizar(); }
+    catch (e: any) { toast.error(e?.message ?? "Falha ao salvar."); }
   };
   const doCancelar = async () => {
     const motivo = prompt("Motivo do cancelamento:");
@@ -798,7 +806,24 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
           ))}
         </div>
 
+        <div className="rounded-md border p-2 text-sm space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">Observação</span>
+            <Badge variant="outline" className={c.categoria === "fornecedor" ? "text-[10px] border-violet-500/50 text-violet-700" : "text-[10px]"}>{c.categoria === "fornecedor" ? "Aba Fornecedores" : "Aba Contratos"}</Badge>
+            {obsEd === null && <Button size="sm" variant="ghost" className="ml-auto h-7" onClick={() => setObsEd(c.observacao ?? "")}><PenLine className="h-3.5 w-3.5 mr-1" />{c.observacao ? "Editar" : "Adicionar"}</Button>}
+          </div>
+          {obsEd === null ? <p className="whitespace-pre-wrap">{c.observacao || <span className="text-muted-foreground">—</span>}</p> : (
+            <div className="space-y-2">
+              <Textarea rows={3} value={obsEd} onChange={(e) => setObsEd(e.target.value)} />
+              <div className="flex gap-2 justify-end"><Button size="sm" variant="outline" onClick={() => setObsEd(null)}>Desistir</Button><Button size="sm" onClick={() => void salvarObs()}>Salvar observação</Button></div>
+            </div>
+          )}
+        </div>
+        {mover && <MoverCategoriaDialog ids={[c.id]} para={c.categoria === "fornecedor" ? "cliente" : "fornecedor"} observacaoInicial={c.observacao ?? ""} onClose={() => setMover(false)} onFeito={atualizar} />}
+        {altSit && <AlterarSituacaoDialog contratos={[c]} onClose={() => setAltSit(false)} onFeito={atualizar} />}
         <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={() => setMover(true)}>{c.categoria === "fornecedor" ? "Mover para Contratos" : "Mover para Fornecedores"}</Button>
+          {c.status !== "cancelado" && c.status !== "rascunho" && <Button variant="outline" onClick={() => setAltSit(true)}>Alterar situação</Button>}
           {c.status !== "cancelado" && c.status !== "rascunho" && <Button variant="ghost" className="text-destructive mr-auto" onClick={doCancelar}><Ban className="h-4 w-4 mr-1" />Cancelar {ehTermo ? "termo" : "contrato"}</Button>}
           {c.status !== "cancelado" && onAbrirId && <Button variant="outline" onClick={() => setNovoTermo(true)}><FileSignature className="h-4 w-4 mr-1" />Anexar termo para assinatura</Button>}
           {c.conteudo_html && <Button variant="outline" onClick={imprimir}><Printer className="h-4 w-4 mr-1" />Imprimir / PDF</Button>}

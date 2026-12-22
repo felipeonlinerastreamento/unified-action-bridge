@@ -12,44 +12,24 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { categorizarContratos, moverContratosPasta, pastasContratos, reenviarContratosLote, sincronizarPendentesAutentiqueFn } from "@/lib/contratos.functions";
-import { marcarAssinaturaGsystemFn } from "@/lib/contratos-gsystem.functions";
+import { moverContratosPasta, pastasContratos, reenviarContratosLote, sincronizarPendentesAutentiqueFn } from "@/lib/contratos.functions";
+import { AlterarSituacaoDialog } from "./alterar-situacao";
+import { MoverCategoriaDialog } from "./mover-categoria";
 
-type Sel = { id: string; numero: number; status: string; provedor: string; pasta?: string | null; signatario_email: string | null; signatario_telefone: string | null };
+type Sel = { id: string; numero: number; status: string; provedor: string; pasta?: string | null; signatario_email: string | null; signatario_telefone: string | null; enviado_em?: string | null; token?: string | null; provedor_documento_id?: string | null; tipo_documento?: string | null; vigencia_inicio?: string | null; dados?: any };
 type Modo = "autentique" | "whatsapp" | "email" | "whatsapp_email";
 
 /** Barra que aparece ao marcar contratos na lista: reenviar para assinatura, mover de pasta e atualizar do Autentique. */
 export function AcoesLote({ selecionados, pastasLocais, onLimpar }: { selecionados: Sel[]; pastasLocais: string[]; onLimpar: () => void }) {
   const qc = useQueryClient();
-  const [dlg, setDlg] = useState<"reenviar" | "pasta" | null>(null);
+  const [dlg, setDlg] = useState<"reenviar" | "pasta" | "situacao" | "cliente" | "fornecedor" | null>(null);
   const sincronizar = useServerFn(sincronizarPendentesAutentiqueFn);
-  const categorizar = useServerFn(categorizarContratos);
   const pdfFn = useServerFn(pdfContratoFn);
-  const marcarFn = useServerFn(marcarAssinaturaGsystemFn);
-  const [marcando, setMarcando] = useState(false);
   const [baixando, setBaixando] = useState<string | null>(null);
   const [sinc, setSinc] = useState(false);
   if (!selecionados.length) return null;
   const pendentes = selecionados.filter((c) => c.status === "enviado");
   const doAutentique = selecionados.filter((c) => c.provedor === "autentique");
-  const doGsystem = selecionados.filter((c) => c.provedor === "gsystem" && (c.status === "assinado" || c.status === "nao_assinado"));
-
-  /** Contratos trazidos do GSystem (assinados fora do sistema): marca vários como assinados ou sem assinatura. */
-  const marcarGsystem = async (assinado: boolean) => {
-    const alvo = doGsystem.filter((c) => c.status !== (assinado ? "assinado" : "nao_assinado"));
-    if (!alvo.length) { toast.info(assinado ? "Os marcados do GSystem já estão como assinados." : "Os marcados do GSystem já estão sem assinatura."); return; }
-    setMarcando(true);
-    let ok = 0;
-    const falhas: string[] = [];
-    try {
-      for (const c of alvo) {
-        try { await marcarFn({ data: { id: c.id, assinado } }); ok++; } catch (e: any) { falhas.push(`nº ${c.numero}: ${e?.message ?? e}`); }
-      }
-      if (ok) toast.success(`${ok} documento(s) do GSystem marcado(s) como ${assinado ? "assinado(s)" : "sem assinatura"}.`);
-      if (falhas.length) toast.error(falhas.slice(0, 3).join(" · "));
-    } finally { setMarcando(false); qc.invalidateQueries({ queryKey: ["contratos"] }); }
-  };
-
   const atualizar = async () => {
     setSinc(true);
     try {
@@ -91,14 +71,7 @@ export function AcoesLote({ selecionados, pastasLocais, onLimpar }: { selecionad
     finally { setBaixando(null); }
   };
 
-  const marcar = async (categoria: "cliente" | "fornecedor") => {
-    try {
-      const r: any = await categorizar({ data: { ids: selecionados.map((c) => c.id), categoria } });
-      toast.success(`${r.alterados} contrato(s) marcado(s) como ${categoria === "fornecedor" ? "fornecedor" : "cliente"}.`);
-      qc.invalidateQueries({ queryKey: ["contratos"] });
-      onLimpar();
-    } catch (e: any) { toast.error(e?.message ?? "Falha ao categorizar."); }
-  };
+
 
   return (
     <>
@@ -109,10 +82,10 @@ export function AcoesLote({ selecionados, pastasLocais, onLimpar }: { selecionad
             <Send className="h-4 w-4 mr-1" />Reenviar para assinatura{pendentes.length !== selecionados.length ? ` (${pendentes.length})` : ""}
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm" variant="outline"><Tags className="h-4 w-4 mr-1" />Categoria</Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="sm" variant="outline"><Tags className="h-4 w-4 mr-1" />Mover de aba</Button></DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem onClick={() => marcar("cliente")}>Contrato com cliente</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => marcar("fornecedor")}>Contrato com fornecedor</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDlg("fornecedor")}>Mover para Fornecedores…</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDlg("cliente")}>Mover para Contratos (clientes)…</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button size="sm" variant="outline" onClick={baixar} disabled={!!baixando}>{baixando ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Download className="h-4 w-4 mr-1" />}{baixando ? `Baixando ${baixando}` : "Baixar PDFs"}</Button>
@@ -120,19 +93,13 @@ export function AcoesLote({ selecionados, pastasLocais, onLimpar }: { selecionad
           {doAutentique.length > 0 && (
             <Button size="sm" variant="outline" onClick={atualizar} disabled={sinc}>{sinc ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}Atualizar do Autentique</Button>
           )}
-          {doGsystem.length > 0 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button size="sm" variant="outline" disabled={marcando}>{marcando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Assinatura (GSystem: {doGsystem.length})</Button></DropdownMenuTrigger>
-              <DropdownMenuContent>
-                <DropdownMenuItem onClick={() => void marcarGsystem(true)}>Marcar como assinado (assinado fora do sistema)</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void marcarGsystem(false)}>Marcar como sem assinatura</DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+          <Button size="sm" variant="outline" onClick={() => setDlg("situacao")}>Alterar situação</Button>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={onLimpar}><X className="h-4 w-4 mr-1" />Limpar seleção</Button>
         </CardContent>
       </Card>
       {dlg === "reenviar" && <ReenviarDialog contratos={pendentes} onClose={() => setDlg(null)} onFeito={() => { qc.invalidateQueries({ queryKey: ["contratos"] }); onLimpar(); }} />}
+      {(dlg === "cliente" || dlg === "fornecedor") && <MoverCategoriaDialog ids={selecionados.map((c) => c.id)} para={dlg} onClose={() => setDlg(null)} onFeito={onLimpar} />}
+      {dlg === "situacao" && <AlterarSituacaoDialog contratos={selecionados} onClose={() => setDlg(null)} onFeito={onLimpar} />}
       {dlg === "pasta" && <PastaDialog contratos={selecionados} pastasLocais={pastasLocais} onClose={() => setDlg(null)} onFeito={() => { qc.invalidateQueries({ queryKey: ["contratos"] }); onLimpar(); }} />}
     </>
   );
