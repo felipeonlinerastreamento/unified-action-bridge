@@ -82,6 +82,40 @@ const COLS_EMPRESAS: TableColumn<EmpresaContrato>[] = [
   { id: "contatos", label: "Contatos com canal", value: (e) => contatosDaEmpresa(e).length, kind: "number" },
 ];
 
+/**
+ * Campo "Nome / Razão social" que completa pelo cadastro de Empresas: ao digitar o início do nome (ou o CPF/CNPJ),
+ * mostra as empresas e, ao escolher, preenche o resto (onEscolher). Digitar livre continua valendo.
+ */
+export function NomeComEmpresas({ valor, onChange, onEscolher }: { valor: string; onChange: (v: string) => void; onEscolher: (e: EmpresaContrato) => void }) {
+  const q = useEmpresas();
+  const [aberto, setAberto] = useState(false);
+  const achadas = useMemo(() => {
+    const t = valor.trim();
+    if (!aberto || t.length < 2) return [];
+    const lista = (q.data ?? []).filter((e) => empresaCombina(e, t));
+    const comeca = (e: EmpresaContrato) => e.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().startsWith(t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase());
+    return lista.sort((a, b) => Number(comeca(b)) - Number(comeca(a)) || a.name.localeCompare(b.name, "pt-BR")).slice(0, 8);
+  }, [q.data, valor, aberto]);
+  return (
+    <div className="relative">
+      <Label>Nome / Razão social</Label>
+      <Input value={valor} placeholder="Comece a digitar: completa pelo cadastro de Empresas"
+        onChange={(e) => { onChange(e.target.value); setAberto(true); }}
+        onFocus={() => setAberto(true)} onBlur={() => setTimeout(() => setAberto(false), 150)} />
+      {achadas.length > 0 && (
+        <div className="absolute z-50 mt-1 w-full min-w-[320px] rounded-md border bg-popover shadow-md max-h-72 overflow-y-auto">
+          {achadas.map((e) => (
+            <button key={e.id} type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted" onMouseDown={(ev) => ev.preventDefault()} onClick={() => { onEscolher(e); setAberto(false); }}>
+              <span className="font-medium">{e.name}</span>
+              <span className="block text-xs text-muted-foreground">{e.cnpj ? formatarDoc(e.cnpj) : "sem CPF/CNPJ"}{e.is_active === false ? " · inativa" : ""} · {contatosDaEmpresa(e).length} contato(s)</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type Resultado = { companyId: string; nome: string; id: string | null; numero: number | null; status: string; enviados: string[]; erros: string[] };
 
 const COLS_RESULTADO: TableColumn<Resultado>[] = [

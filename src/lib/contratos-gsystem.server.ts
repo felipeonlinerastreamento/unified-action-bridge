@@ -219,7 +219,7 @@ export async function importarContratosGsystem(opts: { escaneadoComoAssinado: bo
     if (status === "assinado") assinados++; else naoAssinados++;
     const termo = a.tipo === "aditivo" || a.tipo === "termo";
     novos.push({
-      status, cliente_nome: c.nome, cliente_documento: soDigitos(c.documento), categoria: "cliente", pasta: "GSystem",
+      status, cliente_nome: c.nome, cliente_documento: soDigitos(c.documento), categoria: "cliente", pasta: null,
       tipo_documento: termo ? "termo" : "contrato", modelo_termo_nome: termo ? a.nome : null,
       provedor: "gsystem", provedor_documento_id: String(a.codigo), arquivo_assinado_url: a.url,
       assinado_em: status === "assinado" ? a.data_anexo : null, assinatura_canal: status === "assinado" ? "gsystem" : null,

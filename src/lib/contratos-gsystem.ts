@@ -36,9 +36,11 @@ export function tipoDoAnexo(nome: string, observacao?: string | null): TipoAnexo
   const t = `${n} ${norm(observacao)}`;
   if (/\b(distrato|rescisao|rescisorio|cancelamento)\b/.test(t)) return "distrato";
   if (/\b(contrato social|alteracao contratual|consolidacao contratual|constituicao|estatuto|cartao cnpj|procuracao)\b/.test(n)) return "documento_empresa";
-  // E-mail sobre a minuta, certificado de conformidade do Autentique (cópia do contrato assinado) e contrato do
-  // próprio cliente com terceiros (locação de veículo) não são o contrato de serviço com a empresa.
-  if (/^(e ?mail|email)\b|\bconformidade\b|\blocacao de veiculo/.test(n)) return "outro";
+  // E-mail sobre a minuta e contrato do próprio cliente com terceiros (locação de veículo) não são o contrato de
+  // serviço com a empresa. Certificado de conformidade só fica de fora quando o nome não diz que é o contrato:
+  // "Contrato X (autenticado) [conformidade]" é a via assinada fora do nosso fluxo (Felipe, 22/12/2026).
+  if (/^(e ?mail|email)\b|\blocacao de veiculo/.test(n)) return "outro";
+  if (/\bconformidade\b/.test(n) && !/^contrato\b/.test(n)) return "outro";
   if (/\b(proposta|orcamento)\b/.test(n)) return "proposta";
   if (/\b(aditivo|adendo)\b/.test(n)) return "aditivo";
   if (/\badesao\b/.test(n)) return "adesao";
