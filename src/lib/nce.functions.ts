@@ -66,7 +66,7 @@ export const salvarCredenciais1nce = createServerFn({ method: "POST" })
     if (!(await papel(supabase, userId)).admin) throw new Error("Só administradores podem alterar as credenciais da 1NCE.");
     const db = await adminDb();
     const apagar = !data.clientId && !data.clientSecret;
-    if (!apagar && (!data.clientId || !data.clientSecret)) throw new Error("Informe o Client ID e o Client Secret.");
+    if (!apagar && (!data.clientId || !data.clientSecret)) throw new Error("Informe o usuário e a senha da API da 1NCE.");
     for (const [chave, valor] of [["NCE_CLIENT_ID", data.clientId], ["NCE_CLIENT_SECRET", data.clientSecret]] as const) {
       const { error } = apagar
         ? await db.from("integracoes_segredos").delete().eq("chave", chave)
