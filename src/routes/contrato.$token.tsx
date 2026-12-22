@@ -73,7 +73,8 @@ function Contrato({ token }: { token: string }) {
     const entrar = async (e: React.FormEvent) => {
       e.preventDefault();
       setErro(null);
-      if (!isValidCpf(cpf)) { setErro("Informe um CPF válido."); return; }
+      const digitos = cpf.replace(/\D/g, "");
+      if (gate.pede === "cnpj" ? digitos.length !== 14 : !isValidCpf(cpf)) { setErro(gate.pede === "cnpj" ? "Informe o CNPJ completo." : "Informe um CPF válido."); return; }
       setCarregando(true);
       try { setDoc(await abrir({ data: { token, cpf } })); } catch (err: any) { setErro(err?.message ?? "Não foi possível abrir."); }
       finally { setCarregando(false); }
@@ -83,8 +84,10 @@ function Contrato({ token }: { token: string }) {
         <form onSubmit={entrar} className="max-w-md mx-auto bg-background rounded-lg border p-6 space-y-4">
           {cabecalho}
           <h1 className="text-lg font-semibold">{gate.termo ? "Termo" : "Contrato"} para assinatura eletrônica</h1>
-          <p className="text-sm text-muted-foreground">Para ver o {gate.termo ? "termo" : "contrato"}, informe o CPF do responsável pela assinatura.</p>
-          <div><Label>CPF</Label><Input inputMode="numeric" value={cpf} onChange={(e) => setCpf(formatCpf(e.target.value))} placeholder="000.000.000-00" /></div>
+          <p className="text-sm text-muted-foreground">Para ver o {gate.termo ? "termo" : "contrato"}, informe {gate.doCliente ? `o ${gate.pede === "cnpj" ? "CNPJ" : "CPF"} do cliente (${gate.cliente})` : "o CPF do responsável pela assinatura"}.</p>
+          <div><Label>{gate.pede === "cnpj" ? "CNPJ" : "CPF"}</Label><Input inputMode="numeric" value={cpf}
+            onChange={(e) => setCpf(gate.pede === "cnpj" ? formatarCnpjDigitado(e.target.value) : formatCpf(e.target.value))}
+            placeholder={gate.pede === "cnpj" ? "00.000.000/0000-00" : "000.000.000-00"} /></div>
           {erro && <p className="text-sm text-destructive">{erro}</p>}
           <Button type="submit" className="w-full" disabled={carregando}>{carregando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Abrir {gate.termo ? "termo" : "contrato"}</Button>
         </form>
@@ -168,4 +171,10 @@ function Assinar({ token, cpf, doc, onAssinado }: { token: string; cpf: string; 
       <p className="text-[11px] text-muted-foreground">Registramos data, hora, IP, navegador, CPF e o código confirmado como prova da assinatura.</p>
     </div>
   );
+}
+
+/** Máscara do CNPJ enquanto digita. */
+function formatarCnpjDigitado(v: string): string {
+  const d = v.replace(/\D/g, "").slice(0, 14);
+  return d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
 }

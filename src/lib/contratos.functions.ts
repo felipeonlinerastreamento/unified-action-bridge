@@ -9,7 +9,7 @@ import { getRequestHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
-  montarDocumento, montarTermoCiencia, ehTermoCiencia, NOME_TERMO_CIENCIA, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
+  montarDocumento, montarTermoCiencia, conferirIdentificacao, contratoParaReferencia, ehTermoCiencia, NOME_TERMO_CIENCIA, rotuloDocumento, rotuloNaFrase, tipoDoDocumento, soDigitos, mascararCpf, mascararDestino, gerarCodigo, formatarDoc, dataExtenso,
   MAX_TENTATIVAS_CODIGO, VALIDADE_CODIGO_MIN, type DadosContrato,
 } from "@/lib/contratos";
 import { MODELO_CONTRATO_LICENCIAMENTO, MODELO_TERMO_ADESAO, MODELO_TERMO_CIENCIA } from "@/lib/contratos-modelos";
@@ -235,8 +235,13 @@ export const buscarClienteGsystem = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ documento: z.string().min(11).max(20) }).parse(d))
   .handler(async ({ data, context }) => {
     await assertContratos((context as any).supabase);
+    return dadosClienteGsystem(data.documento);
+  });
+
+/** Nome, contato, endereço e veículos do cliente no GSystem pelo CPF/CNPJ (usado no editor e na geração em massa). */
+async function dadosClienteGsystem(documento: string) {
     const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
-    const doc = soDigitos(data.documento);
+    const doc = soDigitos(documento);
     const pick = (o: any, ks: string[]) => { for (const k of ks) { const v = o?.[k]; if (v != null && String(v).trim()) return String(v).trim(); } return ""; };
     let cli: any = null;
     try { const r = await gsystemApiFetch(`/clientes/${encodeURIComponent(doc)}`); cli = Array.isArray(r) ? r[0] : r?.Items?.[0] ?? r; } catch { /* não encontrado */ }
@@ -281,7 +286,7 @@ export const buscarClienteGsystem = createServerFn({ method: "POST" })
         marca: pick(v, ["Marca", "marca", "Fabricante"]), modelo: pick(v, ["Modelo", "modelo"]), ano: pick(v, ["AnoModelo", "Ano", "AnoFabricacao"]),
       })).filter((v) => v.placa),
     };
-  });
+}
 
 /** Congela o texto, gera o hash e envia o link (WhatsApp e/ou e-mail). Também serve para reenviar. */
 export const enviarContrato = createServerFn({ method: "POST" })
@@ -293,9 +298,20 @@ export const enviarContrato = createServerFn({ method: "POST" })
     const admin = await adminDb();
     const { data: c } = await admin.from("contratos").select("*").eq("id", data.id).maybeSingle();
     if (!c) throw new Error("Contrato não encontrado.");
+    return enviarContratoCore(admin, c, { whatsapp: data.whatsapp, email: data.email }, userId);
+  });
+
+/**
+ * Congela o texto (se rascunho), grava o hash e manda o link ao signatário; `extras` recebem o mesmo link.
+ * Sem CPF do signatário, o link abre com o CPF/CNPJ do cliente (contatos vindos de Empresas não têm CPF).
+ */
+async function enviarContratoCore(admin: Admin, c: any, data: { whatsapp: boolean; email: boolean }, userId: string | null,
+  extras: { nome: string; telefone?: string | null; email?: string | null }[] = []) {
     if (c.status === "assinado" || c.status === "cancelado" || c.status === "aceito_tacito") throw new Error("Este documento já foi assinado, aceito ou cancelado.");
     if (c.provedor === "autentique") throw new Error("Este contrato está no Autentique: use o link do Autentique.");
-    if (!c.signatario_nome || !isValidCpf(c.signatario_cpf)) throw new Error("Informe nome e CPF válido do signatário.");
+    if (!c.signatario_nome) throw new Error("Informe o nome de quem assina.");
+    if (c.signatario_cpf && !isValidCpf(c.signatario_cpf)) throw new Error("CPF do signatário inválido.");
+    if (!c.signatario_cpf && ![11, 14].includes(soDigitos(c.cliente_documento).length)) throw new Error("Sem CPF do signatário, o cliente precisa ter CPF/CNPJ válido para abrir o link.");
     if (data.whatsapp && !soDigitos(c.signatario_telefone)) throw new Error("Informe o WhatsApp do signatário.");
     if (data.email && !String(c.signatario_email || "").includes("@")) throw new Error("Informe o e-mail do signatário.");
 
@@ -318,9 +334,17 @@ export const enviarContrato = createServerFn({ method: "POST" })
     const prazo = ehTermoCiencia(c)
       ? "Você tem 5 (cinco) dias corridos, a partir do recebimento, para apresentar eventual ressalva respondendo a esta mensagem. Sem manifestação nesse prazo, as condições do contrato poderão ser consideradas aceitas.\n\n"
       : "";
-    const r = await mandarLink(admin, brand, c, url, { whatsapp: data.whatsapp, email: data.email }, `${prazo}Para abrir, informe seu CPF. A assinatura é confirmada com um código enviado a você.`);
+    const abrir = c.signatario_cpf ? "informe seu CPF" : `informe o ${soDigitos(c.cliente_documento).length === 14 ? "CNPJ" : "CPF"} do cliente (${c.cliente_nome})`;
+    const rodape = `${prazo}Para abrir, ${abrir}. A assinatura é confirmada com um código enviado a você.`;
+    const r = await mandarLink(admin, brand, c, url, { whatsapp: data.whatsapp, email: data.email }, rodape);
+    for (const x of extras) {
+      const rx = await mandarLink(admin, brand, { ...c, signatario_nome: x.nome, signatario_telefone: x.telefone ?? null, signatario_email: x.email ?? null }, url, { whatsapp: data.whatsapp && !!soDigitos(x.telefone), email: data.email && String(x.email || "").includes("@") }, rodape);
+      r.enviados.push(...rx.enviados.map((e) => `${e} (${x.nome})`));
+      for (const [k, v] of Object.entries(rx.erros)) r.erros[`${k} (${x.nome})`] = v;
+    }
+    if (r.enviados.length) await evento(admin, c.id, "link_enviado", `Link enviado: ${r.enviados.join(", ")}`, userId);
     return { url, ...r };
-  });
+}
 
 /** Manda o link de assinatura ao signatário pelo WhatsApp da Central e/ou pela caixa de e-mail do Gestão Online. */
 async function mandarLink(admin: Admin, brand: any, c: any, url: string, canais: { whatsapp: boolean; email: boolean }, rodape: string, lembrete = false) {
@@ -504,7 +528,8 @@ export const assinarInterno = createServerFn({ method: "POST" })
 
 // ------------------------------------------------------------------ funções públicas (/contrato/$token)
 const tokenSchema = z.string().uuid();
-const cpfSchema = z.string().trim().max(20).refine((v) => isValidCpf(v), "Informe um CPF válido.");
+// CPF do signatário ou, quando ele não tem CPF salvo, o CPF/CNPJ do cliente.
+const cpfSchema = z.string().trim().max(20).refine((v) => isValidCpf(v) || soDigitos(v).length === 14, "Informe um CPF ou CNPJ válido.");
 
 async function contratoPorToken(admin: Admin, token: string) {
   const { data } = await admin.from("contratos").select("*").eq("token", token).maybeSingle();
@@ -513,7 +538,7 @@ async function contratoPorToken(admin: Admin, token: string) {
 function confereCpf(c: any, cpf: string) {
   if (!c || c.status === "rascunho") throw new Error("Contrato não encontrado.");
   if (c.provedor === "autentique") throw new Error("Este contrato é assinado pela plataforma Autentique. Use o link recebido do Autentique.");
-  if (soDigitos(cpf) !== soDigitos(c.signatario_cpf)) throw new Error("CPF não confere com o signatário deste contrato.");
+  if (!conferirIdentificacao(c, cpf)) throw new Error(c.signatario_cpf ? "CPF não confere com o signatário deste contrato." : "CPF/CNPJ não confere com o cliente deste documento.");
 }
 
 /** Só o básico para a tela inicial (sem o texto). */
@@ -524,7 +549,9 @@ export const getContratoPublico = createServerFn({ method: "GET" })
     const c = await contratoPorToken(admin, data.token);
     if (!c || c.status === "rascunho") return null;
     const { brandingFrom } = await import("./crm-proposal.functions");
-    return { numero: c.numero as number, titulo: rotuloDocumento(c), termo: tipoDoDocumento(c) === "termo", cliente: c.cliente_nome as string, status: c.status as string, branding: brandingFrom(await marca(admin)) };
+    // Sem CPF do signatário (ex.: enviado em massa a contatos de Empresas), o link abre com o CPF/CNPJ do cliente.
+    const pede = c.signatario_cpf ? "cpf" : soDigitos(c.cliente_documento).length === 14 ? "cnpj" : "cpf";
+    return { numero: c.numero as number, titulo: rotuloDocumento(c), termo: tipoDoDocumento(c) === "termo", cliente: c.cliente_nome as string, status: c.status as string, pede: pede as "cpf" | "cnpj", doCliente: !c.signatario_cpf, branding: brandingFrom(await marca(admin)) };
   });
 
 export const abrirContrato = createServerFn({ method: "POST" })
@@ -534,7 +561,7 @@ export const abrirContrato = createServerFn({ method: "POST" })
     const c = await contratoPorToken(admin, data.token);
     confereCpf(c, data.cpf);
     if (!c.visualizado_em) await admin.from("contratos").update({ visualizado_em: new Date().toISOString() }).eq("id", c.id);
-    await evento(admin, c.id, "visualizado", `CPF ${mascararCpf(c.signatario_cpf)}`);
+    await evento(admin, c.id, "visualizado", c.signatario_cpf ? `CPF ${mascararCpf(c.signatario_cpf)}` : `CPF/CNPJ do cliente ${formatarDoc(c.cliente_documento)}`);
     return {
       numero: c.numero as number, titulo: rotuloDocumento(c), termo: tipoDoDocumento(c) === "termo", status: c.status as string, html: c.conteudo_html as string, hash: c.hash_sha256 as string,
       signatario: c.signatario_nome as string, assinadoEm: c.assinado_em as string | null,
@@ -605,7 +632,7 @@ export const assinarContrato = createServerFn({ method: "POST" })
     if (error || !ok?.length) throw new Error("Não foi possível registrar a assinatura. Tente novamente.");
     await admin.from("contratos_codigos").delete().eq("contrato_id", c.id);
     await evento(admin, c.id, "assinado_contratante",
-      `${data.nome} (CPF ${mascararCpf(c.signatario_cpf)}), código confirmado por ${cod.canal === "whatsapp" ? "WhatsApp" : "e-mail"} ${mascararDestino(cod.destino)}. SHA-256 ${c.hash_sha256}`);
+      `${data.nome} (${c.signatario_cpf ? `CPF ${mascararCpf(c.signatario_cpf)}` : `pelo CPF/CNPJ do cliente ${formatarDoc(c.cliente_documento)}`}), código confirmado por ${cod.canal === "whatsapp" ? "WhatsApp" : "e-mail"} ${mascararDestino(cod.destino)}. SHA-256 ${c.hash_sha256}`);
     if (c.created_by) {
       await admin.from("notifications").insert({
         user_id: c.created_by, type: "contrato", title: "✍️ Contrato assinado",
@@ -751,4 +778,97 @@ export const salvarConfigAutentique = createServerFn({ method: "POST" })
     limparCacheAutentique();
     try { const conta = await contaAutentique(); return { ok: true, conta: conta?.name ?? null, erro: null }; }
     catch (e: any) { return { ok: false, conta: null, erro: String(e?.message ?? e) }; }
+  });
+
+/**
+ * Geração em massa (22/12/2026): um documento por empresa de Contatos › Empresas (termo de ciência ou
+ * contrato de licenciamento com os mesmos plano/valores para todos), com quem assina = 1º contato escolhido;
+ * os demais contatos escolhidos recebem o mesmo link. Contrato puxa endereço e veículos do GSystem; termo
+ * cita o último contrato enviado ao cliente. Grava com o login de quem gera (RLS); poucos por chamada (a tela repete).
+ */
+export const gerarContratosEmMassaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({
+    modelo: z.enum(["termo_ciencia", "licenciamento"]),
+    comuns: z.record(z.string(), z.any()).default({}),
+    itens: z.array(z.object({
+      companyId: z.string().uuid(),
+      contatos: z.array(z.object({ nome: z.string().max(200), telefone: z.string().max(30).optional().nullable(), email: z.string().max(200).optional().nullable() })).min(1).max(10),
+    })).min(1).max(5),
+    enviar: z.boolean(),
+    whatsapp: z.boolean(),
+    email: z.boolean(),
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertContratos(supabase);
+    if (data.enviar && !data.whatsapp && !data.email) throw new Error("Escolha WhatsApp e/ou e-mail para enviar.");
+    const admin = await adminDb();
+    const { tipoPessoaDoDocumento } = await import("@/lib/contratos-empresas");
+    const { EQUIPAMENTOS_PADRAO } = await import("@/lib/contratos-modelos");
+    const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    const resultados: { companyId: string; nome: string; id: string | null; numero: number | null; status: string; enviados: string[]; erros: string[] }[] = [];
+
+    for (const item of data.itens) {
+      const res = { companyId: item.companyId, nome: "", id: null as string | null, numero: null as number | null, status: "erro", enviados: [] as string[], erros: [] as string[] };
+      resultados.push(res);
+      try {
+        const { data: emp } = await supabase.from("companies").select("id, name, cnpj").eq("id", item.companyId).maybeSingle();
+        if (!emp) throw new Error("Empresa não encontrada.");
+        res.nome = emp.name;
+        const doc = soDigitos(emp.cnpj);
+        const tipo = tipoPessoaDoDocumento(doc);
+        if (!tipo) throw new Error("Empresa sem CPF/CNPJ válido no cadastro.");
+        const dados: DadosContrato = {
+          tipo_pessoa: tipo, cliente_nome: emp.name, cliente_documento: doc, endereco: "", planos: ["frotas"], instalacao: "credenciado",
+          vigencia_meses: 12, vigencia_inicio: hoje, veiculos: [], equipamentos: EQUIPAMENTOS_PADRAO, local: "São José da Lapa, MG",
+          ...(data.comuns as Partial<DadosContrato>),
+          modelo: data.modelo, data_documento: (data.comuns as any).data_documento || hoje,
+        } as DadosContrato;
+        const sig = item.contatos[0];
+        const extras: Record<string, unknown> = {};
+        if (data.modelo === "licenciamento") {
+          try {
+            const g: any = await dadosClienteGsystem(doc);
+            if (g.encontrado) {
+              dados.endereco = g.endereco || dados.endereco;
+              if (g.veiculos?.length) dados.veiculos = g.veiculos;
+              if (!dados.email_cobranca && g.email) dados.email_cobranca = g.email;
+            }
+          } catch { /* sem GSystem: fica para completar */ }
+        } else {
+          const { data: anteriores } = await admin.from("contratos").select("id, numero, status, enviado_em, created_at, cliente_documento, tipo_documento").eq("cliente_documento", doc).limit(200);
+          const ref = contratoParaReferencia((anteriores || []) as any[], doc);
+          dados.contrato_referencia = ref ? { id: ref.id, numero: ref.numero, enviado_em: ref.enviado_em ?? ref.created_at ?? null } : null;
+          Object.assign(extras, { tipo_documento: "termo", modelo_termo_nome: NOME_TERMO_CIENCIA, origem_contrato_id: ref?.id ?? null, vigencia_inicio: null, renovacao_automatica: false });
+        }
+        const num = (v?: string) => { const n = Number(String(v ?? "").replace(/\./g, "").replace(",", ".")); return Number.isFinite(n) && n > 0 ? n : null; };
+        const row = {
+          cliente_nome: emp.name, cliente_documento: doc, dados,
+          vigencia_inicio: dados.vigencia_inicio || null, vigencia_meses: dados.vigencia_meses || 12, renovacao_automatica: (data.comuns as any).renovacao_automatica !== false,
+          valor_mensal: data.modelo === "licenciamento" ? num(dados.valor_mensalidade) : null, valor_implantacao: data.modelo === "licenciamento" ? num(dados.valor_implantacao) : null,
+          signatario_nome: sig.nome.trim() || emp.name, signatario_cpf: null, signatario_email: String(sig.email || "").trim() || null, signatario_telefone: soDigitos(sig.telefone) || null,
+          ...extras,
+        } as any;
+        const { data: novo, error } = await supabase.from("contratos").insert(row).select("*").single();
+        if (error) throw new Error(error.message);
+        res.id = novo.id; res.numero = novo.numero; res.status = "rascunho";
+        await evento(admin, novo.id, "criado", `Gerado em massa a partir de Contatos › Empresas (${emp.name})`, userId);
+        if (data.enviar) {
+          try {
+            const r = await enviarContratoCore(admin, novo, { whatsapp: data.whatsapp, email: data.email }, userId,
+              item.contatos.slice(1).map((c) => ({ nome: c.nome, telefone: c.telefone ?? null, email: c.email ?? null })));
+            res.status = "enviado";
+            res.enviados = r.enviados;
+            res.erros = Object.entries(r.erros).map(([k, v]) => `${k}: ${v}`);
+          } catch (e: any) {
+            res.erros.push(`Ficou como rascunho: ${e?.message ?? e}`);
+          }
+          await new Promise((ok) => setTimeout(ok, 800)); // espaça os envios do WhatsApp
+        }
+      } catch (e: any) {
+        res.erros.push(e?.message ?? String(e));
+      }
+    }
+    return { resultados };
   });
