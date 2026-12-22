@@ -78,6 +78,7 @@ import {
   linkMaps,
   coordenadasDoLinkMaps,
   lugarDoLinkMaps,
+  empresaDosChamados,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { chaveEmpresa } from "@/lib/reconnect";
@@ -290,6 +291,17 @@ export async function identificarCliente(telefone: string): Promise<ClienteIdent
         break;
       }
     }
+  }
+  if (!empresaId) {
+    // Telefone fora do cadastro da empresa, mas com chamados abertos por ele: usa a empresa desses
+    // chamados quando todos dos últimos 180 dias são da mesma (22/12).
+    const desde = new Date(Date.now() - 180 * 86_400_000).toISOString();
+    const { data: chamados } = await db.from("service_tickets")
+      .select("company_id, contact_name, created_at")
+      .in("contact_phone", variacoes).gte("created_at", desde)
+      .order("created_at", { ascending: false }).limit(50);
+    const achado = empresaDosChamados((chamados ?? []) as any[]);
+    if (achado) { empresaId = achado.empresaId; contato = achado.contato; }
   }
   if (!empresaId) return null;
   const { data: emp } = await db.from("companies").select("id, name, cnpj").eq("id", empresaId).maybeSingle();

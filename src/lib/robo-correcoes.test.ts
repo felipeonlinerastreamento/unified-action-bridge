@@ -206,3 +206,23 @@ describe("'é robô?' só quando perguntam de quem responde", () => {
       expect(perguntaSeERobo(t)).toBe(true);
   });
 });
+
+// ---------- 22/12: cliente reconhecido pelos chamados ----------
+import { empresaDosChamados, variacoesTelefone } from "./robo-agente";
+
+describe("empresa pelos chamados do telefone", () => {
+  test("Fóssil Limpeza: dois chamados da mesma empresa", () => {
+    expect(empresaDosChamados([
+      { company_id: "fossil", contact_name: "Talita l Fossil Limpeza", created_at: "2026-12-21T10:00:00Z" },
+      { company_id: "fossil", contact_name: "Talita l Fossil Limpeza", created_at: "2026-12-16T10:00:00Z" },
+    ])).toEqual({ empresaId: "fossil", contato: "Talita" });
+  });
+  test("empresas diferentes (técnico, parceiro): não escolhe", () => {
+    expect(empresaDosChamados([{ company_id: "a" }, { company_id: "b" }])).toBeNull();
+    expect(empresaDosChamados([])).toBeNull();
+    expect(empresaDosChamados([{ company_id: null }])).toBeNull();
+  });
+  test("o telefone gravado no chamado bate com as variações buscadas", () => {
+    expect(variacoesTelefone("5531994920703")).toContain("5531994920703");
+  });
+});
