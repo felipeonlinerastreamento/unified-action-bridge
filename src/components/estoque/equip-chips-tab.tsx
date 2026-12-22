@@ -28,6 +28,8 @@ import { colunasEquipamento, nomeTecnico } from "@/lib/estoque-colunas";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 export type Row = { codigo: number; serie: string | null; equipamento: string | null; raw: any; placa?: string | null; clienteVeiculo?: string | null; fornecedorChip?: string; operadoraChip?: string; acessorios?: string };
 
@@ -61,7 +63,6 @@ export function placaOf(map: Map<string, PlacaInfo>, ids: unknown[]): PlacaInfo 
   return null;
 }
 
-const PAGE = 100;
 
 function tecName(t: unknown): string {
   if (!t) return "";
@@ -208,7 +209,6 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
   const [fStatus, setFStatus] = useState("all");
   const [fModelo, setFModelo] = useState("all");
   const [fTec, setFTec] = useState("all");
-  const [page, setPage] = useState(0);
 
   // Esta aba mostra só equipamentos com chip; equipamento sem chip fica na aba Equipamentos e chip solto na aba Chips.
   const pairs = useMemo(() => rows.filter((r) => hasChip(r.raw ?? {})), [rows]);
@@ -233,10 +233,9 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
 
   const table = useTableColumns("estoque-equip-chips-v7", COLUMNS, filtered);
   const finalRows = table.filteredRows;
-  useEffect(() => { setPage(0); }, [table.filters]);
-
-  const pageRows = finalRows.slice(page * PAGE, (page + 1) * PAGE);
-  const pages = Math.max(1, Math.ceil(finalRows.length / PAGE));
+  const paginacao = usePagination(finalRows, { storageKey: "estoque-equip-chips", resetKeys: [table.filters] });
+  const setPage = paginacao.setPagina;
+  const pageRows = paginacao.linhas;
   const reset = () => setPage(0);
   useEffect(() => {
     if (!filtro) return;
@@ -360,13 +359,9 @@ export function EquipChipsTab({ modo = "tabela", filtro, onFiltro }: {
           </Table>
         </CardContent>
       </Card>
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>{finalRows.length} equipamentos com chip</span>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</Button>
-          <span>{page + 1} / {pages}</span>
-          <Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Próxima</Button>
-        </div>
+        <TablePagination state={paginacao} className="border-t-0 px-0" />
       </div>
 
       </>)}

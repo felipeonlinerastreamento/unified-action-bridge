@@ -22,6 +22,8 @@ import { ORIGEM_CONTATO_LABEL, diasDesde, type ExtrasCliente } from "@/lib/posve
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 import { itensOfertaPosVenda, lerQuantidadeItens, lerValorReais } from "@/lib/crm-oportunidade-posvenda";
 import { EscolherAnexos, OportunidadesDoCliente, anexarArquivosOportunidade } from "@/components/crm/oportunidade-posvenda";
@@ -355,12 +357,8 @@ function Carteira({ carteira, hoje, onAbrir }: { carteira: Cli[]; hoje: string; 
   ], []);
   const tabela = useTableColumns("posvenda-carteira", colunas, base);
   const linhas = tabela.filteredRows;
-  const [pagina, setPagina] = useState(0);
-  const POR_PAGINA = 100;
-  useEffect(() => { setPagina(0); }, [tabela.filters, q]);
-  const paginas = Math.max(1, Math.ceil(linhas.length / POR_PAGINA));
-  const pag = Math.min(pagina, paginas - 1);
-  const visiveis = linhas.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
+  const paginacao = usePagination(linhas, { storageKey: "posvenda-carteira", padrao: "100", resetKeys: [tabela.filters, q] });
+  const visiveis = paginacao.linhas;
   const resumo = resumoPorClasse(carteira);
   const vis = (id: string) => tabela.visibleIds.includes(id);
   const th = (id: string, className?: string) => vis(id) && (
@@ -435,13 +433,7 @@ function Carteira({ carteira, hoje, onAbrir }: { carteira: Cli[]; hoje: string; 
           </TableBody>
         </Table>
       </Card>
-      {paginas > 1 && (
-        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
-          <span>Página {pag + 1} de {paginas}</span>
-          <Button size="sm" variant="outline" disabled={pag === 0} onClick={() => setPagina(pag - 1)}>Anterior</Button>
-          <Button size="sm" variant="outline" disabled={pag >= paginas - 1} onClick={() => setPagina(pag + 1)}>Próxima</Button>
-        </div>
-      )}
+      <TablePagination state={paginacao} className="border-t-0 px-0" />
     </div>
   );
 }

@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +16,8 @@ import { enviarNotificacaoReconnect } from "@/lib/reconnect.functions";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 
 export type LogNotificacao = {
@@ -211,13 +212,9 @@ const COLUNAS: TableColumn<LogNotificacao>[] = [
   { id: "motivo", label: "Motivo / falha", value: (h) => h.error_message || "" },
 ];
 
-const TAMANHOS = ["50", "100", "todos"] as const;
-
 /** Histórico do Reconnect: páginas de 50/100/todos, filtro por coluna e atalho "Não enviados". */
 export function HistoricoNotificacoes({ historico, templates = [] }: { historico: LogNotificacao[]; templates?: ModeloReenvio[] }) {
   const [soFalhas, setSoFalhas] = useState(false);
-  const [tamanho, setTamanho] = useState<(typeof TAMANHOS)[number]>("50");
-  const [pagina, setPagina] = useState(0);
   const [aberto, setAberto] = useState<LogNotificacao | null>(null);
   const [busca, setBusca] = useState("");
   const [placaAberta, setPlacaAberta] = useState<string | null>(null);
@@ -234,11 +231,8 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
   );
   const tabela = useTableColumns("reconnect-historico", COLUNAS, base);
   const linhas = tabela.filteredRows;
-  const porPagina = tamanho === "todos" ? Math.max(linhas.length, 1) : Number(tamanho);
-  const totalPaginas = Math.max(1, Math.ceil(linhas.length / porPagina));
-  useEffect(() => { setPagina(0); }, [soFalhas, tamanho, tabela.filters, termo]);
-  const p = Math.min(pagina, totalPaginas - 1);
-  const visiveis = linhas.slice(p * porPagina, p * porPagina + porPagina);
+  const paginacao = usePagination(linhas, { storageKey: "reconnect-historico", resetKeys: [soFalhas, tabela.filters, termo] });
+  const visiveis = paginacao.linhas;
   const falhas = historico.filter(naoEnviado).length;
 
   const celula = (h: LogNotificacao, id: string) => {
@@ -297,23 +291,7 @@ export function HistoricoNotificacoes({ historico, templates = [] }: { historico
           </TableBody>
         </Table>
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t px-4 py-2 text-xs text-muted-foreground">
-        <span>Exibir</span>
-        <Select value={tamanho} onValueChange={(v) => setTamanho(v as (typeof TAMANHOS)[number])}>
-          <SelectTrigger className="h-7 w-[90px]"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="50">50</SelectItem>
-            <SelectItem value="100">100</SelectItem>
-            <SelectItem value="todos">Todos</SelectItem>
-          </SelectContent>
-        </Select>
-        <span>
-          {linhas.length ? `${p * porPagina + 1}–${Math.min(linhas.length, (p + 1) * porPagina)} de ${linhas.length}` : "0 de 0"}
-        </span>
-        <Button size="icon" variant="ghost" className="h-7 w-7" disabled={p === 0} onClick={() => setPagina(p - 1)}><ChevronLeft className="h-4 w-4" /></Button>
-        <span>Página {p + 1} de {totalPaginas}</span>
-        <Button size="icon" variant="ghost" className="h-7 w-7" disabled={p >= totalPaginas - 1} onClick={() => setPagina(p + 1)}><ChevronRight className="h-4 w-4" /></Button>
-      </div>
+      <TablePagination state={paginacao} className="px-4" />
     </Card>
   );
 }

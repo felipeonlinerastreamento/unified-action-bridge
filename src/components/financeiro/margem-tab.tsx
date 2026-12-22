@@ -16,6 +16,8 @@ import { margemPorClienteFn, salvarConfigMargemFn } from "@/lib/margem.functions
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 
 const CAMPOS: { k: keyof ConfigMargem; label: string; ajuda: string }[] = [
@@ -56,6 +58,7 @@ export function MargemTab() {
     { id: "risco", label: "Risco", value: (l) => l.risco_nota ?? null },
   ], []);
   const tabela = useTableColumns("fin-margem", colunas, linhas);
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "fin-margem", resetKeys: [tabela.filters, linhas] });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const tot = useMemo(() => {
@@ -126,7 +129,7 @@ export function MargemTab() {
             <TableHead className="text-right">{th("atend")}</TableHead><TableHead className="text-right">{th("impostos")}</TableHead><TableHead className="text-right">{th("margem")}</TableHead><TableHead>{th("risco")}</TableHead>
           </TableRow></TableHeader>
           <TableBody>
-            {tabela.filteredRows.slice(0, 500).map((l) => {
+            {paginacao.linhas.map((l) => {
               const f = faixaMargem(l);
               return (
                 <TableRow key={l.id}>
@@ -147,8 +150,8 @@ export function MargemTab() {
             })}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </Card>
-      {linhas.length > 500 && <p className="text-xs text-muted-foreground">Mostrando 500 de {linhas.length} (os de menor margem primeiro). Use a busca ou o Excel.</p>}
       {config && q.data && <ConfigDialog atual={q.data.config} onClose={() => setConfig(false)} onSalvo={() => qc.invalidateQueries({ queryKey: ["fin-margem"] })} />}
     </div>
   );

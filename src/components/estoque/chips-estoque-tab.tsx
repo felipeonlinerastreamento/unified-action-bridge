@@ -24,6 +24,8 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import { equipamentoDoChip, lerPlanilhaChips, type ChipPlanilha } from "@/lib/estoque-chips";
 import { fetchAll, LinkChipDialog, type Row as EquipRow, useEquipamentosCompletos, acharEquipamento, celulaPadrao } from "@/components/estoque/equip-chips-tab";
 import { colunasEquipamento } from "@/lib/estoque-colunas";
@@ -31,7 +33,6 @@ import { hasChip } from "@/lib/estoque-kpis";
 import { separarChip } from "@/lib/chip-fornecedor";
 
 const db = supabase as any;
-const PAGE = 100;
 
 export type ChipEstoque = ChipPlanilha & { equipamento_codigo: number | null; updated_at: string; equip?: EquipRow | null;
   /** Preenchidos pela sincronização com o GSystem. */
@@ -105,7 +106,6 @@ export function ChipsEstoqueTab() {
   const { data: equipamentos = [] } = useQuery({ queryKey: ["estoque-equip-chips"], queryFn: fetchAll, staleTime: 60_000 });
   const [q, setQ] = useState("");
   const [fSit, setFSit] = useState("all");
-  const [page, setPage] = useState(0);
   const [importar, setImportar] = useState(false);
   const [editar, setEditar] = useState<ChipEstoque | null>(null);
   const mov = useMovimentacoesItem();
@@ -158,10 +158,9 @@ export function ChipsEstoqueTab() {
   const table = useTableColumns("estoque-chips-v2", colunas, filtrados);
   const linhas = table.filteredRows;
   // Ao filtrar uma coluna volta para a 1ª página; antes a página atual ficava vazia e o filtro parecia não funcionar.
-  useEffect(() => { setPage(0); }, [table.filters]);
-  const paginas = Math.max(1, Math.ceil(linhas.length / PAGE));
-  const pg = Math.min(page, paginas - 1);
-  const pagina = linhas.slice(pg * PAGE, (pg + 1) * PAGE);
+  const paginacao = usePagination(linhas, { storageKey: "estoque-chips", resetKeys: [table.filters] });
+  const setPage = paginacao.setPagina;
+  const pagina = paginacao.linhas;
   const livres = comEquip.filter((c) => !c.equip).length;
   const n1nce = chips.filter((c) => c.nce_iccid).length;
   const nKore = chips.filter((c) => c.kore_msisdn).length;
@@ -286,13 +285,7 @@ export function ChipsEstoqueTab() {
           </Table>
         </CardContent>
       </Card>
-      {paginas > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
-          <Button size="sm" variant="outline" disabled={pg === 0} onClick={() => setPage(pg - 1)}>Anterior</Button>
-          <span>{pg + 1} / {paginas}</span>
-          <Button size="sm" variant="outline" disabled={pg >= paginas - 1} onClick={() => setPage(pg + 1)}>Próxima</Button>
-        </div>
-      )}
+      <TablePagination state={paginacao} className="border-t-0 px-0" />
       {importar && <ImportarChipsDialog onClose={() => setImportar(false)} existentes={chips} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
       {editar && <EditarChipDialog chip={editar} onClose={() => setEditar(null)} onDone={() => qc.invalidateQueries({ queryKey: ["estoque-chips"] })} />}
       {vincularLivre && (

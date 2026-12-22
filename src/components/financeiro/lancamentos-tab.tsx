@@ -19,6 +19,8 @@ import { GsystemSyncCard } from "./gsystem-sync-card";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 
 export const ORIGEM_LABEL: Record<string, string> = {
@@ -133,6 +135,7 @@ export function LancamentosTab({ tipo, lancamentos, categorias, empresas }: { ti
   ], [tipo, catById, empById, hoje, nomePerfil]);
   const tabela = useTableColumns(`fin-lancamentos-${tipo}`, colunas, rows);
   const visiveis = tabela.filteredRows;
+  const paginacao = usePagination(visiveis, { storageKey: `fin-lancamentos-${tipo}`, resetKeys: [tabela.filters, rows] });
   const total = visiveis.reduce((s, l) => s + Number(l.valor || 0), 0);
   const ocultosPorStatus = fStatus === "all" ? 0 : lancamentos.filter((l) => l.tipo === tipo).length - lancamentos.filter((l) => {
     if (l.tipo !== tipo) return false;
@@ -230,7 +233,7 @@ export function LancamentosTab({ tipo, lancamentos, categorias, empresas }: { ti
             {visiveis.length === 0 && (
               <TableRow><TableCell colSpan={tabela.visibleColumns.length} className="text-center text-sm text-muted-foreground py-8">Nenhum lançamento.</TableCell></TableRow>
             )}
-            {visiveis.map((l) => {
+            {paginacao.linhas.map((l) => {
               const s = statusVisivel(l, hoje);
               const celulas: Record<string, React.ReactNode> = {
                 vencimento: <TableCell key="vencimento" className="whitespace-nowrap">{formatDataBR(l.vencimento)}</TableCell>,
@@ -278,6 +281,7 @@ export function LancamentosTab({ tipo, lancamentos, categorias, empresas }: { ti
             })}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </Card>
 
       <LancamentoDialog open={novo || !!edit} onClose={() => { setNovo(false); setEdit(null); }} tipo={tipo} lanc={edit} categorias={categorias} empresas={empresas} />

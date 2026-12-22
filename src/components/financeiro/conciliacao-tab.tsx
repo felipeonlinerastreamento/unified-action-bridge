@@ -13,6 +13,8 @@ import { fin, useFinInvalidate, type Conta, type Emp, type Lanc } from "./use-fi
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 
 type Item = { id: string; conta_bancaria_id: string; data: string; valor: number; descricao: string | null; fit_id: string | null; lancamento_id: string | null };
@@ -56,6 +58,7 @@ export function ConciliacaoTab({ lancamentos, contas, empresas }: { lancamentos:
   ], [lancById, candidatos]);
   const tabela = useTableColumns("fin-conciliacao", colunas, base);
   const visiveis = tabela.filteredRows;
+  const paginacao = usePagination(visiveis, { storageKey: "fin-conciliacao", resetKeys: [tabela.filters, base] });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const criarConta = async () => {
@@ -137,7 +140,7 @@ export function ConciliacaoTab({ lancamentos, contas, empresas }: { lancamentos:
               </TableHeader>
               <TableBody>
                 {visiveis.length === 0 && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">Nada aqui.</TableCell></TableRow>}
-                {visiveis.map((i) => {
+                {paginacao.linhas.map((i) => {
                   const lig = i.lancamento_id ? lancById.get(i.lancamento_id) : null;
                   const sug = !i.lancamento_id ? sugerirConciliacao({ data: i.data, valor: Number(i.valor), descricao: i.descricao ?? "" }, candidatos) : null;
                   const s = sug ? lancById.get(sug.lancamentoId) : null;
@@ -161,6 +164,7 @@ export function ConciliacaoTab({ lancamentos, contas, empresas }: { lancamentos:
                 })}
               </TableBody>
             </Table>
+            <TablePagination state={paginacao} />
           </Card>
           <p className="text-xs text-muted-foreground">A sugestão busca o mesmo valor, o mesmo sentido (saída = a pagar, entrada = a receber), data até 5 dias e nome parecido. Ao confirmar, o lançamento em aberto vira pago na data do extrato.</p>
         </>

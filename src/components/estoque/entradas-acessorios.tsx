@@ -16,6 +16,8 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const db = supabase as any;
 const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -118,6 +120,7 @@ export function RelatorioEntradasAcessorios() {
   });
   const table = useTableColumns("estoque-acessorios-entradas", COLUNAS, data);
   const rows = table.filteredRows;
+  const paginacao = usePagination(rows, { storageKey: "estoque-acessorios-entradas", resetKeys: [table.filters, data] });
   const totais = useMemo(() => ({
     unidades: rows.reduce((s, r) => s + r.quantidade, 0),
     valor: rows.reduce((s, r) => s + (r.custo_unitario == null ? 0 : Number(r.custo_unitario) * r.quantidade), 0),
@@ -143,7 +146,7 @@ export function RelatorioEntradasAcessorios() {
               <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8"><Loader2 className="h-4 w-4 animate-spin inline" /></TableCell></TableRow>
             ) : rows.length === 0 ? (
               <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8 text-muted-foreground">Nenhuma entrada no período.</TableCell></TableRow>
-            ) : rows.map((r) => (
+            ) : paginacao.linhas.map((r) => (
               <TableRow key={r.id}>
                 {table.visibleColumns.map((c) => {
                   const v = c.value(r);
@@ -154,6 +157,7 @@ export function RelatorioEntradasAcessorios() {
             ))}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </CardContent></Card>
     </div>
   );

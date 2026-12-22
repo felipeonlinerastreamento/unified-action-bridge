@@ -10,6 +10,8 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 const LABEL: Record<string, string> = { vincular: "Vinculação", desvincular: "Desvinculação", kit_adicionar: "Kit: adicionado", kit_remover: "Kit: removido", desvincular_chip: "Chip desvinculado", vincular_chip: "Chip vinculado" };
 
@@ -48,6 +50,7 @@ export function VinculosHistoricoTab() {
   const searched = s ? data.filter((r) => [r.equipamento_codigo, r.equipamento_serie, r.placa, r.chip, r.user_name].some((v) => String(v ?? "").toLowerCase().includes(s))) : data;
   const table = useTableColumns("estoque-historico", COLUMNS, searched);
   const rows = table.filteredRows;
+  const paginacao = usePagination(rows, { storageKey: "estoque-historico", resetKeys: [table.filters, searched] });
   return (
     <div className="space-y-3">
       <TableToolbar state={table} fileName="estoque-historico" count={rows.length}>
@@ -61,7 +64,7 @@ export function VinculosHistoricoTab() {
           <TableBody>
             {rows.length === 0 ? (
               <TableRow><TableCell colSpan={table.visibleColumns.length || 1} className="text-center py-8 text-muted-foreground">Nenhuma movimentação registrada.</TableCell></TableRow>
-            ) : rows.map((r) => {
+            ) : paginacao.linhas.map((r) => {
               const cells: Record<string, React.ReactNode> = {
                 data: <TableCell key="data" className="text-xs whitespace-nowrap">{new Date(r.created_at).toLocaleString("pt-BR")}</TableCell>,
                 operacao: <TableCell key="operacao" className="text-xs">{LABEL[r.operacao] ?? r.operacao}</TableCell>,
@@ -78,6 +81,7 @@ export function VinculosHistoricoTab() {
             })}
           </TableBody>
         </Table>
+        <TablePagination state={paginacao} />
       </CardContent></Card>
       {mov.dialog}
     </div>

@@ -17,6 +17,8 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 
 interface EquipRow {
   codigo: number;
@@ -113,6 +115,7 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
 
   const table = useTableColumns("estoque-sincronizados", COLUMNS, filtered);
   const finalRows = table.filteredRows;
+  const paginacao = usePagination(finalRows, { storageKey: "estoque-sincronizados", resetKeys: [table.filters, filtered] });
 
   const lastSync = status?.last_success_at ? new Date(status.last_success_at) : null;
   const running = status?.last_started_at && status?.last_finished_at
@@ -201,7 +204,7 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {finalRows.slice(0, 500).map((r) => {
+                {paginacao.linhas.map((r) => {
                   const cells: Record<string, React.ReactNode> = {
                     codigo: <TableCell key="codigo" className="font-mono text-xs">{r.codigo}</TableCell>,
                     nome: <TableCell key="nome" className="font-medium">{r.display_name ?? "—"}</TableCell>,
@@ -217,11 +220,7 @@ export function GsystemEquipamentosSyncTab({ canSync }: { canSync: boolean }) {
               </TableBody>
             </Table>
           )}
-          {finalRows.length > 500 && (
-            <div className="px-4 py-2 text-xs text-muted-foreground border-t">
-              Exibindo 500 de {finalRows.length} resultados na tela — a exportação para Excel inclui todos.
-            </div>
-          )}
+          {finalRows.length > 0 && <TablePagination state={paginacao} />}
         </CardContent>
       </Card>
       {mov.dialog}
