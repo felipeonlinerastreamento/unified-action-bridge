@@ -35,3 +35,18 @@ test("abre o link com o CPF do signatário ou, sem ele, o CPF/CNPJ do cliente", 
   assert.equal(conferirIdentificacao({ signatario_cpf: null, cliente_documento: "11222333000181" }, "11.222.333/0001-81"), true);
   assert.equal(conferirIdentificacao({ signatario_cpf: "", cliente_documento: "" }, ""), false);
 });
+
+import { mapaStatusEmpresas, statusClienteDoContrato } from "./contratos-empresas";
+
+test("status do cliente do contrato pelo cadastro de Empresas", () => {
+  const m = mapaStatusEmpresas([
+    { cnpj: "11.222.333/0001-81", is_active: false },
+    { cnpj: "11222333000181", is_active: true },   // duplicata ativa vence
+    { cnpj: "99.888.777/0001-66", is_active: false },
+    { cnpj: "123", is_active: true },
+  ]);
+  assert.equal(statusClienteDoContrato("11222333000181", m), "Ativo");
+  assert.equal(statusClienteDoContrato("99888777000166", m), "Inativo");
+  assert.equal(statusClienteDoContrato("12345678909", m), "Sem cadastro");
+  assert.equal(statusClienteDoContrato(null, m), "Sem cadastro");
+});
