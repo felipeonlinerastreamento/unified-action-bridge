@@ -134,10 +134,75 @@ describe("cobrança ignora a mensagem automática de inatividade", () => {
   const INAT = "Estou finalizando outro atendimento e já te atualizo por aqui, tudo bem?";
   const m = [cli("Aceito.", "2026-12-21T16:35:00Z"), robo(INAT, "2026-12-21T16:35:05Z")];
   const agora = new Date("2026-12-21T16:46:00Z");
-  test("sem a lista, cobraria (comportamento de hoje)", () => {
-    expect(precisaCobrarCliente(m, {}, 10, agora)).toBe("2026-12-21T16:35:05Z");
+  test("sem a lista, também não cobra (o 'tudo bem?' é de cortesia, 22/12)", () => {
+    expect(precisaCobrarCliente(m, {}, 10, agora)).toBeNull();
   });
   test("com a lista, não cobra", () => {
     expect(precisaCobrarCliente(m, {}, 10, agora, [INAT])).toBeNull();
+  });
+});
+
+// ---------- 22/12: cobrança, endereço por bairro/link do Maps, "é robô?" ----------
+import { bairroECidade, coordenadasDoLinkMaps, linkMaps, lugarDoLinkMaps, perguntaDeVerdade } from "./robo-agente";
+
+describe("cobrança só depois de pergunta de verdade", () => {
+  test("aviso com 'tudo bem?' no fim não é pergunta", () => {
+    expect(perguntaDeVerdade("Estou finalizando outro atendimento e já te atualizo por aqui, tudo bem?")).toBe(false);
+    expect(perguntaDeVerdade("_*Paulo*_\nSó um minutinho, já estou analisando sua situação e te atualizo.")).toBe(false);
+    expect(perguntaDeVerdade("Já passei para o agendamento, ok?")).toBe(false);
+  });
+  test("pergunta de verdade continua", () => {
+    expect(perguntaDeVerdade("_*Andreia*_\nCerto,\nMe confirme por favor, qual serviço você precisa: instalação, manutenção ou retirada?")).toBe(true);
+    expect(perguntaDeVerdade("Tudo bem? Qual a placa do veículo?")).toBe(true);
+    expect(perguntaDeVerdade("Me informe a placa do veículo, por favor.")).toBe(false);
+  });
+  test("sem a lista de inatividade, o aviso também não gera cobrança", () => {
+    const m = [cli("Aceito.", "2026-12-21T16:35:00Z"), robo("Estou finalizando outro atendimento e já te atualizo por aqui, tudo bem?", "2026-12-21T16:35:05Z")];
+    expect(precisaCobrarCliente(m, {}, 10, new Date("2026-12-21T16:46:00Z"))).toBeNull();
+  });
+});
+
+describe("endereço: bairro e cidade", () => {
+  test("casos de 21/12", () => {
+    expect(bairroECidade("Rua mar Jônico n°95 serra verde Belo Horizonte")).toBe("serra verde Belo Horizonte, MG, Brasil");
+    expect(bairroECidade("Rua Mar Jônico, 95, Serra Verde, Belo Horizonte, MG")).toBe("Serra Verde, Belo Horizonte, MG, Brasil");
+    expect(bairroECidade("R. Jornalista Zoltan Gluek, 93 - Cidade Industrial, Contagem - MG")).toBe("Cidade Industrial, Contagem, MG, Brasil");
+    expect(bairroECidade("Av. Brasil, 1853, Novo Horizonte, Serra - ES, CEP 29163-165")).toBe("Novo Horizonte, Serra, ES, Brasil");
+    expect(bairroECidade("Avenida Portugal 340 ap. 402 / B: Jardim Atlântico- BH")).toBe("Jardim Atlântico, BH, MG, Brasil");
+  });
+  test("versões trazem bairro e cidade e não quebram CEP nem rodovia", () => {
+    const v = variacoesEndereco("Av da Industrias, 1295, Vila Olga, Santa Luzia, MG, CEP 33040-130");
+    expect(v).toContain("Av da Industrias, 1295, Vila Olga, Santa Luzia, MG");
+    expect(v).toContain("Vila Olga, Santa Luzia, MG, Brasil");
+    expect(variacoesEndereco("MG-30, 4003, Santa Rita, Nova Lima, MG")).toContain("MG-30, 4003, Santa Rita, Nova Lima, MG");
+  });
+});
+
+describe("link do Google Maps", () => {
+  test("acha o link no texto", () => {
+    expect(linkMaps("Olha se agora consegue https://maps.app.goo.gl/vY2wdFawpmPri8hX6 obrigado")).toBe("https://maps.app.goo.gl/vY2wdFawpmPri8hX6");
+    expect(linkMaps(" https://maps.app.goo.gl/DJA8xUutcRJN3GSa7?g_st=iw")).toBe("https://maps.app.goo.gl/DJA8xUutcRJN3GSa7?g_st=iw");
+    expect(linkMaps("Rua A, 10, Centro")).toBeNull();
+  });
+  test("lê as coordenadas dos formatos do Google", () => {
+    expect(coordenadasDoLinkMaps("https://www.google.com/maps/place/Oficina/@-19.9601,-43.9301,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d-19.9612!4d-43.9288")).toEqual({ lat: -19.9612, lng: -43.9288 });
+    expect(coordenadasDoLinkMaps("https://www.google.com/maps/@-19.95,-44.03,15z")).toEqual({ lat: -19.95, lng: -44.03 });
+    expect(coordenadasDoLinkMaps("https://maps.google.com/?q=-19.8312,-43.9512")).toEqual({ lat: -19.8312, lng: -43.9512 });
+    expect(coordenadasDoLinkMaps("https://consent.google.com/m?continue=https://www.google.com/maps/search/-19.85,%2B-43.99%3Fentry%3Dtts")).toEqual({ lat: -19.85, lng: -43.99 });
+    expect(coordenadasDoLinkMaps("https://maps.app.goo.gl/vY2wdFawpmPri8hX6")).toBeNull();
+  });
+  test("nome do lugar quando não há coordenadas", () => {
+    expect(lugarDoLinkMaps("https://www.google.com/maps/place/Oficina+do+Kledin,+Nova+Lima+-+MG/data=!4m2")).toBe("Oficina do Kledin, Nova Lima - MG");
+  });
+});
+
+describe("'é robô?' só quando perguntam de quem responde", () => {
+  test("não dispara com robô/bot de outro assunto", () => {
+    for (const t of ["o robô de vocês mandou mensagem errada?", "Vocês têm robô pra avisar o motorista?", "o bot do sistema travou?", "a máquina tá sem sinal, é o aparelho?"])
+      expect(perguntaSeERobo(t)).toBe(false);
+  });
+  test("continua reconhecendo", () => {
+    for (const t of ["robô?", "É bot?", "quem tá respondendo é um robô?", "é o robô que tá respondendo?", "vocês são robô?"])
+      expect(perguntaSeERobo(t)).toBe(true);
   });
 });
