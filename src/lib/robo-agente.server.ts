@@ -474,6 +474,8 @@ function configAgendamento(cfg: ConfigAgente): ConfigAgendamento {
     raioKm: Number(cfg.agendamento_raio_km ?? 30) || 30,
     valorKm: Number.isFinite(valor) && valor > 0 ? valor : null,
     idaVolta: !!cfg.agendamento_ida_volta,
+    // Acima do raio sem taxa o robô não informa valor: passa para o Agendamento (23/12).
+    informaValor: false,
   };
 }
 
@@ -675,7 +677,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
         : ["cliente identificado (empresa ou CNPJ)"];
       if (!falta.length && taxa && deslocamento) {
         if (taxa.cobra && taxa.valor == null) {
-          return { acao: "chamar_operador", motivo: deslocamento.foraDaRegiao ? "Agendamento fora da região de BH: conferir técnico parceiro e deslocamento" : "Agendamento com taxa de deslocamento sem valor por km configurado", resumo: resumoFicha(lerFicha(e), taxa, cliente?.nome ?? null), setor: "Agendamento", mensagemAoCliente: "" };
+          return { acao: "chamar_operador", motivo: deslocamento.foraDaRegiao ? "Agendamento acima do raio sem taxa: conferir deslocamento e técnico parceiro" : "Agendamento com taxa de deslocamento sem valor por km configurado", resumo: resumoFicha(lerFicha(e), taxa, cliente?.nome ?? null), setor: "Agendamento", mensagemAoCliente: "" };
         }
         return { acao: "agendar", ficha: lerFicha(e), taxa, deslocamento, mensagemAoCliente: String(e.mensagem_ao_cliente ?? "").trim(),
           clienteNome: cliente?.nome ?? (String(e.cliente_nome ?? "").trim() || null) };
@@ -710,7 +712,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
               distancia_ida_km: calc.distanciaIdaKm,
               estimada: calc.estimada,
               taxa: !calc.cobra ? "sem taxa de deslocamento"
-                : calc.foraDaRegiao ? { valor: null, aviso: "Fora da região de BH: NÃO fale de taxa, valor nem distância ao cliente (pode haver técnico parceiro na região ou contrato sem taxa). Diga que o agendamento confere o deslocamento e chame o operador do Agendamento." }
+                : calc.foraDaRegiao ? { valor: null, aviso: "Acima do raio sem taxa: NÃO fale de taxa, valor nem distância ao cliente (pode haver técnico parceiro na região ou contrato sem taxa). Diga que o agendamento confere o deslocamento e chame o operador do Agendamento." }
                 : calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) }
                 : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." },
             };

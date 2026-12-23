@@ -24,6 +24,11 @@ export type ConfigAgendamento = {
    * não fala valor e deixa o deslocamento para o Agendamento (técnico parceiro local, contrato sem taxa). 21/12.
    */
   limiteValorKm?: number | null;
+  /**
+   * O robô informa o valor da taxa ao cliente? Falso: acima do raio sem taxa ele não fala valor e passa
+   * para o Agendamento (decisão do Felipe, 23/12). Sem o campo, vale o comportamento antigo (informa).
+   */
+  informaValor?: boolean;
 };
 
 /** Quantas opções de dia e horário o robô pede ao cliente: 2 bastam (caso Cofermon, 22/12). */
@@ -51,6 +56,7 @@ export function calcularTaxa(distanciaIdaKm: number, cfg: ConfigAgendamento): Ta
   const ida = arred(Math.max(0, Number(distanciaIdaKm) || 0), 1);
   if (ida <= cfg.raioKm) return { distanciaIdaKm: ida, cobra: false, kmCobrados: 0, valor: 0 };
   const km = arred(cfg.idaVolta ? ida * 2 : ida, 1);
+  if (cfg.informaValor === false) return { distanciaIdaKm: ida, cobra: true, kmCobrados: km, valor: null, foraDaRegiao: true };
   const limite = Number(cfg.limiteValorKm ?? LIMITE_VALOR_KM_PADRAO) || LIMITE_VALOR_KM_PADRAO;
   if (ida > limite) return { distanciaIdaKm: ida, cobra: true, kmCobrados: km, valor: null, foraDaRegiao: true };
   return {
@@ -183,7 +189,7 @@ Agendamento de serviço técnico (instalação, manutenção ou retirada)${p.mod
 - O endereço que vale é o do local onde o veículo vai estar para o técnico. Se o cliente passou um endereço para outra coisa (entrega de cartão ou crachá, correspondência, cobrança, nota fiscal) ou falou em mais de um endereço, pergunte onde vai ser a visita antes de calcular o deslocamento, e não use esse outro endereço na ficha.
 - Se o cliente der 2 opções de dia e horário, siga com elas; não peça uma terceira. Se ele só tiver 1 dia, peça mais uma opção uma vez; se não tiver, siga com a que ele deu e anote nas observações.
 - Se o cliente pedir para hoje um horário que já passou, não diga a hora atual nem que "já passou": ofereça com naturalidade o próximo horário possível (${p.proximoHorario ?? "o próximo dia útil a partir das 8h"}) ou outra opção que ele preferir, sem confirmar, porque o agendamento confirma com o técnico.
-- Com o endereço da visita (ou a localização), use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa. Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor (endereço fora da região de BH), NÃO fale de taxa, valor nem distância: diga que o agendamento confere o deslocamento e retorna, e chame o operador do Agendamento. Se o cliente não aceitar a taxa, disser que tem técnico na região ou que o contrato dele não cobra deslocamento, chame o operador sem discutir.
+- Com o endereço da visita (ou a localização), use calcular_deslocamento. Até ${p.cfg.raioKm} km (ida) não há taxa: pode dizer que não há cobrança de deslocamento. ${p.cfg.informaValor === false ? `Acima de ${p.cfg.raioKm} km, NÃO fale de taxa, valor nem distância: diga que o agendamento confere o deslocamento e retorna, e chame o operador do Agendamento.` : `Acima disso há taxa de deslocamento: informe o valor que a ferramenta devolver e peça o aceite do cliente. Se a ferramenta não trouxer valor (endereço fora da região de BH), NÃO fale de taxa, valor nem distância: diga que o agendamento confere o deslocamento e retorna, e chame o operador do Agendamento.`} Se o cliente não aceitar a taxa, disser que tem técnico na região ou que o contrato dele não cobra deslocamento, chame o operador sem discutir.
 - Se o cliente mandar um link do Google Maps, passe o link como está em calcular_deslocamento (a ferramenta lê o ponto do link), sem pedir o endereço por escrito.
 - Se a ferramenta não achar o endereço no mapa mas o cliente já passou rua, número e bairro ou cidade, NÃO peça o endereço de novo nem diga que não achou: siga com o endereço como ele passou.
 - Não confirme dia nem horário: diga que o agendamento vai confirmar a melhor opção com o técnico.

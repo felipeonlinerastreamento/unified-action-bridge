@@ -341,3 +341,33 @@ describe("23/12: mensagem automática de outro sistema", () => {
     expect(mensagemAutomatica("Preciso da segunda via do boleto, por favor")).toBe(false);
   });
 });
+
+// 23/12: acima do raio sem taxa (30 km) o robô não informa valor e passa para o Agendamento.
+import { calcularTaxa as taxa30, promptAgendamento as pAg30 } from "./robo-agendamento";
+
+describe("23/12: taxa acima de 30 km fica com o Agendamento", () => {
+  const cfg = { raioKm: 30, valorKm: 2.5, idaVolta: false, informaValor: false };
+  test("até 30 km: sem taxa", () => {
+    expect(taxa30(28, cfg)).toEqual({ distanciaIdaKm: 28, cobra: false, kmCobrados: 0, valor: 0 });
+  });
+  test("acima de 30 km: sem valor, vai para o Agendamento", () => {
+    expect(taxa30(45, cfg)).toMatchObject({ cobra: true, valor: null, foraDaRegiao: true });
+    expect(taxa30(55.9, cfg).valor).toBeNull();
+  });
+  test("sem o campo, o cálculo antigo continua", () => {
+    expect(taxa30(45, { raioKm: 30, valorKm: 2.5, idaVolta: false }).valor).toBe(112.5);
+  });
+  test("prompt: acima de 30 km não fala valor", () => {
+    const t = pAg30({ modoAgendamento: true, cfg, hoje: "2026-12-23" });
+    expect(t).toContain("Acima de 30 km, NÃO fale de taxa");
+    expect(t).not.toContain("informe o valor que a ferramenta devolver");
+  });
+});
+
+describe("23/12: nota fiscal vai direto para o Financeiro", () => {
+  test("prompt não manda avisar o cliente", () => {
+    const t = pAg({ padraoEscrita: "", instrucoes: "", cliente: { empresaId: "x", nome: "Empresa", cnpj: "1", contato: null }, nomeContato: null, exemplos: [], orientacao: null, agora: new Date() } as any);
+    expect(t).toContain("Não responda nada ao cliente sobre a nota");
+    expect(t).not.toContain("o financeiro vai enviar a nota por aqui");
+  });
+});
