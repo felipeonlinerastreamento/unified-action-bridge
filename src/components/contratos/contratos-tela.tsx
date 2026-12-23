@@ -215,11 +215,11 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const contar = (s: SituacaoContrato) => visiveis.filter((c) => situacao(c, hoje) === s).length;
   // Um painel só: todas as origens (assinatura própria, Autentique, GSystem) somam nos mesmos cartões.
   const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
-    { f: "__pendentes", rotulo: "Pendentes", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length },
+    // "Sem assinatura" (do GSystem) não tem cartão próprio: entra em Pendentes, que é tudo o que ainda precisa ser corrigido.
+    { f: "__pendentes", rotulo: "Pendentes (sem assinatura)", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length },
     { f: "all", rotulo: "Todos", n: visiveis.length },
     { f: "__assinados", rotulo: "Assinados", n: visiveis.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
     { f: "enviado", rotulo: STATUS_LABEL.enviado, n: contar("enviado") },
-    { f: "nao_assinado", rotulo: STATUS_LABEL.nao_assinado, n: contar("nao_assinado") },
     { f: "vencendo", rotulo: STATUS_LABEL.vencendo, n: contar("vencendo"), cor: contar("vencendo") ? "text-amber-600" : "" },
     { f: "rascunho", rotulo: STATUS_LABEL.rascunho, n: contar("rascunho") },
     ...(contratos.some((c) => c.status === "aceito_tacito") ? [{ f: "aceito_tacito", rotulo: STATUS_LABEL.aceito_tacito, n: contar("aceito_tacito") }] : []),
@@ -247,7 +247,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8">
+      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-7">
         {cartoes.map((k) => (
           <Card key={k.f} className={`cursor-pointer ${f === k.f ? "ring-2 ring-primary" : ""}`} onClick={() => setF(f === k.f ? "__pendentes" : k.f)}>
             <CardContent className="p-3"><div className="text-xs text-muted-foreground">{k.rotulo}</div><div className={`text-2xl font-semibold ${k.cor ?? ""}`}>{k.n}</div></CardContent>
