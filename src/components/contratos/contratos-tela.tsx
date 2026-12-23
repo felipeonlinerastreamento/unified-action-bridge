@@ -40,7 +40,7 @@ import { AlterarSituacaoDialog } from "./alterar-situacao";
 import { MoverCategoriaDialog } from "./mover-categoria";
 import { ReajustesTab } from "./reajustes-tab";
 import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem } from "./gsystem-tab";
-import { ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
+import { agruparPorCliente, ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
 import { salvarObservacaoContratoFn, ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
@@ -170,7 +170,10 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   });
   // Documento do GSystem ligado a um contrato do Autentique (o mesmo documento) não aparece de novo.
   const daAba = useMemo(() => contratos.filter((c) => (c.categoria ?? "cliente") === categoria), [contratos, categoria]);
-  const visiveis = useMemo(() => daAba.filter((c) => !ehCopiaLigada(c)), [daAba]);
+  // Um número por cliente: os documentos do mesmo CPF/CNPJ ficam dentro do principal (ver agruparPorCliente).
+  const grupos = useMemo(() => agruparPorCliente(daAba), [daAba]);
+  const visiveis = useMemo(() => daAba.filter((c) => !ehCopiaLigada(c) && !grupos.principalDe.has(c.id)), [daAba, grupos]);
+  const docsDe = (c: Contrato) => grupos.documentos.get(c.id) ?? [];
   const doAutentique = useMemo(() => contratos.filter((c) => c.provedor === "autentique" && c.status !== "cancelado"), [contratos]);
   const linhas = useMemo(() => visiveis.filter((c) => {
     const s = situacao(c, hoje);
@@ -181,8 +184,10 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
     if (soDivergentes && !["abaixo", "acima"].includes(finPor[c.id]?.status ?? "")) return false;
     if (pasta === "sem" ? !!c.pasta : pasta !== "all" && c.pasta !== pasta) return false;
     const t = q.trim().toLowerCase();
-    return !t || `${c.numero} ${c.cliente_nome} ${c.cliente_documento} ${c.modelo_termo_nome ?? ""}`.toLowerCase().includes(t);
-  }), [visiveis, q, f, hoje, pasta, tipoDoc, origem, statusCli, mapaCli, soDivergentes, finPor]);
+    // A busca também acha o cliente pelo número ou arquivo de um documento que está dentro dele.
+    const outros = docsDe(c).map((x) => `${x.numero} ${(x.dados as any)?.arquivo ?? ""}`).join(" ");
+    return !t || `${c.numero} ${c.cliente_nome} ${c.cliente_documento} ${c.modelo_termo_nome ?? ""} ${outros}`.toLowerCase().includes(t);
+  }), [visiveis, grupos, q, f, hoje, pasta, tipoDoc, origem, statusCli, mapaCli, soDivergentes, finPor]);
   const ORIGEM: Record<string, string> = { proprio: "Assinatura própria", autentique: "Autentique", gsystem: "GSystem" };
   const colunas = useMemo<TableColumn<Contrato>[]>(() => [
     { id: "numero", label: "Nº", value: (c) => c.numero, kind: "number" },
@@ -222,7 +227,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
 
   const celulaLista = (id: string, c: Contrato) => {
     switch (id) {
-      case "cliente": return (<>{c.cliente_nome}<div className="text-xs">{c.provedor === "gsystem" && (() => { const s1 = sugerirMesmo(c, doAutentique)[0]; return s1 ? <Badge variant="outline" className="text-[10px] border-amber-500/60 text-amber-700" title="Abra o contrato para confirmar se é o mesmo documento">pode ser o nº {s1.numero} do Autentique</Badge> : null; })()}{c.provedor === "autentique" && (c.dados as any)?.gsystem && <Badge variant="outline" className="ml-1 text-[10px]">também no GSystem</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></>);
+      case "cliente": return (<>{c.cliente_nome}<div className="text-xs">{docsDe(c).length > 1 && <Badge variant="outline" className="mr-1 text-[10px] border-primary/50 text-primary" title={`Documentos deste cliente: nº ${docsDe(c).map((x) => x.numero).join(", ")}`}>{docsDe(c).length} documentos</Badge>}{c.provedor === "gsystem" && (() => { const s1 = sugerirMesmo(c, doAutentique)[0]; return s1 ? <Badge variant="outline" className="text-[10px] border-amber-500/60 text-amber-700" title="Abra o contrato para confirmar se é o mesmo documento">pode ser o nº {s1.numero} do Autentique</Badge> : null; })()}{c.provedor === "autentique" && (c.dados as any)?.gsystem && <Badge variant="outline" className="ml-1 text-[10px]">também no GSystem</Badge>}{c.categoria === "fornecedor" && <Badge variant="outline" className="ml-1 text-[10px] border-violet-500/50 text-violet-700">Fornecedor</Badge>}{c.pasta && <Badge variant="secondary" className="ml-1 text-[10px]">{c.pasta}</Badge>}</div></>);
       case "documento": return <span className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}</span>;
       case "status_cliente": { const st = statusDe(c); return <Badge variant="outline" className={st === "Ativo" ? "border-emerald-500/60 text-emerald-700" : st === "Inativo" ? "border-red-500/60 text-red-700" : "text-muted-foreground"}>{st}</Badge>; }
       case "situacao": return <SituacaoBadge s={situacao(c, hoje)} />;
@@ -334,7 +339,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
         )}
       </Card>
       {editar && <Editor categoria={categoria} contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
-      {abrir && <Detalhe key={abrir.id} contrato={abrir} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
+      {abrir && <Detalhe key={abrir.id} contrato={abrir} documentos={grupos.documentos.get(abrir.id) ?? []} principal={contratos.find((x) => x.id === grupos.principalDe.get(abrir.id))} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
       {emMassa && <GerarEmMassaDialog onClose={() => setEmMassa(false)} />}
       {novoTermo && <TermoAnexoDialog documentos={contratos.filter((c) => c.status !== "cancelado")} onClose={() => setNovoTermo(false)} onEnviado={(id) => { setNovoTermo(false); void abrirPorId(id); }} />}
     </div>
@@ -607,7 +612,63 @@ function registroHtml(c: Contrato, eventos: any[]) {
 ${eventos.map((ev) => `<tr><td>${dh(ev.created_at)}</td><td>${e(EVENTO_LABEL[ev.tipo] ?? ev.tipo)}</td><td>${e(ev.descricao)}</td><td>${e(ev.ip)}</td></tr>`).join("")}</table></div>`;
 }
 
-function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose: () => void; onAbrirId?: (id: string) => void }) {
+const TIPO_GSYSTEM: Record<string, string> = { contrato: "Contrato", adesao: "Termo de adesão", aditivo: "Aditivo", termo: "Termo" };
+
+/** Todos os documentos do cliente que a lista mostra num número só (o principal primeiro). */
+function DocumentosDoCliente({ docs, atual, hoje, onAbrir }: { docs: Contrato[]; atual: string; hoje: string; onAbrir?: (id: string) => void }) {
+  const nomeDoc = (d: Contrato) => {
+    const dd = d.dados as any;
+    return d.provedor === "gsystem" ? `${TIPO_GSYSTEM[dd?.tipo_gsystem] ?? "Documento"}${dd?.arquivo ? ` · ${dd.arquivo}` : ""}` : rotuloDocumento(d);
+  };
+  const origemDoc = (d: Contrato) => (d.provedor === "gsystem" ? "GSystem" : d.provedor === "autentique" ? "Autentique" : "Assinatura própria");
+  const colunas = useMemo<TableColumn<Contrato>[]>(() => [
+    { id: "numero", label: "Nº", value: (d) => d.numero, kind: "number" },
+    { id: "documento", label: "Documento", value: nomeDoc },
+    { id: "origem", label: "Origem", value: origemDoc },
+    { id: "situacao", label: "Situação", value: (d) => STATUS_LABEL[situacao(d, hoje)] },
+    { id: "anexado", label: "Anexado / assinado", value: (d) => String((d.dados as any)?.anexado_em ?? d.assinado_em ?? "").slice(0, 10), kind: "date" },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [hoje]);
+  const tabela = useTableColumns("contratos-documentos-cliente", colunas, docs);
+  const linhas = tabela.filteredRows as Contrato[];
+  const pag = usePagination(linhas, { storageKey: "contratos-documentos-cliente", resetKeys: [tabela.filters] });
+  const celula = (id: string, d: Contrato) => {
+    switch (id) {
+      case "numero": return <>{d.numero}{d.id === atual && <span className="ml-1 text-[10px] text-muted-foreground">(principal)</span>}</>;
+      case "documento": return <span className="text-xs whitespace-normal">{nomeDoc(d)}</span>;
+      case "situacao": return <SituacaoBadge s={situacao(d, hoje)} />;
+      case "anexado": { const v = String((d.dados as any)?.anexado_em ?? d.assinado_em ?? ""); return v ? dh(v) : "—"; }
+      default: return String(colunas.find((x) => x.id === id)?.value(d) ?? "");
+    }
+  };
+  return (
+    <Card><CardContent className="p-3 space-y-2">
+      <div className="text-sm font-medium">Documentos deste cliente ({docs.length})</div>
+      <TableToolbar state={tabela} fileName="documentos-do-cliente" count={linhas.length} />
+      <Table containerClassName="max-h-none">
+        <TableHeader><TableRow>
+          {tabela.visibleColumns.map((col) => <TableHead key={col.id} className="whitespace-nowrap"><ColumnFilterHeader column={col} state={tabela} /></TableHead>)}
+          <TableHead />
+        </TableRow></TableHeader>
+        <TableBody>
+          {linhas.length === 0 && <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1} className="text-center text-sm text-muted-foreground py-4">Nenhum documento.</TableCell></TableRow>}
+          {pag.linhas.map((d) => (
+            <TableRow key={d.id} className={d.id === atual ? "bg-muted/50" : ""}>
+              {tabela.visibleColumns.map((col) => <TableCell key={col.id} className={col.id === "documento" ? "max-w-[340px]" : "whitespace-nowrap"}>{celula(col.id, d)}</TableCell>)}
+              <TableCell className="text-right whitespace-nowrap">
+                {d.arquivo_assinado_url && <Button size="sm" variant="ghost" asChild><a href={d.arquivo_assinado_url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" />Arquivo</a></Button>}
+                {d.id !== atual && onAbrir && <Button size="sm" variant="ghost" onClick={() => onAbrir(d.id)}><Eye className="h-4 w-4 mr-1" />Ver</Button>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <TablePagination state={pag} />
+    </CardContent></Card>
+  );
+}
+
+function Detalhe({ contrato, documentos = [], principal, onClose, onAbrirId }: { contrato: Contrato; documentos?: Contrato[]; principal?: Contrato; onClose: () => void; onAbrirId?: (id: string) => void }) {
   const qc = useQueryClient();
   const enviar = useServerFn(enviarContrato);
   const cancelar = useServerFn(cancelarContrato);
@@ -708,6 +769,10 @@ function Detalhe({ contrato, onClose, onAbrirId }: { contrato: Contrato; onClose
           <div><div className="text-xs text-muted-foreground">{(c.dados as any)?.importado ? "Importado por" : "Criado por"}</div>{criador ?? "—"}</div>
           <div><div className="text-xs text-muted-foreground">{c.provedor === "gsystem" ? "Anexado no GSystem" : "Assinado pelo cliente"}</div>{c.provedor === "gsystem" ? dh((c.dados as any)?.anexado_em) : c.assinado_em ? `${dh(c.assinado_em)}${c.assinatura_nome ? ` · ${c.assinatura_nome}` : ""}` : "aguardando"}</div>
         </div>
+        {documentos.length > 1 && <DocumentosDoCliente docs={documentos} atual={c.id} hoje={hoje} onAbrir={onAbrirId} />}
+        {principal && (
+          <p className="text-sm text-muted-foreground">Este documento faz parte do <button type="button" className="underline text-primary" onClick={() => onAbrirId?.(principal.id)}>nº {principal.numero}</button> do cliente na lista.</p>
+        )}
         {c.provedor === "autentique" && (c.provedor_signatarios?.length ?? 0) > 0 && <QuemAssina lista={c.provedor_signatarios!} />}
         {c.status === "cancelado" && <p className="text-sm text-destructive">Cancelado: {c.cancelado_motivo}</p>}
         {c.provedor === "gsystem" && <ArquivoGsystem c={c} onMudou={atualizar} />}
