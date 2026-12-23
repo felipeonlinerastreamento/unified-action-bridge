@@ -60,3 +60,60 @@ export function sugerirMesmo<T extends ContratoComparavel>(gsystem: ContratoComp
 
 /** O documento do GSystem já foi ligado a um contrato do Autentique: some da lista e fica no outro. */
 export const ehCopiaLigada = (c: { provedor?: string | null; dados?: any }) => c.provedor === "gsystem" && !!c.dados?.mesmo_que;
+
+/**
+ * Um número por cliente: os documentos do mesmo cliente (mesmo CPF/CNPJ e mesma categoria) aparecem numa linha só,
+ * com o número do documento principal, e os outros ficam dentro dele ("Documentos deste cliente").
+ * Nada é apagado nem renumerado no banco: o agrupamento é feito na leitura, então um documento novo do
+ * GSystem entra sozinho no número do cliente.
+ * - Principal: o assinado, preferindo contrato a termo/adesão/aditivo; empate fica com o menor número.
+ * - Ficam de fora (linha própria): cancelados e os que ainda pedem ação (rascunho ou aguardando assinatura
+ *   da assinatura própria ou do Autentique), para ninguém perder um envio pendente dentro de outro número.
+ * - Sem CPF/CNPJ (ex.: importados do Autentique sem cliente) não agrupa: nome igual não basta.
+ */
+type ContratoAgrupavel = {
+  id: string; numero: number; status: string; provedor?: string | null; cliente_documento?: string | null;
+  categoria?: string | null; tipo_documento?: string | null; dados?: any;
+};
+
+export const chaveClienteContrato = (c: ContratoAgrupavel): string | null => {
+  const doc = String(c.cliente_documento ?? "").replace(/\D/g, "");
+  return doc.length === 11 || doc.length === 14 ? `${c.categoria ?? "cliente"}:${doc}` : null;
+};
+
+const ASSINADO = new Set(["assinado", "aceito_tacito"]);
+const ehTipoContrato = (c: ContratoAgrupavel) =>
+  c.tipo_documento !== "termo" && (c.provedor !== "gsystem" || (c.dados?.tipo_gsystem ?? "contrato") === "contrato");
+
+export const ficaForaDoGrupo = (c: ContratoAgrupavel) =>
+  c.status === "cancelado" || ((c.provedor ?? "proprio") !== "gsystem" && (c.status === "rascunho" || c.status === "enviado"));
+
+const pesoPrincipal = (c: ContratoAgrupavel) => (ASSINADO.has(c.status) ? 0 : 2) + (ehTipoContrato(c) ? 0 : 1);
+
+export type GruposPorCliente<T> = {
+  /** id do principal → todos os documentos do cliente (o principal primeiro, depois por número). */
+  documentos: Map<string, T[]>;
+  /** id de um documento que entrou em outro número → id do principal. */
+  principalDe: Map<string, string>;
+};
+
+export function agruparPorCliente<T extends ContratoAgrupavel>(contratos: T[]): GruposPorCliente<T> {
+  const porChave = new Map<string, T[]>();
+  for (const c of contratos) {
+    if (ficaForaDoGrupo(c) || ehCopiaLigada(c)) continue;
+    const k = chaveClienteContrato(c);
+    if (!k) continue;
+    const l = porChave.get(k);
+    if (l) l.push(c); else porChave.set(k, [c]);
+  }
+  const documentos = new Map<string, T[]>();
+  const principalDe = new Map<string, string>();
+  for (const l of porChave.values()) {
+    if (l.length < 2) continue;
+    const principal = [...l].sort((a, b) => pesoPrincipal(a) - pesoPrincipal(b) || a.numero - b.numero)[0];
+    const resto = l.filter((c) => c.id !== principal.id).sort((a, b) => a.numero - b.numero);
+    documentos.set(principal.id, [principal, ...resto]);
+    for (const c of resto) principalDe.set(c.id, principal.id);
+  }
+  return { documentos, principalDe };
+}
