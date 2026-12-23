@@ -39,9 +39,9 @@ import { AcoesLote } from "./acoes-lote";
 import { AlterarSituacaoDialog } from "./alterar-situacao";
 import { MoverCategoriaDialog } from "./mover-categoria";
 import { ReajustesTab } from "./reajustes-tab";
-import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem, ClientesSemContratoTabela } from "./gsystem-tab";
+import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem, ClientesSemContratoTabela, ClientesAtivosTabela } from "./gsystem-tab";
 import { resumoContratosGsystemFn } from "@/lib/contratos-gsystem.functions";
-import { agruparPorCliente, clientesSemContrato, ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
+import { agruparPorCliente, clientesAtivosComSituacao, clientesSemContrato, ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
 import { salvarObservacaoContratoFn, ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
@@ -176,15 +176,17 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const visiveis = useMemo(() => daAba.filter((c) => !ehCopiaLigada(c) && !grupos.principalDe.has(c.id)), [daAba, grupos]);
   const docsDe = (c: Contrato) => grupos.documentos.get(c.id) ?? [];
   // O cliente tem contrato assinado se qualquer documento dele (o principal ou os de dentro) está assinado.
-  const contratoDoCliente = (c: Contrato): "Assinado" | "Sem assinatura" => {
+  const contratoDoCliente = (c: Contrato): "Assinado" | "Pendente" => {
     const docs = docsDe(c);
-    return (docs.length ? docs : [c]).some((d) => ASSINADOS.includes(situacao(d, hoje))) ? "Assinado" : "Sem assinatura";
+    return (docs.length ? docs : [c]).some((d) => ASSINADOS.includes(situacao(d, hoje))) ? "Assinado" : "Pendente";
   };
   const doAutentique = useMemo(() => contratos.filter((c) => c.provedor === "autentique" && c.status !== "cancelado"), [contratos]);
   // Pendência também é cliente ativo da carteira sem nenhum contrato (pelo GSystem, conferido contra todas as origens).
   const resumoGsFn = useServerFn(resumoContratosGsystemFn);
   const { data: resumoGs } = useQuery({ queryKey: ["contratos-gsystem"], queryFn: () => resumoGsFn(), staleTime: 60_000, retry: false });
   const semContrato = useMemo(() => (categoria === "cliente" && resumoGs ? clientesSemContrato(resumoGs.linhas, contratos) : []), [categoria, resumoGs, contratos]);
+  // Aba "Todos os clientes ativos": os clientes com rastreador vinculado no GSystem, cada um com a situação do contrato.
+  const ativos = useMemo(() => (categoria === "cliente" && resumoGs ? clientesAtivosComSituacao(resumoGs.linhas, contratos) : []), [categoria, resumoGs, contratos]);
   const linhas = useMemo(() => visiveis.filter((c) => {
     const s = situacao(c, hoje);
     if (f === "__pendentes" ? !ehPendente(s) : f === "__assinados" ? !ASSINADOS.includes(s) : f !== "all" && s !== f) return false;
@@ -228,7 +230,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
     // "Sem assinatura" (do GSystem) não tem cartão próprio: entra em Pendentes, que é tudo o que ainda precisa ser corrigido.
     { f: "__pendentes", rotulo: "Pendentes (sem assinatura ou sem contrato)", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length + semContrato.length },
-    { f: "all", rotulo: "Todos", n: visiveis.length + semContrato.length },
+    ...(categoria === "cliente" ? [{ f: "__clientes", rotulo: "Todos os clientes ativos", n: ativos.length }] : [{ f: "all", rotulo: "Todos", n: visiveis.length }]),
     { f: "__assinados", rotulo: "Assinados", n: visiveis.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
     { f: "enviado", rotulo: STATUS_LABEL.enviado, n: contar("enviado") },
     { f: "vencendo", rotulo: STATUS_LABEL.vencendo, n: contar("vencendo"), cor: contar("vencendo") ? "text-amber-600" : "" },
@@ -275,6 +277,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
           <SelectTrigger className="w-[190px]"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="__pendentes">Pendentes</SelectItem>
+            {categoria === "cliente" && <SelectItem value="__clientes">Todos os clientes ativos</SelectItem>}
             <SelectItem value="all">Todas as situações</SelectItem>
             <SelectItem value="__assinados">Assinados (todos)</SelectItem>
             {(Object.keys(STATUS_LABEL) as SituacaoContrato[]).map((s) => <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>)}
@@ -327,7 +330,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
         <Button onClick={() => setEditar("novo")}><Plus className="h-4 w-4 mr-1" />Novo contrato</Button>
       </div>
       <AcoesLote selecionados={contratos.filter((c) => sel.includes(c.id))} pastasLocais={pastas} onLimpar={() => setSel([])} />
-      <Card>
+      {f === "__clientes" ? <ClientesAtivosTabela linhas={ativos} carregando={!resumoGs} onNovo={() => setEditar("novo")} /> : <Card>
         {isLoading ? <Loader2 className="h-5 w-5 animate-spin m-4" /> : (
           <>
           <div className="px-3 pt-2"><TableToolbar state={tabela} fileName="contratos" count={filtradas.length} /></div>
@@ -349,8 +352,8 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
           <TablePagination state={pag} />
           </>
         )}
-      </Card>
-      {(f === "__pendentes" || f === "all") && semContrato.length > 0 && <ClientesSemContratoTabela linhas={semContrato} onNovo={() => setEditar("novo")} />}
+      </Card>}
+      {f === "__pendentes" && semContrato.length > 0 && <ClientesSemContratoTabela linhas={semContrato} onNovo={() => setEditar("novo")} />}
       {editar && <Editor categoria={categoria} contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} documentos={grupos.documentos.get(abrir.id) ?? []} principal={contratos.find((x) => x.id === grupos.principalDe.get(abrir.id))} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
       {emMassa && <GerarEmMassaDialog onClose={() => setEmMassa(false)} />}

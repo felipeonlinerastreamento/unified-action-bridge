@@ -46,18 +46,37 @@ test("cópia já ligada some da lista", () => {
   assert.equal(ehCopiaLigada({ provedor: "autentique", dados: { mesmo_que: "x" } }), false);
 });
 
-test("clientes sem contrato contam só os da carteira sem documento em nenhuma origem", async () => {
+test("clientes sem contrato contam só os ativos no GSystem sem documento em nenhuma origem", async () => {
   const { clientesSemContrato } = await import("./contratos-duplicados.ts");
   const g = [
-    { nome: "A", situacao: "sem_contrato", na_carteira: true, documento: "11.111.111/0001-11" },
-    { nome: "B", situacao: "sem_contrato", na_carteira: true, documento: "22222222000122" },
-    { nome: "C", situacao: "assinado", na_carteira: true, documento: "33333333000133" },
-    { nome: "D", situacao: "sem_contrato", na_carteira: false, documento: "44444444000144" },
-    { nome: "E", situacao: "sem_contrato", na_carteira: true, documento: "55555555000155" },
+    { nome: "A", situacao: "sem_contrato", ativo_gsystem: true, documento: "11.111.111/0001-11" },
+    { nome: "B", situacao: "sem_contrato", ativo_gsystem: true, documento: "22222222000122" },
+    { nome: "C", situacao: "assinado", ativo_gsystem: true, documento: "33333333000133" },
+    { nome: "D", situacao: "sem_contrato", ativo_gsystem: false, documento: "44444444000144" },
+    { nome: "E", situacao: "sem_contrato", ativo_gsystem: true, documento: "55555555000155" },
   ];
   const contratos = [
     { status: "assinado", cliente_documento: "22222222000122" },   // B tem contrato próprio/Autentique
     { status: "cancelado", cliente_documento: "55555555000155" },  // cancelado não conta
   ];
   assert.deepEqual(clientesSemContrato(g, contratos).map((x) => x.nome), ["A", "E"]);
+});
+
+test("cada cliente ativo sai como assinado, pendente ou sem contrato", async () => {
+  const { clientesAtivosComSituacao } = await import("./contratos-duplicados.ts");
+  const g = [
+    { nome: "A", situacao: "sem_contrato", ativo_gsystem: true, documento: "111" },
+    { nome: "B", situacao: "sem_contrato", ativo_gsystem: true, documento: "222" },
+    { nome: "C", situacao: "assinado", ativo_gsystem: true, documento: "333" },
+    { nome: "D", situacao: "sem_assinatura", ativo_gsystem: true, documento: "444" },
+    { nome: "E", situacao: "sem_contrato", ativo_gsystem: false, documento: "555" },
+  ];
+  const contratos = [
+    { status: "enviado", cliente_documento: "222", numero: 7 },
+    { status: "assinado", cliente_documento: "222", numero: 3 },
+    { status: "rascunho", cliente_documento: "111", numero: 9, dados: {} },
+  ];
+  const r = clientesAtivosComSituacao(g, contratos);
+  assert.deepEqual(r.map((x) => [x.nome, x.contrato]), [["A", "Pendente"], ["B", "Assinado"], ["C", "Assinado"], ["D", "Pendente"]]);
+  assert.deepEqual(r[1].numeros, [3, 7]);
 });

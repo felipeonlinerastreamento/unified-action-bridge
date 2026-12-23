@@ -122,10 +122,37 @@ export function agruparPorCliente<T extends ContratoAgrupavel>(contratos: T[]): 
  * Clientes ativos da carteira sem nenhum contrato: os que o GSystem diz "sem contrato" e cujo CPF/CNPJ também
  * não aparece em nenhum contrato da lista (de qualquer origem, fora os cancelados). Contam como pendência.
  */
-export function clientesSemContrato<T extends { situacao: string; na_carteira: boolean; documento: string }>(
+export function clientesSemContrato<T extends { situacao: string; ativo_gsystem: boolean; documento: string }>(
   linhasGsystem: T[], contratos: { status: string; cliente_documento: string | null }[],
 ): T[] {
+  return clientesAtivosComSituacao(linhasGsystem, contratos).filter((l) => l.contrato === "Sem contrato");
+}
+
+export type ContratoDoCliente = "Assinado" | "Pendente" | "Sem contrato";
+
+/**
+ * Os clientes ativos no GSystem (com rastreador vinculado), cada um com a situação do contrato:
+ * Assinado se algum contrato da lista (qualquer origem) ou documento do GSystem está assinado;
+ * Pendente se tem contrato ou documento ainda sem assinatura; Sem contrato se não tem nada.
+ */
+export function clientesAtivosComSituacao<T extends { situacao: string; ativo_gsystem: boolean; documento: string }>(
+  linhasGsystem: T[], contratos: { status: string; cliente_documento: string | null; numero?: number; dados?: any; provedor?: string | null }[],
+): (T & { contrato: ContratoDoCliente; numeros: number[] })[] {
   const digitos = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
-  const comContrato = new Set(contratos.filter((c) => c.status !== "cancelado").map((c) => digitos(c.cliente_documento)).filter(Boolean));
-  return linhasGsystem.filter((l) => l.na_carteira && l.situacao === "sem_contrato" && !comContrato.has(digitos(l.documento)));
+  const porDoc = new Map<string, { assinado: boolean; numeros: number[] }>();
+  for (const c of contratos) {
+    if (c.status === "cancelado" || ehCopiaLigada(c as any)) continue;
+    const d = digitos(c.cliente_documento);
+    if (!d) continue;
+    const x = porDoc.get(d) ?? { assinado: false, numeros: [] };
+    if (c.status === "assinado" || c.status === "aceito_tacito") x.assinado = true;
+    if (typeof c.numero === "number") x.numeros.push(c.numero);
+    porDoc.set(d, x);
+  }
+  return linhasGsystem.filter((l) => l.ativo_gsystem).map((l) => {
+    const x = porDoc.get(digitos(l.documento));
+    const contrato: ContratoDoCliente = x?.assinado || l.situacao === "assinado" ? "Assinado"
+      : x || l.situacao !== "sem_contrato" ? "Pendente" : "Sem contrato";
+    return { ...l, contrato, numeros: (x?.numeros ?? []).sort((a, b) => a - b) };
+  });
 }
