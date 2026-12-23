@@ -90,16 +90,17 @@ export async function reenviarUmContrato(admin: Admin, brand: any, c: any, modo:
   const quem = userId ? null : " (automático)";
 
   if (c.provedor === "autentique") {
-    const { reenviarAssinaturasAutentique, linkAssinaturaAutentique } = await import("@/lib/autentique.server");
+    const { reenviarAssinaturasAutentique, linkAssinaturaAutentique, contaDoContrato } = await import("@/lib/autentique.server");
+    const conta = contaDoContrato(c);
     const papeis: any[] = Array.isArray(c.provedor_signatarios) ? c.provedor_signatarios : [];
     const contratante = papeis.find((p) => p.papel === "contratante");
     if (!contratante?.public_id) throw new Error("signatário do Autentique não identificado");
     if (modo === "autentique") {
-      await reenviarAssinaturasAutentique([contratante.public_id]);
+      await reenviarAssinaturasAutentique([contratante.public_id], conta);
       await eventoContrato(admin, c.id, "reenviado", `Convite reenviado pelo Autentique${quem ?? ""}`, userId);
       return { ok: true, detalhe: "reenviado pelo Autentique" };
     }
-    const link = (await linkAssinaturaAutentique(contratante.public_id)) || c.provedor_link;
+    const link = (await linkAssinaturaAutentique(contratante.public_id, conta)) || c.provedor_link;
     if (!link) throw new Error("o Autentique não devolveu o link de assinatura");
     const r = await mandarAoSignatario(admin, brand, c, canaisDoModo(modo), assunto, montar(link, "A assinatura é feita na plataforma Autentique."), link);
     if (!r.enviados.length) throw new Error(Object.values(r.erros).join("; "));

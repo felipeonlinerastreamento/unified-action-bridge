@@ -479,10 +479,12 @@ export const moverContratosPasta = createServerFn({ method: "POST" })
     await assertContratos(supabase);
     const admin = await adminDb();
     const pasta = data.pasta || null;
-    const { data: lista } = await admin.from("contratos").select("id, numero, provedor, provedor_documento_id, provedor_pasta_id, pasta").in("id", data.ids);
+    const { data: lista } = await admin.from("contratos").select("id, numero, provedor, provedor_documento_id, provedor_pasta_id, pasta, dados").in("id", data.ids);
     let pastaAut: { id: string } | null = null;
     let erroPasta: string | null = null;
-    const doAutentique = (lista || []).filter((c: any) => c.provedor === "autentique" && c.provedor_documento_id);
+    // Pastas do Autentique são só da conta principal: documento da segunda conta muda de pasta só no Gestão.
+    const naPrincipal = (c: any) => c.provedor === "autentique" && c.provedor_documento_id && c.dados?.conta_autentique !== "segunda";
+    const doAutentique = (lista || []).filter(naPrincipal);
     if (data.noAutentique && doAutentique.length && pasta) {
       try {
         const { listarPastasAutentique, criarPastaAutentique } = await import("@/lib/autentique.server");
@@ -495,7 +497,7 @@ export const moverContratosPasta = createServerFn({ method: "POST" })
     const inicio = Date.now();
     for (const c of lista || []) {
       const upd: Record<string, unknown> = { pasta };
-      if (data.noAutentique && c.provedor === "autentique" && c.provedor_documento_id && (pastaAut || !pasta) && !erroPasta && Date.now() - inicio < 22_000) {
+      if (data.noAutentique && naPrincipal(c) && (pastaAut || !pasta) && !erroPasta && Date.now() - inicio < 22_000) {
         try {
           const { moverDocumentoAutentique } = await import("@/lib/autentique.server");
           await moverDocumentoAutentique(c.provedor_documento_id, pastaAut?.id ?? null, c.provedor_pasta_id);
@@ -729,6 +731,7 @@ export const integracaoAutentique = createServerFn({ method: "POST" })
     const base = {
       configurado: !!cfg.token, origemToken: cfg.origemToken, finalToken: cfg.token ? cfg.token.slice(-4) : null,
       sandbox: cfg.sandbox, segredoWebhook: !!cfg.segredo, webhookUrl,
+      segundaConfigurada: !!cfg.token2, finalToken2: cfg.token2 ? cfg.token2.slice(-4) : null,
     };
     if (!base.configurado) return { ...base, conta: null, erro: null };
     try {
@@ -741,7 +744,10 @@ export const integracaoAutentique = createServerFn({ method: "POST" })
         const { data: ult } = await admin.from("contratos_eventos").select("created_at").in("tipo", ["assinado_contratante", "assinado_contratada", "visualizado", "recusado"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
         contratosNoPainel = count ?? 0; ultimoRetorno = ult?.created_at ?? null;
       } catch { /* tabelas de Contratos ainda não existem */ }
-      return { ...base, conta, erro: null, contratosNoPainel, ultimoRetorno };
+      let conta2: Awaited<ReturnType<typeof contaAutentique>> | null = null;
+      let erro2: string | null = null;
+      if (cfg.token2) { try { conta2 = await contaAutentique("segunda"); } catch (e: any) { erro2 = String(e?.message ?? e); } }
+      return { ...base, conta, erro: null, contratosNoPainel, ultimoRetorno, conta2, erro2 };
     } catch (e: any) {
       return { ...base, conta: null, erro: String(e?.message ?? e) };
     }
@@ -749,12 +755,12 @@ export const integracaoAutentique = createServerFn({ method: "POST" })
 
 export const importarAutentique = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ pagina: z.number().int().min(1).max(200).default(1) }).parse(d ?? {}))
+  .inputValidator((d) => z.object({ pagina: z.number().int().min(1).max(200).default(1), conta: z.enum(["principal", "segunda"]).default("principal") }).parse(d ?? {}))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context as any;
     await assertContratos(supabase);
     const { importarDocumentosAutentique } = await import("@/lib/contratos-autentique.server");
-    return importarDocumentosAutentique(userId, data.pagina);
+    return importarDocumentosAutentique(userId, data.pagina, data.conta);
   });
 
 /** Consulta no Autentique os contratos ainda pendentes (quando o webhook não chegou). */
@@ -786,6 +792,7 @@ export const salvarConfigAutentique = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({
     token: z.string().trim().max(500).optional(),
+    token2: z.string().trim().max(500).optional(),
     sandbox: z.boolean(),
     segredo: z.string().trim().max(500).optional(),
   }).parse(d))
@@ -801,10 +808,15 @@ export const salvarConfigAutentique = createServerFn({ method: "POST" })
       if (error) throw new Error(`Não foi possível salvar (${error.message}). Confira se a migração 0055 foi aplicada.`);
     };
     await gravar("AUTENTIQUE_API_TOKEN", data.token);
+    await gravar("AUTENTIQUE_API_TOKEN_2", data.token2);
     await gravar("AUTENTIQUE_SANDBOX", data.sandbox ? "true" : "false");
     await gravar("AUTENTIQUE_WEBHOOK_SECRET", data.segredo);
     const { limparCacheAutentique, contaAutentique } = await import("@/lib/autentique.server");
     limparCacheAutentique();
+    if (data.token2 && data.token === undefined) {
+      try { const c2 = await contaAutentique("segunda"); return { ok: true, conta: c2?.name ?? null, erro: null }; }
+      catch (e: any) { return { ok: false, conta: null, erro: String(e?.message ?? e) }; }
+    }
     try { const conta = await contaAutentique(); return { ok: true, conta: conta?.name ?? null, erro: null }; }
     catch (e: any) { return { ok: false, conta: null, erro: String(e?.message ?? e) }; }
   });

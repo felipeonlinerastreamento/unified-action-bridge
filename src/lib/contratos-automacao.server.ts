@@ -274,7 +274,7 @@ export async function aplicarReajuste(opts: { id: string; data: string; pct: num
 
 /** PDF de um contrato para o download em lote: o assinado do Autentique ou o gerado do texto congelado. */
 export async function pdfDoContrato(id: string): Promise<{ nome: string; base64: string } | { erro: string }> {
-  const { data: c } = await db.from("contratos").select("id, numero, cliente_nome, provedor, provedor_documento_id, arquivo_assinado_url, conteudo_html, hash_sha256, status, tipo_documento, modelo_termo_nome").eq("id", id).maybeSingle();
+  const { data: c } = await db.from("contratos").select("id, numero, cliente_nome, provedor, provedor_documento_id, arquivo_assinado_url, conteudo_html, hash_sha256, status, tipo_documento, modelo_termo_nome, dados").eq("id", id).maybeSingle();
   if (!c) return { erro: "não encontrado" };
   const { nomeArquivoContrato } = await import("@/lib/contratos-automacao");
   const nome = nomeArquivoContrato(c.numero, c.cliente_nome);
@@ -282,8 +282,8 @@ export async function pdfDoContrato(id: string): Promise<{ nome: string; base64:
   if (c.provedor === "autentique" && c.provedor_documento_id) {
     let url = c.arquivo_assinado_url as string | null;
     try {
-      const { consultarDocumentoAutentique } = await import("@/lib/autentique.server");
-      const doc = await consultarDocumentoAutentique(c.provedor_documento_id);
+      const { consultarDocumentoAutentique, contaDoContrato } = await import("@/lib/autentique.server");
+      const doc = await consultarDocumentoAutentique(c.provedor_documento_id, contaDoContrato(c));
       url = doc?.files?.signed || doc?.files?.original || url;
     } catch { /* usa o link guardado */ }
     if (!url) return { erro: "sem PDF no Autentique" };
