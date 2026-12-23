@@ -5,7 +5,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { rotuloDocumento, rotuloNaFrase, soDigitos, telefoneInternacional } from "@/lib/contratos";
 import { gerarPdfContrato } from "@/lib/contrato-pdf.server";
-import { consultarDocumentoAutentique, criarDocumentoAutentique, autentiqueSandbox } from "@/lib/autentique.server";
+import { consultarDocumentoAutentique, criarDocumentoAutentique, autentiqueSandbox, contaDoContrato, type ContaAutentique } from "@/lib/autentique.server";
 import { signatariosDoDocumento, situacaoDosSignatarios } from "@/lib/contratos-signatarios";
 
 const db = supabaseAdmin as any;
@@ -85,7 +85,7 @@ const geo = (ev: any) => [ev?.geolocation?.city, ev?.geolocation?.state, ev?.geo
 export async function sincronizarAutentique(contratoId: string): Promise<{ status: string; mudou: boolean }> {
   const { data: c } = await db.from("contratos").select("*").eq("id", contratoId).maybeSingle();
   if (!c || c.provedor !== "autentique" || !c.provedor_documento_id) throw new Error("Contrato não está no Autentique.");
-  const doc = await consultarDocumentoAutentique(c.provedor_documento_id);
+  const doc = await consultarDocumentoAutentique(c.provedor_documento_id, contaDoContrato(c));
   if (!doc) throw new Error("Documento não encontrado no Autentique.");
   const papeisSalvos: any[] = Array.isArray(c.provedor_signatarios) ? c.provedor_signatarios : [];
   // Papel de cada um: quem é da empresa (domínio, e-mail ou mesmo nome) assina como CONTRATADA;
@@ -158,17 +158,18 @@ export async function sincronizarPorDocumento(documentoId: string) {
  * Roda em etapas de ~20 s (o servidor corta requisições longas): devolve `proximaPagina`
  * enquanto houver mais, e a tela chama de novo a partir dela.
  */
-export async function importarDocumentosAutentique(userId: string, paginaInicial = 1) {
-  const { contaAutentique, listarDocumentosAutentique } = await import("@/lib/autentique.server");
+export async function importarDocumentosAutentique(userId: string, paginaInicial = 1, qualConta: ContaAutentique = "principal") {
+  const { contaAutentique, listarDocumentosAutentique, configAutentique } = await import("@/lib/autentique.server");
   const inicio = Date.now();
-  const conta = await contaAutentique();
+  const conta = await contaAutentique(qualConta);
   const emailConta = String(conta?.email || "").toLowerCase();
+  const temSegunda = qualConta === "principal" && !!(await configAutentique()).token2;
   const POR_PAGINA = 30;
   let novos = 0, existentes = 0, total = 0;
   let page = paginaInicial;
   let proximaPagina: number | null = null;
   for (; page <= 200; page++) {
-    const r = await listarDocumentosAutentique(page, POR_PAGINA);
+    const r = await listarDocumentosAutentique(page, POR_PAGINA, qualConta);
     total = r.total ?? total;
     const docs = r.data || [];
     if (!docs.length) break;
@@ -179,7 +180,7 @@ export async function importarDocumentosAutentique(userId: string, paginaInicial
     const linhas: Record<string, unknown>[] = [];
     for (const d of docs) {
       if (jaSet.has(String(d.id))) { existentes++; continue; }
-      linhas.push(linhaImportada(d, emailConta, userId));
+      linhas.push(linhaImportada(d, emailConta, userId, qualConta));
     }
     if (linhas.length) {
       const { data: ins, error } = await db.from("contratos").insert(linhas).select("id, provedor_documento_id, enviado_em");
@@ -194,10 +195,13 @@ export async function importarDocumentosAutentique(userId: string, paginaInicial
     if (page * POR_PAGINA >= (r.total ?? 0)) break;
     if (Date.now() - inicio > 20_000) { proximaPagina = page + 1; break; }
   }
-  return { novos, existentes, total, proximaPagina };
+  // Terminou a conta principal: a tela chama de novo para a segunda conta (se tiver chave), da página 1.
+  const proximaConta: ContaAutentique | null = proximaPagina ? qualConta : temSegunda ? "segunda" : null;
+  if (!proximaPagina && temSegunda) proximaPagina = 1;
+  return { novos, existentes, total, proximaPagina, proximaConta, conta: qualConta };
 }
 
-function linhaImportada(d: any, emailConta: string, userId: string): Record<string, unknown> {
+function linhaImportada(d: any, emailConta: string, userId: string, qualConta: ContaAutentique = "principal"): Record<string, unknown> {
   const sigs: any[] = d.signatures || [];
   const assinantes = sigs.filter((s) => (s.action?.name ?? "SIGN") !== "APPROVE");
   const daConta = (s: any) => String(s.email || s.user?.email || "").toLowerCase() === emailConta;
@@ -210,7 +214,7 @@ function linhaImportada(d: any, emailConta: string, userId: string): Record<stri
   const iso = (v: any) => (v ? new Date(v).toISOString() : null);
   const row: Record<string, unknown> = {
     status, cliente_nome: d.name || "Documento do Autentique", cliente_documento: "",
-    dados: { importado: true, origem: "autentique" }, provedor: "autentique", provedor_documento_id: String(d.id),
+    dados: { importado: true, origem: "autentique", ...(qualConta === "segunda" ? { conta_autentique: "segunda", conta_email: emailConta } : {}) }, provedor: "autentique", provedor_documento_id: String(d.id),
     provedor_link: contratante?.link?.short_link ?? null,
     provedor_signatarios: sigs.map((s) => ({ public_id: s.public_id, nome: s.user?.name || s.name, papel: s === contratante ? "contratante" : s === contratada ? "contratada" : "outro" })),
     signatario_nome: nomeContratante, signatario_email: contratante?.email || contratante?.user?.email || null,

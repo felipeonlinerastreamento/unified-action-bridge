@@ -9,7 +9,16 @@ const URL_API = "https://api.autentique.com.br/v2/graphql";
  * Configuração: variável de ambiente primeiro; senão o que foi salvo na tela
  * (tabela integracoes_segredos, só o servidor lê). Guardada em memória por 60 s.
  */
-type Config = { token: string | null; sandbox: boolean; segredo: string | null; origemToken: "ambiente" | "tela" | null };
+type Config = { token: string | null; token2: string | null; sandbox: boolean; segredo: string | null; origemToken: "ambiente" | "tela" | null };
+
+/**
+ * Duas contas do Autentique: a principal (envia os contratos novos) e, opcional, uma segunda conta
+ * só para trazer e acompanhar os documentos criados nela (ex.: o login comercial@). Contrato da segunda
+ * conta guarda `dados.conta_autentique = "segunda"`.
+ */
+export type ContaAutentique = "principal" | "segunda";
+export const contaDoContrato = (c: { dados?: any } | null | undefined): ContaAutentique =>
+  c?.dados?.conta_autentique === "segunda" ? "segunda" : "principal";
 let cache: { em: number; cfg: Config } | null = null;
 
 export function limparCacheAutentique() { cache = null; }
@@ -26,6 +35,7 @@ export async function configAutentique(): Promise<Config> {
   const sim = (v?: string | null) => /^(1|true|sim|yes)$/i.test(v || "");
   const cfg: Config = {
     token: envToken || salvos.AUTENTIQUE_API_TOKEN || null,
+    token2: process.env.AUTENTIQUE_API_TOKEN_2 || salvos.AUTENTIQUE_API_TOKEN_2 || null,
     origemToken: envToken ? "ambiente" : salvos.AUTENTIQUE_API_TOKEN ? "tela" : null,
     sandbox: process.env.AUTENTIQUE_SANDBOX != null ? sim(process.env.AUTENTIQUE_SANDBOX) : sim(salvos.AUTENTIQUE_SANDBOX),
     segredo: process.env.AUTENTIQUE_WEBHOOK_SECRET || salvos.AUTENTIQUE_WEBHOOK_SECRET || null,
@@ -37,9 +47,12 @@ export async function configAutentique(): Promise<Config> {
 export const autentiqueConfigurado = async () => !!(await configAutentique()).token;
 export const autentiqueSandbox = async () => (await configAutentique()).sandbox;
 
-async function token(): Promise<string> {
-  const t = (await configAutentique()).token;
-  if (!t) throw new Error("Chave do Autentique não configurada. Cadastre em Configurações › Integrações.");
+async function token(conta: ContaAutentique = "principal"): Promise<string> {
+  const cfg = await configAutentique();
+  const t = conta === "segunda" ? cfg.token2 : cfg.token;
+  if (!t) throw new Error(conta === "segunda"
+    ? "Chave da segunda conta do Autentique não configurada. Cadastre em Configurações › Integrações."
+    : "Chave do Autentique não configurada. Cadastre em Configurações › Integrações.");
   return t;
 }
 
@@ -108,10 +121,10 @@ const consultarQuery = (id: string) => `query {
 }
 fragment ev on Event { ip reason created_at geolocation { city state country } }`;
 
-export async function consultarDocumentoAutentique(id: string) {
+export async function consultarDocumentoAutentique(id: string, conta: ContaAutentique = "principal") {
   const res = await fetch(URL_API, {
     method: "POST",
-    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${await token(conta)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ query: consultarQuery(id) }),
   });
   const data = await lerResposta(res);
@@ -141,24 +154,24 @@ async function bloquearEmModoTeste(oque: string, detalhe: unknown) {
   throw new ModoTesteBloqueado(`o envio ao Autentique (${oque})`);
 }
 
-async function consulta(query: string, variables: Record<string, unknown> = {}) {
+async function consulta(query: string, variables: Record<string, unknown> = {}, conta: ContaAutentique = "principal") {
   if (/^\s*mutation\b/.test(query)) await bloquearEmModoTeste(query.trim().split(/[({\s]/).slice(0, 3).join(" "), variables);
   const res = await fetch(URL_API, {
     method: "POST",
-    headers: { Authorization: `Bearer ${await token()}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${await token(conta)}`, "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
   });
   return lerResposta(res);
 }
 
 /** Conta ligada à chave (para a tela de Integrações). */
-export async function contaAutentique() {
-  const data = await consulta(`query { me { name email organization { name cnpj } subscription { has_premium_features documents credits } } }`);
+export async function contaAutentique(conta: ContaAutentique = "principal") {
+  const data = await consulta(`query { me { name email organization { name cnpj } subscription { has_premium_features documents credits } } }`, {}, conta);
   return data.me as { name: string; email: string; organization?: { name: string; cnpj: string | null } | null; subscription?: { has_premium_features: boolean; documents: number | null; credits: number | null } | null };
 }
 
 /** Lista documentos da conta (página começa em 1). */
-export async function listarDocumentosAutentique(page: number, limit = 60) {
+export async function listarDocumentosAutentique(page: number, limit = 60, conta: ContaAutentique = "principal") {
   const data = await consulta(`query ($limit: Int!, $page: Int!) {
     documents(limit: $limit, page: $page) {
       total
@@ -176,19 +189,19 @@ export async function listarDocumentosAutentique(page: number, limit = 60) {
         }
       }
     }
-  }`, { limit, page });
+  }`, { limit, page }, conta);
   return data.documents as { total: number; data: any[] };
 }
 
 /** Reenvia o convite de assinatura pelo próprio Autentique (mesmo canal do envio). */
-export async function reenviarAssinaturasAutentique(publicIds: string[]) {
-  const data = await consulta(`mutation { resendSignatures(public_ids: ${JSON.stringify(publicIds)}) }`);
+export async function reenviarAssinaturasAutentique(publicIds: string[], conta: ContaAutentique = "principal") {
+  const data = await consulta(`mutation { resendSignatures(public_ids: ${JSON.stringify(publicIds)}) }`, {}, conta);
   return data?.resendSignatures === true;
 }
 
 /** Gera o link de assinatura de um signatário, para mandar por outro canal (WhatsApp/e-mail do Gestão Online). */
-export async function linkAssinaturaAutentique(publicId: string): Promise<string | null> {
-  const data = await consulta(`mutation { createLinkToSignature(public_id: ${JSON.stringify(publicId)}) { short_link } }`);
+export async function linkAssinaturaAutentique(publicId: string, conta: ContaAutentique = "principal"): Promise<string | null> {
+  const data = await consulta(`mutation { createLinkToSignature(public_id: ${JSON.stringify(publicId)}) { short_link } }`, {}, conta);
   return data?.createLinkToSignature?.short_link ?? null;
 }
 

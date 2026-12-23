@@ -28,6 +28,8 @@ export function AutentiqueIntegracao() {
   const s = q.data as any;
   const [token, setToken] = useState("");
   const [segredo, setSegredo] = useState("");
+  const [token2, setToken2] = useState("");
+  const [salvando2, setSalvando2] = useState(false);
   const [sandbox, setSandbox] = useState<boolean | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [importando, setImportando] = useState(false);
@@ -44,17 +46,34 @@ export function AutentiqueIntegracao() {
     } catch (e: any) { toast.error(e?.message ?? "Falha ao salvar."); }
     finally { setSalvando(false); }
   };
+  // Segunda conta (ex.: comercial@): só para trazer e acompanhar os documentos criados nela.
+  const doSalvar2 = async (apagar = false) => {
+    setSalvando2(true);
+    try {
+      const r = await salvar({ data: { token2: apagar ? "" : token2.trim() || undefined, sandbox: !!s?.sandbox } });
+      if (apagar) toast.success("Chave da segunda conta removida.");
+      else if (r.ok) toast.success(`Segunda conta conectada${r.conta ? `: ${r.conta}` : ""}.`);
+      else toast.error(`Salvo, mas o Autentique recusou a chave da segunda conta: ${r.erro}`);
+      setToken2("");
+      q.refetch();
+    } catch (e: any) { toast.error(e?.message ?? "Falha ao salvar."); }
+    finally { setSalvando2(false); }
+  };
   const doImportar = async () => {
     setImportando(true);
     let novos = 0, existentes = 0, total = 0;
     try {
       let pagina: number | null = 1;
+      let conta: "principal" | "segunda" = "principal";
+      let totalConta = 0;
       while (pagina) {
-        setProgresso(`Importando… ${novos + existentes}${total ? ` de ${total}` : ""}`);
-        const r: any = await importar({ data: { pagina } });
-        novos += r.novos; existentes += r.existentes; total = r.total || total;
+        setProgresso(`Importando${conta === "segunda" ? " (segunda conta)" : ""}… ${novos + existentes}${total + totalConta ? ` de ${total + totalConta}` : ""}`);
+        const r: any = await importar({ data: { pagina, conta } });
+        novos += r.novos; existentes += r.existentes; totalConta = r.total || totalConta;
         pagina = r.proximaPagina ?? null;
+        if (r.proximaConta && r.proximaConta !== conta) { total += totalConta; totalConta = 0; conta = r.proximaConta; }
       }
+      total += totalConta;
       toast.success(`${novos} contrato(s) importado(s) do Autentique; ${existentes} já estavam no painel (${total} na conta).`);
       q.refetch();
     } catch (e: any) {
@@ -118,6 +137,9 @@ export function AutentiqueIntegracao() {
                 <div>{s.sandbox ? "Modo teste: documentos novos não valem juridicamente e somem em poucos dias." : "Modo produção: documentos enviados são válidos e consomem créditos."}</div>
               </div>
             )}
+            {s.segundaConfigurada && linha(!!s.conta2, s.conta2
+              ? <>Segunda conta: <b>{s.conta2.name}</b> ({s.conta2.email}){s.conta2.organization?.name ? ` · ${s.conta2.organization.name}` : ""} · chave termina em <b>…{s.finalToken2}</b>. Os documentos dela entram na importação e são acompanhados por ela.</>
+              : <>O Autentique recusou a chave da segunda conta: {s.erro2}</>)}
             {linha(!!s.segredoWebhook, s.segredoWebhook ? "Segredo do webhook configurado (assinatura conferida)." : "Sem segredo do webhook (opcional): o sistema confirma cada aviso consultando a API.")}
             {s.conta && s.contratosNoPainel != null && (
               <div className="text-sm text-muted-foreground">Contratos do Autentique no painel: <b className="text-foreground">{s.contratosNoPainel}</b> · último retorno recebido: {dh(s.ultimoRetorno)}</div>
@@ -141,6 +163,21 @@ export function AutentiqueIntegracao() {
               {s?.origemToken === "tela" && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => doSalvar(true)} disabled={salvando}>Remover chave</Button>}
             </div>
             <p className="text-xs text-muted-foreground">A chave fica guardada no servidor e nunca volta para a tela (só os 4 últimos caracteres).</p>
+          </div>
+        )}
+
+        {admin && (
+          <div className="rounded-md border p-3 space-y-3">
+            <div className="text-sm font-medium flex items-center gap-1"><KeyRound className="h-4 w-4" />Segunda conta do Autentique (opcional)</div>
+            <p className="text-xs text-muted-foreground">Para trazer os documentos criados em outro login (ex.: comercial@). Os contratos novos continuam saindo pela conta principal.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><Label>Chave de API da segunda conta</Label>
+                <Input type="password" autoComplete="off" placeholder={s?.finalToken2 ? `…${s.finalToken2}` : "Cole a chave gerada no painel do Autentique dessa conta"} value={token2} onChange={(e) => setToken2(e.target.value)} /></div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => doSalvar2(false)} disabled={salvando2 || !token2.trim()}>{salvando2 && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar e testar</Button>
+              {s?.segundaConfigurada && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => doSalvar2(true)} disabled={salvando2}>Remover chave</Button>}
+            </div>
           </div>
         )}
 
