@@ -6,7 +6,7 @@
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
-  assinaturaDoAnexo, contarSituacoes, ehDocumentoDeContrato, evidenciaDoPdf, linhaDoAnexo, situacaoDoCliente, statusImportado,
+  assinaturaDoAnexo, chaveNomeCliente, contarSituacoes, ehDocumentoDeContrato, evidenciaDoPdf, linhaDoAnexo, situacaoDoCliente, statusImportado,
   TIPOS_DE_CONTRATO, type Assinatura, type ClienteResumo, type DocResumo, type TipoAnexo,
 } from "@/lib/contratos-gsystem";
 import { soDigitos } from "@/lib/contratos";
@@ -142,12 +142,28 @@ export async function rodadaContratosGsystem(opts: { atualizarLista: boolean; li
 
 
 /** Situação de cada cliente (carteira do Pós-venda + quem tem contrato no GSystem fora dela) e os totais. */
+/** Nomes dos clientes com algum rastreador "Vinculado" no GSystem (os ativos que o GSystem conta). */
+async function clientesComRastreadorVinculado(): Promise<Set<string>> {
+  const nomes = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("gsystem_equipamentos").select("codigo, cliente:raw->>Cliente")
+      .eq("raw->>Status", "Vinculado").order("codigo").range(from, from + 999);
+    if (error) throw new Error(`gsystem_equipamentos: ${error.message}`);
+    for (const r of data || []) { const k = chaveNomeCliente((r as any).cliente); if (k) nomes.add(k); }
+    if (!data || data.length < 1000) break;
+  }
+  return nomes;
+}
+
 export async function resumoContratosGsystem() {
-  const [carteira, clientes, anexos] = await Promise.all([
+  const [carteira, clientes, anexos, vinculados] = await Promise.all([
     todas<any>("crm_posvenda_carteira", "gsystem_cliente_key, nome, documento, ativo", (q) => q.eq("ativo", true)),
     todas<any>("contratos_gsystem_clientes", "cliente_key, nome, documento, contrato_cadastro"),
     todas<any>("contratos_gsystem_anexos", "codigo, cliente_key, nome, tipo, assinatura, evidencia, data_anexo, url, contrato_id, lido_em"),
+    clientesComRastreadorVinculado(),
   ]);
+  const ativo = (nome: string | null | undefined, key?: string) =>
+    vinculados.has(chaveNomeCliente(nome)) || (!!key && vinculados.has(chaveNomeCliente((cli.get(key) as any)?.nome)));
   const cli = new Map(clientes.map((c: any) => [c.cliente_key, c]));
   const docs = new Map<string, DocResumo[]>();
   for (const a of anexos) {
@@ -164,6 +180,7 @@ export async function resumoContratosGsystem() {
     const d = key ? docs.get(key) ?? [] : [];
     linhas.push({
       cliente_key: key, nome: c.nome, documento: c.documento ?? "", na_carteira: true, contrato_cadastro: key ? cli.get(key)?.contrato_cadastro ?? null : null,
+      ativo_gsystem: ativo(c.nome, key),
       situacao: situacaoDoCliente(d.map((x) => ({ cliente_key: key, tipo: x.tipo, assinatura: x.assinatura }))), documentos: d,
     });
   }
@@ -172,14 +189,23 @@ export async function resumoContratosGsystem() {
     const g: any = cli.get(key);
     linhas.push({
       cliente_key: key, nome: g?.nome || `Cliente ${key} do GSystem`, documento: g?.documento ?? "", na_carteira: false, contrato_cadastro: g?.contrato_cadastro ?? null,
+      ativo_gsystem: ativo(g?.nome, key),
       situacao: situacaoDoCliente(d.map((x) => ({ cliente_key: key, tipo: x.tipo, assinatura: x.assinatura }))), documentos: d,
     });
+  }
+  // Ativo no GSystem que não está na carteira nem tem documento de contrato: entra como "sem contrato".
+  for (const c of clientes) {
+    const key = String(c.cliente_key ?? "");
+    if (!key || vistos.has(key) || docs.has(key) || !vinculados.has(chaveNomeCliente(c.nome))) continue;
+    vistos.add(key);
+    linhas.push({ cliente_key: key, nome: c.nome, documento: c.documento ?? "", na_carteira: false, contrato_cadastro: c.contrato_cadastro ?? null, ativo_gsystem: true, situacao: "sem_contrato", documentos: [] });
   }
   const daCarteira = linhas.filter((l) => l.na_carteira);
   const docsContrato = anexos.filter((a: any) => ehDocumentoDeContrato(a.tipo));
   return {
     totaisCarteira: contarSituacoes(daCarteira.map((l) => l.situacao)),
     clientesCarteira: daCarteira.length,
+    clientesAtivosGsystem: linhas.filter((l) => l.ativo_gsystem).length,
     clientesForaDaCarteiraComContrato: linhas.length - daCarteira.length,
     anexosClientes: anexos.length,
     documentosDeContrato: docsContrato.length,

@@ -134,8 +134,14 @@ export function statusImportado(assinatura: Assinatura, escaneadoComoAssinado: b
 export type DocResumo = { codigo: number; nome: string; tipo: TipoAnexo; assinatura: Assinatura | null; evidencia: string | null; data: string | null; url: string | null; contrato_id: string | null };
 export type ClienteResumo = {
   cliente_key: string; nome: string; documento: string; na_carteira: boolean; contrato_cadastro: string | null;
+  /** Ativo no GSystem = tem ao menos um rastreador "Vinculado" (é o número que o GSystem mostra como ativos). */
+  ativo_gsystem: boolean;
   situacao: SituacaoCliente; documentos: DocResumo[];
 };
+
+/** Nome do cliente para casar com o campo Cliente dos equipamentos do GSystem (que vem só com o nome). */
+export const chaveNomeCliente = (s: string | null | undefined) =>
+  String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
 export type AnexoResumo = { cliente_key: string; tipo: TipoAnexo; assinatura: Assinatura | null };
 

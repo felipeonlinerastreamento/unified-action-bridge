@@ -371,6 +371,7 @@ export function ViaNoGsystem({ c }: { c: { dados?: any } }) {
 const COLUNAS_SEM_CONTRATO: TableColumn<ClienteResumo>[] = [
   { id: "nome", label: "Cliente", value: (l) => l.nome },
   { id: "documento", label: "CPF/CNPJ", value: (l) => formatarDoc(l.documento) },
+  { id: "contrato_cliente", label: "Contrato do cliente", value: () => "Sem contrato" },
   { id: "cadastro", label: "\"Contrato\" no cadastro do GSystem", value: (l) => l.contrato_cadastro ?? "" },
   { id: "codigo", label: "Código no GSystem", value: (l) => l.cliente_key },
 ];
@@ -401,6 +402,56 @@ export function ClientesSemContratoTabela({ linhas, onNovo }: { linhas: ClienteR
           ))}
         </TableBody>
       </Table>
+      <TablePagination state={pag} />
+    </CardContent></Card>
+  );
+}
+
+type ClienteAtivo = ClienteResumo & { contrato: "Assinado" | "Pendente" | "Sem contrato"; numeros: number[] };
+
+const COLUNAS_ATIVOS: TableColumn<ClienteAtivo>[] = [
+  { id: "nome", label: "Cliente", value: (l) => l.nome },
+  { id: "documento", label: "CPF/CNPJ", value: (l) => formatarDoc(l.documento) },
+  { id: "contrato", label: "Contrato do cliente", value: (l) => l.contrato },
+  { id: "numeros", label: "Contratos no Gestão", value: (l) => l.numeros.map((n) => `nº ${n}`).join(", ") },
+  { id: "cadastro", label: "\"Contrato\" no cadastro do GSystem", value: (l) => l.contrato_cadastro ?? "", defaultVisible: false },
+  { id: "codigo", label: "Código no GSystem", value: (l) => l.cliente_key },
+];
+
+/** Todos os clientes ativos no GSystem (com rastreador vinculado), com a situação do contrato de cada um. */
+export function ClientesAtivosTabela({ linhas, carregando, onNovo }: { linhas: ClienteAtivo[]; carregando: boolean; onNovo: () => void }) {
+  const tabela = useTableColumns("contratos-clientes-ativos", COLUNAS_ATIVOS, linhas);
+  const filtradas = tabela.filteredRows as ClienteAtivo[];
+  const pag = usePagination(filtradas, { storageKey: "contratos-clientes-ativos", resetKeys: [tabela.filters] });
+  const n = (c: ClienteAtivo["contrato"]) => linhas.filter((l) => l.contrato === c).length;
+  const cor = (c: ClienteAtivo["contrato"]) => c === "Assinado" ? "border-emerald-500/60 text-emerald-700" : c === "Pendente" ? "border-amber-500/60 text-amber-700" : "border-red-500/60 text-red-700";
+  return (
+    <Card><CardContent className="p-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">Clientes ativos no GSystem ({linhas.length})</span>
+        <span className="text-xs text-muted-foreground">Com rastreador vinculado: {n("Assinado")} assinado(s), {n("Pendente")} pendente(s), {n("Sem contrato")} sem contrato.</span>
+        <Button size="sm" variant="outline" className="ml-auto" onClick={onNovo}>Novo contrato</Button>
+      </div>
+      <TableToolbar state={tabela} fileName="clientes-ativos-contratos" count={filtradas.length} />
+      <div className="overflow-x-auto">
+      <Table>
+        <TableHeader><TableRow>
+          {tabela.visibleColumns.map((c) => <TableHead key={c.id} className="whitespace-nowrap text-xs"><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
+        </TableRow></TableHeader>
+        <TableBody>
+          {filtradas.length === 0 && <TableRow><TableCell colSpan={tabela.visibleColumns.length} className="text-center text-xs text-muted-foreground py-4">{carregando ? "Carregando…" : "Nenhum cliente."}</TableCell></TableRow>}
+          {pag.linhas.map((l) => (
+            <TableRow key={`${l.cliente_key}-${l.documento}`}>
+              {tabela.visibleColumns.map((c) => (
+                <TableCell key={c.id} className="text-xs p-1.5 whitespace-nowrap">
+                  {c.id === "contrato" ? <Badge variant="outline" className={cor(l.contrato)}>{l.contrato}</Badge> : String(c.value(l) ?? "")}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      </div>
       <TablePagination state={pag} />
     </CardContent></Card>
   );
