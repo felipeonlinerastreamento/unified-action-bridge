@@ -289,3 +289,55 @@ describe("agendamento 22/12: horário de hoje que já passou", () => {
     expect(t).toContain("hoje a partir das 11h");
   });
 });
+
+// Robô mais assertivo, casos de 21 a 23/12.
+import { boletosDoGsystem, cnpjDoTexto, cnpjValido, FERRAMENTAS_AGENTE as FERR, FERRAMENTAS_SO_PELO_TELEFONE, mensagemAutomatica, promptAgente as pAg } from "./robo-agente";
+
+describe("23/12: cliente identificado pelo CNPJ", () => {
+  test("lê o CNPJ do jeito que o cliente escreve", () => {
+    expect(cnpjDoTexto("11.300.101 0001 02")).toBe("11300101000102"); // com espaços, como a Fóssil mandou
+    expect(cnpjDoTexto("11.300.101/0001-03")).toBeNull(); // dígito verificador errado não passa
+    expect(cnpjDoTexto("cnpj 05.863.009/0001-40 Synergia Consultoria")).toBe("05863009000140");
+    expect(cnpjDoTexto("05863009000140")).toBe("05863009000140");
+    expect(cnpjValido("11111111111111")).toBe(false);
+  });
+  test("ferramenta existe e posição/placas ficam com a equipe", () => {
+    expect(FERR.some((f) => f.name === "identificar_por_cnpj")).toBe(true);
+    expect(FERRAMENTAS_SO_PELO_TELEFONE.has("situacao_do_veiculo")).toBe(true);
+    expect(FERRAMENTAS_SO_PELO_TELEFONE.has("faturas_em_aberto")).toBe(false);
+    expect(FERRAMENTAS_SO_PELO_TELEFONE.has("chamados_abertos")).toBe(false);
+  });
+  test("prompt sem cadastro manda usar o CNPJ", () => {
+    const t = pAg({ padraoEscrita: "", instrucoes: "", cliente: null, nomeContato: null, exemplos: [], orientacao: null, agora: new Date("2026-12-23T15:00:00Z") } as any);
+    expect(t).toContain("identificar_por_cnpj");
+  });
+});
+
+describe("23/12: boleto pelo GSystem", () => {
+  test("lê BarCode, Pix e PixUrl", () => {
+    const b = boletosDoGsystem({ Faturas: [{ Vencimento: "21/12/2026", Valor: 255.06, BarCode: "40192.02631 35000.000006", Pix: "000201abc", PixUrl: "https://link.gsystem.com.br/x" }] });
+    expect(b).toEqual([{ vencimento: "21/12/2026", valor: 255.06, linha_digitavel: "40192.02631 35000.000006", pix_copia_e_cola: "000201abc", link: "https://link.gsystem.com.br/x" }]);
+  });
+  test("ignora paga e lista vazia", () => {
+    expect(boletosDoGsystem({ Faturas: [{ Valor: 10, Status: "Pago" }] })).toEqual([]);
+    expect(boletosDoGsystem({ Faturas: [] })).toEqual([]);
+    expect(boletosDoGsystem(null)).toEqual([]);
+  });
+  test("prompt: robô manda o boleto e passa a nota fiscal ao Financeiro", () => {
+    const t = pAg({ padraoEscrita: "", instrucoes: "", cliente: { empresaId: "x", nome: "Empresa", cnpj: "1", contato: null }, nomeContato: null, exemplos: [], orientacao: null, agora: new Date() } as any);
+    expect(t).toContain("Pix copia e cola");
+    expect(t).toContain("Nota fiscal");
+    expect(t).toContain("Comprovante de pagamento");
+  });
+});
+
+describe("23/12: mensagem automática de outro sistema", () => {
+  test("Intelbras e Zenet ficam sem resposta", () => {
+    expect(mensagemAutomatica("Obrigado pelo seu contato e até breve! Informamos que nossa equipe estará ausente nos dias 24/12/26 e 25/12/26")).toBe(true);
+    expect(mensagemAutomatica("ZENET TECNOLOGIA agradece seu contato. Atenção! Para agilizar seu atendimento, registre seu chamado em nosso portal")).toBe(true);
+  });
+  test("cliente de verdade não", () => {
+    expect(mensagemAutomatica("Vamos entrar de recesso dia 24, o técnico pode vir dia 5?")).toBe(false);
+    expect(mensagemAutomatica("Preciso da segunda via do boleto, por favor")).toBe(false);
+  });
+});

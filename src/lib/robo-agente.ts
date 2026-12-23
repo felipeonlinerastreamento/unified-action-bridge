@@ -77,6 +77,8 @@ export type EstadoAgente = {
   pediu_texto_em?: string | null;
   /** Mensagem urgente do cliente (ex.: alarme disparou) que já gerou alerta à equipe. */
   alerta_urgente_de?: string | null;
+  /** Empresa que o cliente informou pelo CNPJ nesta conversa (telefone fora do cadastro), 23/12. */
+  cliente_cnpj?: { empresa_id: string; em: string } | null;
   /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
   historico?: { empresa_id: string; texto: string | null; em: string } | null;
   /** Nota interna de uma rodada só (ex.: "o cliente tentou ligar"); a rodada seguinte já não a vê. */
@@ -404,7 +406,64 @@ export type ClienteIdentificado = {
   contato: string | null;
   /** Resumo das solicitações do cliente (chamados recentes), para o robô atender já sabendo o histórico. */
   historico?: string | null;
+  /** Identificado só pelo CNPJ que o cliente digitou (não pelo telefone): não vê posição nem placas. */
+  porCnpj?: boolean;
 } | null;
+
+/** CNPJ válido (14 dígitos com os dígitos verificadores certos) dentro de um texto, ou null. */
+export function cnpjDoTexto(texto: string): string | null {
+  const candidatos = String(texto ?? "").match(/\d[\d.\/\-\s]{12,22}\d/g) ?? [];
+  for (const c of candidatos) {
+    const d = c.replace(/\D/g, "");
+    if (d.length === 14 && cnpjValido(d)) return d;
+  }
+  return null;
+}
+
+export function cnpjValido(d: string): boolean {
+  if (!/^\d{14}$/.test(d) || /^(\d)\1{13}$/.test(d)) return false;
+  const dv = (base: string) => {
+    const pesos = base.length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const soma = [...base].reduce((s, n, i) => s + Number(n) * pesos[i], 0);
+    const r = soma % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return dv(d.slice(0, 12)) === Number(d[12]) && dv(d.slice(0, 13)) === Number(d[13]);
+}
+
+/** Com o cliente identificado só pelo CNPJ digitado, estas consultas ficam com a equipe (posição e placas da frota). */
+export const FERRAMENTAS_SO_PELO_TELEFONE = new Set(["situacao_do_veiculo", "placas_sem_comunicacao", "dados_do_cliente"]);
+
+export type BoletoAberto = { vencimento: string | null; valor: number | null; linha_digitavel: string | null; pix_copia_e_cola: string | null; link: string | null };
+
+/** Faturas em aberto como o GSystem devolve em /faturas/{cnpj} ({ Faturas: [{ Vencimento, Valor, BarCode, Pix, PixUrl }] }). */
+export function boletosDoGsystem(resp: any): BoletoAberto[] {
+  const lista: any[] = Array.isArray(resp) ? resp : Array.isArray(resp?.Faturas) ? resp.Faturas : Array.isArray(resp?.faturas) ? resp.faturas
+    : Array.isArray(resp?.items) ? resp.items : Array.isArray(resp?.Items) ? resp.Items : [];
+  const txt = (v: any) => (v == null || String(v).trim() === "" ? null : String(v).trim());
+  return lista
+    .filter((f) => !/pago|quitad|liquidad|baixad|cancel/i.test(String(f?.Status ?? f?.status ?? f?.Situacao ?? f?.SituacaoDescricao ?? "")))
+    .map((f) => {
+      const v = f?.Valor ?? f?.valor ?? f?.ValorTotal;
+      const valor = typeof v === "number" ? v : v != null ? Number(String(v).replace(/\./g, "").replace(",", ".")) : NaN;
+      return {
+        vencimento: txt(f?.Vencimento ?? f?.DataVencimento ?? f?.vencimento),
+        valor: Number.isFinite(valor) ? valor : null,
+        linha_digitavel: txt(f?.BarCode ?? f?.LinhaDigitavel ?? f?.linhaDigitavel ?? f?.CodigoBarras),
+        pix_copia_e_cola: txt(f?.Pix ?? f?.pix),
+        link: txt(f?.PixUrl ?? f?.LinkBoleto ?? f?.UrlBoleto ?? f?.Url ?? f?.url),
+      };
+    })
+    .filter((b) => b.valor != null || b.linha_digitavel || b.pix_copia_e_cola);
+}
+
+const AUTOMATICA_RE = /(mensagem autom[aá]tica|resposta autom[aá]tica|atendimento autom[aá]tico|n[aã]o responda (a )?esta mensagem|seu atendimento foi (encerrado|finalizado)|estamos fora do hor[aá]rio de atendimento|digite o n[uú]mero da op[cç][aã]o|agradece (o )?seu contato|obrigad[oa] pelo (seu )?contato e at[eé] breve|equipe estar[aá] ausente|registre seu chamado em nosso portal)/i;
+
+/** Resposta automática de outro sistema (aviso de recesso, encerramento, menu): o robô não responde nem chama a equipe. */
+export function mensagemAutomatica(texto: string): boolean {
+  const t = String(texto ?? "");
+  return t.length >= 25 && AUTOMATICA_RE.test(t);
+}
 
 export type ChamadoHistorico = { category: string | null; status: string | null; created_at: string; plate?: string | null };
 
@@ -463,7 +522,7 @@ export function promptAgente(p: {
     ? `Esta conversa é do WhatsApp da ${outra}. Não há consulta de faturas, placas ou chamados aqui. Para agendar, pergunte o nome do cliente (e da empresa, se for o caso); CNPJ não é obrigatório.${p.nomeContato ? ` Nome no WhatsApp: ${p.nomeContato}.` : ""}`
     : p.cliente
     ? `Cliente identificado pelo telefone: ${p.cliente.nome}${p.cliente.cnpj ? ` (CNPJ ${p.cliente.cnpj})` : ""}${p.cliente.contato ? `, contato ${p.cliente.contato}` : ""}. O cadastro já está identificado: NÃO peça CNPJ, CPF, razão social nem nome da empresa para identificar o cliente (as ferramentas já usam o cadastro). Peça a placa só quando ela for necessária para o pedido, não para identificar.${p.cliente.historico ? `\nHistórico de solicitações deste cliente: ${p.cliente.historico} Use para entender o pedido e não perguntar o que já se sabe; não leia o histórico para o cliente.` : ""}`
-    : `O telefone NÃO está cadastrado em nenhuma empresa${p.nomeContato ? ` (nome no WhatsApp: ${p.nomeContato})` : ""}. Pergunte o nome da empresa ou o CNPJ antes de tratar de dados. Sem cliente identificado, não informe faturas, placas, chamados nem posições.`;
+    : `O telefone NÃO está cadastrado em nenhuma empresa${p.nomeContato ? ` (nome no WhatsApp: ${p.nomeContato})` : ""}. Peça o CNPJ da empresa e use identificar_por_cnpj; se já estiver na conversa, use direto, sem pedir de novo. Identificado pelo CNPJ, você pode tratar de faturas, chamados e agendamento; posição, placas e acessos da plataforma ficam com a equipe. Sem cliente identificado, não informe faturas, placas, chamados nem posições.`;
   const exemplos = (p.exemplos ?? []).slice(0, 25)
     .map((e) => `- ${e.assunto}: ${e.resposta.replace(/\n+/g, " / ")}`).join("\n");
   const instrucoes = (p.instrucoes ?? "").trim();
@@ -480,6 +539,11 @@ Como conduzir:
 - Não peça de novo o que a pessoa já mandou. Se ela mandou a localização ou o endereço, aceite; se ainda faltar algo (número, ponto de referência, nome do local), peça tudo numa pergunta só, uma vez.
 - Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma opção só; com cliente, peça 2 opções.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
+- Boleto ou 2ª via: consulte faturas_em_aberto e mande você mesmo, para cada fatura, vencimento, valor, a linha digitável e o Pix copia e cola (e o link, se vier). Sem fatura em aberto, diga isso. Pedido de prorrogação, desconto, juros ou boleto em duplicidade fica com o Financeiro (chame o operador do Financeiro com o pedido).
+- Nota fiscal: você não tem acesso às notas. Pergunte de qual mês ou fatura, se o cliente não disse, e chame o operador do Financeiro com mensagem_ao_cliente dizendo que o financeiro vai enviar a nota por aqui.
+- Comprovante de pagamento: agradeça e chame o operador do Financeiro com mensagem_ao_cliente dizendo que o financeiro vai dar a baixa.
+- Data de visita técnica ("tem data marcada?", "o técnico vem que horas?"): consulte chamados_abertos; se vier a data do serviço, informe. Se não vier data, chame o operador do Agendamento com o pedido.
+- Cliente pedindo para a equipe ligar: confirme que vão ligar e chame o operador com mensagem_ao_cliente (ex.: "Certo, peço para te ligarem.").
 - Cliente perguntando se um veículo está comunicando ou ligado agora: consulte situacao_do_veiculo (só responde placas da empresa do cliente).
 - Perguntas sobre produto, equipamento ou acessório (TAG, cartão ou crachá de motorista, câmera, bloqueio, sensor, telemetria, como o sistema funciona, o que está incluso): só responda se a resposta estiver nestas instruções, nas respostas aprovadas ou nas ferramentas. Se não estiver, não responda sim nem não: chame o operador com a pergunta do cliente.
 - Se foi a equipe que começou a conversa (ou a última mensagem da equipe propôs algo: agendar uma manutenção, um dia, um teste), a pergunta do cliente é sobre essa proposta. Responda com o que a equipe já disse (o serviço, a placa, o dia) e não pergunte de novo o que ele precisa. Se não souber explicar, chame o operador.
@@ -513,13 +577,18 @@ export const FERRAMENTAS_AGENTE = [
   },
   {
     name: "faturas_em_aberto",
-    description: "Faturas em aberto do cliente (vencimento, valor, linha digitável). Use para 2ª via de boleto.",
+    description: "Faturas em aberto do cliente, direto do sistema de cobrança: vencimento, valor, linha digitável do boleto, Pix copia e cola e link de pagamento. Use para 2ª via de boleto.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
   {
     name: "chamados_abertos",
-    description: "Chamados e visitas técnicas em andamento do cliente (protocolo, assunto, situação, placa).",
+    description: "Chamados e visitas técnicas do cliente (protocolo, assunto, situação, placa) e as visitas com data marcada (dia do serviço e se o termo foi aceito).",
     input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "identificar_por_cnpj",
+    description: "Identifica a empresa pelo CNPJ que o cliente informou, quando o telefone não está no cadastro. Depois disso dá para consultar faturas e chamados e agendar.",
+    input_schema: { type: "object", properties: { cnpj: { type: "string", description: "CNPJ como o cliente escreveu." } }, required: ["cnpj"] },
   },
   {
     name: "responder",
