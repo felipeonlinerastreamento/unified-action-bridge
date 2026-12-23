@@ -79,6 +79,10 @@ import {
   coordenadasDoLinkMaps,
   lugarDoLinkMaps,
   empresaDosChamados,
+  boletosDoGsystem,
+  cnpjDoTexto,
+  FERRAMENTAS_SO_PELO_TELEFONE,
+  mensagemAutomatica,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { chaveEmpresa } from "@/lib/reconnect";
@@ -270,6 +274,20 @@ async function mensagensDaConversa(chatId: string): Promise<MensagemConversa[]> 
     .select("from_me, is_bot_message, is_whisper, sent_by_user_id, text, transcricao, media_type, media_url, created_at")
     .eq("chat_id", chatId).order("created_at", { ascending: false }).limit(40);
   return ((data ?? []) as MensagemConversa[]).reverse();
+}
+
+/** Empresa pelo CNPJ que o cliente digitou (telefone fora do cadastro), 23/12. */
+async function empresaPorCnpj(cnpj: string): Promise<{ id: string; name: string } | null> {
+  const fmt = `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`;
+  const { data } = await db.from("companies").select("id, name, cnpj").in("cnpj", [cnpj, fmt]).limit(2);
+  const lista = (data ?? []) as any[];
+  return lista.length === 1 ? { id: lista[0].id, name: lista[0].name } : null;
+}
+
+async function clienteDaEmpresa(empresaId: string, porCnpj: boolean): Promise<ClienteIdentificado> {
+  const { data: emp } = await db.from("companies").select("id, name, cnpj").eq("id", empresaId).maybeSingle();
+  if (!emp) return null;
+  return { empresaId: emp.id, nome: emp.name, cnpj: emp.cnpj ? String(emp.cnpj).replace(/\D/g, "") || null : null, contato: null, porCnpj };
 }
 
 /** Empresa do telefone: company_phones primeiro, depois os contatos da empresa. */
@@ -527,7 +545,10 @@ async function situacaoDoVeiculo(entrada: any, cliente: NonNullable<ClienteIdent
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
 async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado): Promise<unknown> {
-  if (!cliente) return { erro: "Cliente não identificado pelo telefone. Pergunte a empresa ou o CNPJ; sem isso não informe dados." };
+  if (!cliente) return { erro: "Cliente não identificado pelo telefone. Peça o CNPJ e use identificar_por_cnpj; sem isso não informe dados." };
+  if (cliente.porCnpj && FERRAMENTAS_SO_PELO_TELEFONE.has(nome)) {
+    return { erro: "Cliente identificado só pelo CNPJ digitado: posição, placas e dados do cadastro ficam com a equipe. Chame o operador com o pedido." };
+  }
   if (nome === "dados_do_cliente") {
     const { data: emp } = await db.from("companies").select("name, cnpj, contacts, plan_tier").eq("id", cliente.empresaId).maybeSingle();
     const { data: rc } = await db.from("rc_clients").select("vehicle_count").eq("company_id", cliente.empresaId).limit(5);
@@ -553,6 +574,14 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
   if (nome === "situacao_do_veiculo") return situacaoDoVeiculo(entrada, cliente);
   if (nome === "faturas_em_aberto") {
     if (!cliente.cnpj) return { erro: "Empresa sem CNPJ cadastrado." };
+    // Direto do GSystem: traz a linha digitável, o Pix e o link, que o Financeiro local não guarda (23/12).
+    try {
+      const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
+      const resp = await gsystemApiFetch(`/faturas/${encodeURIComponent(cliente.cnpj)}`);
+      return { faturas: boletosDoGsystem(resp), fonte: "GSystem" };
+    } catch (e) {
+      console.error("[robo-agente] faturas GSystem", e);
+    }
     const { data } = await db.from("fin_lancamentos")
       .select("vencimento, valor, linha_digitavel, numero_documento, status")
       .eq("tipo", "receber").eq("documento_contraparte", cliente.cnpj).neq("status", "pago").neq("status", "cancelado")
@@ -564,7 +593,19 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
       .select("protocol_number, category, subcategory_name, status, tech_stage, plate, created_at")
       .eq("company_id", cliente.empresaId).in("status", ["aberto", "em_andamento", "reaberto"])
       .order("created_at", { ascending: false }).limit(10);
-    return { chamados: data ?? [] };
+    // Visitas com data: termos de serviço da empresa (dia do serviço do Seu Instalador e aceite), 23/12.
+    const ontem = new Date(Date.now() - 86_400_000).toISOString();
+    const { data: termos } = await db.from("technical_service_terms")
+      .select("plate, service_label, status, si_data_servico, cancelled_at, superseded_by, is_teste")
+      .eq("company_id", cliente.empresaId).is("cancelled_at", null).is("superseded_by", null)
+      .or(`si_data_servico.gte.${ontem},status.in.(enviada,pendente)`)
+      .order("created_at", { ascending: false }).limit(10);
+    const visitas = ((termos ?? []) as any[]).filter((t) => !t.is_teste).map((t) => ({
+      placa: t.plate, servico: t.service_label,
+      termo: t.status === "aceito" ? "aceito" : "aguardando aceite do cliente",
+      data_do_servico: t.si_data_servico ? new Date(t.si_data_servico).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : null,
+    }));
+    return { chamados: data ?? [], visitas };
   }
   return { erro: `Ferramenta desconhecida: ${nome}` };
 }
@@ -574,12 +615,13 @@ const FERRAMENTAS_AGENDA_BASE = () => [...FERRAMENTAS_AGENTE] as any[];
 
 type DecisaoFinal = DecisaoAgente | { acao: "agendar"; ficha: FichaAgendamento; taxa: Taxa; deslocamento: NonNullable<EstadoAgente["deslocamento"]>; mensagemAoCliente: string; clienteNome: string | null };
 
-async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], cliente: ClienteIdentificado, estado: EstadoAgente, emp: ContextoEmpresa): Promise<DecisaoFinal> {
+async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], clienteInicial: ClienteIdentificado, estado: EstadoAgente, emp: ContextoEmpresa): Promise<DecisaoFinal> {
+  let cliente = clienteInicial;
   const agendar = !!cfg.agendamento_ativo;
   // Outra empresa: só as ferramentas de agendamento e as finais (as consultas são de clientes da Online).
   const base = FERRAMENTAS_AGENDA_BASE().filter((f) => !emp.outra || FERRAMENTAS_FINAIS.has(f.name));
   const ferramentas: any[] = [...FERRAMENTAS_AGENDAMENTO.filter(() => agendar), ...base];
-  const podeAgendar = !!cliente || !!emp.outra;
+  let podeAgendar = !!cliente || !!emp.outra;
   let deslocamento = estado.deslocamento ?? null;
   const systemBase = promptAgente({
     padraoEscrita: cfg.padrao_escrita,
@@ -673,6 +715,21 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
                 : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." },
             };
           } else saida = calc;
+        } else if (u.name === "identificar_por_cnpj") {
+          const cnpj = cnpjDoTexto(String(u.input?.cnpj ?? ""));
+          if (cliente) saida = { ok: true, empresa: cliente.nome, aviso: "Cliente já identificado." };
+          else if (emp.outra) saida = { erro: "Não se aplica nesta conversa." };
+          else if (!cnpj) saida = { erro: "CNPJ inválido: confira os números com o cliente." };
+          else {
+            const achada = await empresaPorCnpj(cnpj);
+            if (!achada) saida = { erro: "CNPJ não encontrado no cadastro. Chame o operador com o CNPJ e o pedido." };
+            else {
+              cliente = await clienteDaEmpresa(achada.id, true);
+              podeAgendar = !!cliente;
+              await gravarEstado(chat.id, { ...(await lerEstado(chat.id)).agente, cliente_cnpj: { empresa_id: achada.id, em: new Date().toISOString() } });
+              saida = { ok: true, empresa: achada.name, aviso: "Identificado pelo CNPJ: pode tratar de faturas, chamados e agendamento. Posição, placas e acessos ficam com a equipe." };
+            }
+          }
         } else saida = await executarFerramenta(u.name, u.input, cliente);
       }
       catch (e) { saida = { erro: e instanceof Error ? e.message : String(e) }; }
@@ -856,6 +913,11 @@ export async function processarAgente(chatId: string): Promise<void> {
     const textoCliente = String(ultimaDoCliente?.transcricao || ultimaDoCliente?.text || "");
     // Na escuta o robô não pausa (os operadores atendem normalmente), mas a simulação segue a
     // mesma regra do modo real: com atendente na conversa ele ficaria quieto.
+    // Resposta automática de outro sistema (recesso, encerramento, menu): não responde nem chama a equipe (23/12).
+    if (!agente.forcar && mensagemAutomatica(textoCliente)) {
+      if (escuta) await registrar(chat, textoCliente, "simulated", { detected_intent: "Ficaria quieto: mensagem automática do contato" });
+      return;
+    }
     const situacao = situacaoAgente(escuta ? {} : limpo, mensagens, chat.robo_ativo_em);
     if (situacao.pausado) {
       if (escuta) {
@@ -949,7 +1011,9 @@ export async function processarAgente(chatId: string): Promise<void> {
     }
 
     const max = Number(cfg.agente_max_respostas ?? 20) || 20;
-    const identificado = emp.outra ? null : await identificarCliente(chat.phone);
+    const pelo = emp.outra ? null : await identificarCliente(chat.phone);
+    // Telefone fora do cadastro, mas o cliente já informou o CNPJ nesta conversa (23/12).
+    const identificado = pelo ?? (!emp.outra && limpo.cliente_cnpj?.empresa_id ? await clienteDaEmpresa(limpo.cliente_cnpj.empresa_id, true) : null);
     const { cliente, estado: comHist } = await comHistorico(chatId, identificado, limpo, mensagens[0]?.created_at ?? null);
     limpo = comHist;
     const transferir = sobreRobo === "transferir";

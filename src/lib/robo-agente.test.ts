@@ -262,7 +262,7 @@ describe("cliente já cadastrado", () => {
   });
 
   test("telefone sem cadastro continua pedindo a empresa ou o CNPJ", () => {
-    expect(promptAgente({ cliente: null, agora })).toContain("Pergunte o nome da empresa ou o CNPJ");
+    expect(promptAgente({ cliente: null, agora })).toContain("Peça o CNPJ da empresa e use identificar_por_cnpj");
   });
 
   test("histórico entra no prompt quando existe", () => {
