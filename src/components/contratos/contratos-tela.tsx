@@ -616,30 +616,54 @@ const TIPO_GSYSTEM: Record<string, string> = { contrato: "Contrato", adesao: "Te
 
 /** Todos os documentos do cliente que a lista mostra num número só (o principal primeiro). */
 function DocumentosDoCliente({ docs, atual, hoje, onAbrir }: { docs: Contrato[]; atual: string; hoje: string; onAbrir?: (id: string) => void }) {
+  const nomeDoc = (d: Contrato) => {
+    const dd = d.dados as any;
+    return d.provedor === "gsystem" ? `${TIPO_GSYSTEM[dd?.tipo_gsystem] ?? "Documento"}${dd?.arquivo ? ` · ${dd.arquivo}` : ""}` : rotuloDocumento(d);
+  };
+  const origemDoc = (d: Contrato) => (d.provedor === "gsystem" ? "GSystem" : d.provedor === "autentique" ? "Autentique" : "Assinatura própria");
+  const colunas = useMemo<TableColumn<Contrato>[]>(() => [
+    { id: "numero", label: "Nº", value: (d) => d.numero, kind: "number" },
+    { id: "documento", label: "Documento", value: nomeDoc },
+    { id: "origem", label: "Origem", value: origemDoc },
+    { id: "situacao", label: "Situação", value: (d) => STATUS_LABEL[situacao(d, hoje)] },
+    { id: "anexado", label: "Anexado / assinado", value: (d) => String((d.dados as any)?.anexado_em ?? d.assinado_em ?? "").slice(0, 10), kind: "date" },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [hoje]);
+  const tabela = useTableColumns("contratos-documentos-cliente", colunas, docs);
+  const linhas = tabela.filteredRows as Contrato[];
+  const pag = usePagination(linhas, { storageKey: "contratos-documentos-cliente", resetKeys: [tabela.filters] });
+  const celula = (id: string, d: Contrato) => {
+    switch (id) {
+      case "numero": return <>{d.numero}{d.id === atual && <span className="ml-1 text-[10px] text-muted-foreground">(principal)</span>}</>;
+      case "documento": return <span className="text-xs whitespace-normal">{nomeDoc(d)}</span>;
+      case "situacao": return <SituacaoBadge s={situacao(d, hoje)} />;
+      case "anexado": { const v = String((d.dados as any)?.anexado_em ?? d.assinado_em ?? ""); return v ? dh(v) : "—"; }
+      default: return String(colunas.find((x) => x.id === id)?.value(d) ?? "");
+    }
+  };
   return (
     <Card><CardContent className="p-3 space-y-2">
       <div className="text-sm font-medium">Documentos deste cliente ({docs.length})</div>
-      <Table>
-        <TableHeader><TableRow><TableHead>Nº</TableHead><TableHead>Documento</TableHead><TableHead>Origem</TableHead><TableHead>Situação</TableHead><TableHead /></TableRow></TableHeader>
+      <TableToolbar state={tabela} fileName="documentos-do-cliente" count={linhas.length} />
+      <Table containerClassName="max-h-none">
+        <TableHeader><TableRow>
+          {tabela.visibleColumns.map((col) => <TableHead key={col.id} className="whitespace-nowrap"><ColumnFilterHeader column={col} state={tabela} /></TableHead>)}
+          <TableHead />
+        </TableRow></TableHeader>
         <TableBody>
-          {docs.map((d) => {
-            const dd = d.dados as any;
-            const nome = d.provedor === "gsystem" ? `${TIPO_GSYSTEM[dd?.tipo_gsystem] ?? "Documento"}${dd?.arquivo ? ` · ${dd.arquivo}` : ""}` : rotuloDocumento(d);
-            return (
-              <TableRow key={d.id} className={d.id === atual ? "bg-muted/50" : ""}>
-                <TableCell>{d.numero}{d.id === atual && <span className="ml-1 text-[10px] text-muted-foreground">(principal)</span>}</TableCell>
-                <TableCell className="text-xs max-w-[340px] whitespace-normal">{nome}</TableCell>
-                <TableCell className="text-xs">{d.provedor === "gsystem" ? "GSystem" : d.provedor === "autentique" ? "Autentique" : "Assinatura própria"}</TableCell>
-                <TableCell><SituacaoBadge s={situacao(d, hoje)} /></TableCell>
-                <TableCell className="text-right whitespace-nowrap">
-                  {d.arquivo_assinado_url && <Button size="sm" variant="ghost" asChild><a href={d.arquivo_assinado_url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" />Arquivo</a></Button>}
-                  {d.id !== atual && onAbrir && <Button size="sm" variant="ghost" onClick={() => onAbrir(d.id)}><Eye className="h-4 w-4 mr-1" />Ver</Button>}
-                </TableCell>
-              </TableRow>
-            );
-          })}
+          {linhas.length === 0 && <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1} className="text-center text-sm text-muted-foreground py-4">Nenhum documento.</TableCell></TableRow>}
+          {pag.linhas.map((d) => (
+            <TableRow key={d.id} className={d.id === atual ? "bg-muted/50" : ""}>
+              {tabela.visibleColumns.map((col) => <TableCell key={col.id} className={col.id === "documento" ? "max-w-[340px]" : "whitespace-nowrap"}>{celula(col.id, d)}</TableCell>)}
+              <TableCell className="text-right whitespace-nowrap">
+                {d.arquivo_assinado_url && <Button size="sm" variant="ghost" asChild><a href={d.arquivo_assinado_url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4 mr-1" />Arquivo</a></Button>}
+                {d.id !== atual && onAbrir && <Button size="sm" variant="ghost" onClick={() => onAbrir(d.id)}><Eye className="h-4 w-4 mr-1" />Ver</Button>}
+              </TableCell>
+            </TableRow>
+          ))}
         </TableBody>
       </Table>
+      <TablePagination state={pag} />
     </CardContent></Card>
   );
 }
