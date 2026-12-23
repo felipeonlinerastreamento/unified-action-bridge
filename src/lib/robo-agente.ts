@@ -67,6 +67,8 @@ export type EstadoAgente = {
   forcar?: boolean;
   /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
   modo?: "atendimento" | "agendamento";
+  /** Cobranças feitas para a pergunta em `cobrou_de` (23/12). */
+  cobrancas?: number;
   /** Quando o robô respondeu a um agradecimento do cliente (no máximo uma cortesia por atendimento). */
   cortesia_em?: string | null;
   /** Quando o robô cumprimentou o cliente neste atendimento (real ou simulado): não cumprimenta de novo. */
@@ -1206,6 +1208,46 @@ export function perguntaDeVerdade(texto: string | null | undefined): boolean {
 }
 
 export const COBRANCA_TEXTO = "Conseguiu ver minha pergunta acima? Fico no aguardo para seguir com o seu atendimento.";
+/** Segunda cobrança e aviso de inatividade do robô (23/12). */
+export const COBRANCA_TEXTO_2 = "Ainda está por aí? Assim que puder, me responda para eu seguir com o seu atendimento.";
+export const INATIVIDADE_ROBO_TEXTO = "Como não tive retorno, vou encerrar este atendimento em alguns minutos. Se precisar, é só me chamar por aqui que eu continuo.";
+/** Sequência quando o cliente não responde a uma pergunta do robô: quantas cobranças e os minutos até o aviso e até encerrar. */
+export const SEQUENCIA_SEM_RESPOSTA = { cobrancas: 2, minutosInatividade: 10, minutosEncerrar: 10 };
+
+export type PassoSemResposta = { passo: "cobrar" | "inatividade" | "encerrar"; pergunta: string; texto: string | null; cobrancas: number };
+
+/**
+ * Cliente parou de responder a uma pergunta do robô (23/12): cobra 2 vezes a cada `minutos`, depois manda
+ * o aviso de inatividade e, sem resposta, encerra. Qualquer mensagem do cliente ou da equipe interrompe,
+ * e conversa que passou para a equipe não entra.
+ */
+export function proximoPassoSemResposta(
+  mensagens: MensagemConversa[],
+  estado: EstadoAgente | null | undefined,
+  minutos: number,
+  agora: Date = new Date(),
+  ignorar: string[] = [],
+  seq = SEQUENCIA_SEM_RESPOSTA,
+): PassoSemResposta | null {
+  if (!(minutos > 0) || estado?.pausado || estado?.chamou_operador) return null;
+  const ultima = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
+  if (!ultima || !ultima.from_me || !ultima.is_bot_message) return null;
+  const texto = semAssinatura(String(ultima.text ?? "")).trim();
+  const passou = agora.getTime() - Date.parse(ultima.created_at);
+  if (passou > 2 * 3600_000) return null;
+  const pergunta = estado?.cobrou_de ?? null;
+  const feitas = estado?.cobrancas ?? (pergunta ? 1 : 0);
+  if (texto === INATIVIDADE_ROBO_TEXTO) {
+    return pergunta && passou >= seq.minutosEncerrar * 60_000 ? { passo: "encerrar", pergunta, texto: null, cobrancas: feitas } : null;
+  }
+  if (texto === COBRANCA_TEXTO || texto === COBRANCA_TEXTO_2) {
+    if (!pergunta) return null;
+    if (feitas < seq.cobrancas) return passou >= minutos * 60_000 ? { passo: "cobrar", pergunta, texto: COBRANCA_TEXTO_2, cobrancas: feitas + 1 } : null;
+    return passou >= seq.minutosInatividade * 60_000 ? { passo: "inatividade", pergunta, texto: INATIVIDADE_ROBO_TEXTO, cobrancas: feitas } : null;
+  }
+  const de = precisaCobrarCliente(mensagens, estado, minutos, agora, ignorar);
+  return de ? { passo: "cobrar", pergunta: de, texto: COBRANCA_TEXTO, cobrancas: 1 } : null;
+}
 
 /**
  * O robô perguntou algo ao cliente e ele não respondeu em `minutos`: devolve o horário da pergunta (uma

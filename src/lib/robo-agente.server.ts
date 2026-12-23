@@ -69,8 +69,6 @@ import {
   ehGrupo,
   precisaRetomar,
   notaDaRetomada,
-  precisaCobrarCliente,
-  COBRANCA_TEXTO,
   mensagemHumana,
   enderecoCompleto,
   variacoesEndereco,
@@ -84,6 +82,7 @@ import {
   FERRAMENTAS_SO_PELO_TELEFONE,
   mensagemAutomatica,
   roboPodeEncerrar,
+  proximoPassoSemResposta,
   ROBO_NOME,
   ROBO_USUARIO_ID,
 } from "@/lib/robo-agente";
@@ -1008,7 +1007,7 @@ export async function processarAgente(chatId: string): Promise<void> {
       const inicio = mensagens[0]?.created_at ?? null;
       const texto = fechamento === "agradeceu" && !jaAgradeceu(limpo, inicio) ? cortesia(chatId) : null;
       // Resolveu, perguntou "algo mais?" e o cliente disse que não: o robô encerra o atendimento (23/12).
-      if (roboPodeEncerrar(mensagens, limpo, !!chat.assigned_to)) {
+      if (roboPodeEncerrar(mensagens, limpo, false)) {
         if (escuta) {
           await registrar(chat, textoCliente, "simulated", { detected_intent: "Encerraria o atendimento", reply_text: texto });
           return;
@@ -1376,7 +1375,7 @@ export async function roboAtendeLigacao(chatId: string): Promise<void> {
 
 /**
  * Cobrança: o robô perguntou algo e o cliente não respondeu em `follow_up_minutes` (Configurações › Robô):
- * manda uma vez "Conseguiu ver minha pergunta acima?". Só onde o robô fala de verdade, dentro do horário
+ * cobra 2 vezes, manda o aviso de inatividade e encerra (23/12). Só onde o robô fala de verdade, dentro do horário
  * dele, sem pausa, por até 2 horas depois da pergunta.
  */
 async function cobrarClientesSemResposta(): Promise<void> {
@@ -1401,11 +1400,22 @@ async function cobrarClientesSemResposta(): Promise<void> {
       // Seu Instalador com a chave desligada: só cobra onde uma pessoa ligou o robô na conversa (21/12).
       if (emp.outra && !cfg.robo_seu_instalador_ativo && !c.robo_ativo_por) continue;
       const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
-      const de = precisaCobrarCliente(await mensagensDaConversa(c.id), estado, minutos, new Date(), ignorar);
-      if (!de) continue;
-      await gravarEstado(c.id, { ...estado, cobrou_de: de });
-      await enviarAoCliente(c, COBRANCA_TEXTO);
-      await registrar(c, "", "sent", { detected_intent: "Cobrança: cliente não respondeu à pergunta do robô", reply_text: COBRANCA_TEXTO });
+      const mensagens = await mensagensDaConversa(c.id);
+      const passo = proximoPassoSemResposta(mensagens, estado, minutos, new Date(), ignorar);
+      if (!passo) continue;
+      if (passo.passo === "encerrar") {
+        const atual = mensagensDoAtendimentoAtual(mensagens, c.closed_at ? new Date(c.closed_at).toISOString() : null);
+        const cli = await identificarCliente(c.phone).catch(() => null);
+        await encerrarPeloRobo(c, cli, { despedida: "", resumo: "Encerrado pelo robô: cliente não respondeu" }, atual[0]?.created_at ?? null);
+        await registrar(c, "", "sent", { detected_intent: "Robô encerrou: cliente não respondeu" });
+        continue;
+      }
+      await gravarEstado(c.id, { ...estado, cobrou_de: passo.pergunta, cobrancas: passo.cobrancas });
+      await enviarAoCliente(c, passo.texto!);
+      await registrar(c, "", "sent", {
+        detected_intent: passo.passo === "inatividade" ? "Aviso de inatividade: cliente não respondeu às cobranças" : `Cobrança ${passo.cobrancas}: cliente não respondeu à pergunta do robô`,
+        reply_text: passo.texto,
+      });
     } catch (e) {
       console.error("[robo-agente] cobrança", c.id, e);
     }
