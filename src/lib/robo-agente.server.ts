@@ -83,6 +83,9 @@ import {
   cnpjDoTexto,
   FERRAMENTAS_SO_PELO_TELEFONE,
   mensagemAutomatica,
+  roboPodeEncerrar,
+  ROBO_NOME,
+  ROBO_USUARIO_ID,
 } from "@/lib/robo-agente";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { chaveEmpresa } from "@/lib/reconnect";
@@ -357,15 +360,16 @@ async function comHistorico(chatId: string, cliente: ClienteIdentificado, estado
   return { cliente: { ...cliente, historico: texto }, estado: novo };
 }
 
-async function exemplosAprovados(): Promise<{ assunto: string; resposta: string }[]> {
-  const { data } = await db.from("bot_auto_reply_rules").select("name, reply_text, is_enabled").eq("is_enabled", true).order("priority").limit(40);
+/** Respostas aprovadas da empresa da conversa: a Online não usa as do Seu Instalador, e vice-versa (23/12). */
+async function exemplosAprovados(empresa: string): Promise<{ assunto: string; resposta: string }[]> {
+  const { data } = await db.from("bot_auto_reply_rules").select("name, reply_text, is_enabled").eq("is_enabled", true).eq("empresa", empresa).order("priority").limit(40);
   return ((data ?? []) as any[])
     .filter((r) => String(r.reply_text ?? "").trim())
     .map((r) => ({ assunto: r.name, resposta: String(r.reply_text).split(/\n-{3,}\n/)[0].trim() }));
 }
 
-async function ensinosAprovados(): Promise<{ situacao: string | null; texto: string }[]> {
-  const { data } = await db.from("bot_agente_ensinos").select("situacao, texto").eq("status", "aprovado").order("criado_em", { ascending: false }).limit(60);
+async function ensinosAprovados(empresa: string): Promise<{ situacao: string | null; texto: string }[]> {
+  const { data } = await db.from("bot_agente_ensinos").select("situacao, texto").eq("status", "aprovado").eq("empresa", empresa).order("criado_em", { ascending: false }).limit(60);
   return (data ?? []) as any[];
 }
 
@@ -627,10 +631,10 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
   let deslocamento = estado.deslocamento ?? null;
   const systemBase = promptAgente({
     padraoEscrita: cfg.padrao_escrita,
-    instrucoes: instrucoesComEnsinos(cfg.agente_instrucoes, await ensinosAprovados()),
+    instrucoes: instrucoesComEnsinos(cfg.agente_instrucoes, await ensinosAprovados(nomeDaEmpresa(emp.outra))),
     cliente,
     nomeContato: chat.contact_name,
-    exemplos: await exemplosAprovados(),
+    exemplos: await exemplosAprovados(nomeDaEmpresa(emp.outra)),
     orientacao: estado.orientacao ?? null,
     outraEmpresa: emp.outra,
     jaCumprimentou: jaCumprimentou(estado, mensagens),
@@ -740,6 +744,53 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     conversa.push({ role: "user", content: resultados });
   }
   return lerDecisao(null, null);
+}
+
+/**
+ * O robô encerra o atendimento que ele mesmo resolveu (23/12): protocolo finalizado em nome do Robô,
+ * pesquisa de avaliação igual à da equipe (ou a mensagem de finalização, sem pesquisa) e conversa finalizada.
+ * Se o cliente escrever depois, a conversa abre de novo como um atendimento novo, como hoje.
+ */
+async function encerrarPeloRobo(chat: any, cliente: ClienteIdentificado, d: { despedida: string; resumo: string }, inicio: string | null): Promise<void> {
+  const agora = new Date().toISOString();
+  const { data: ticket } = await db.from("service_tickets").insert({
+    attendance_id: chat.id, channel_id: chat.channel_id ?? null, company_id: cliente?.empresaId ?? null,
+    contact_phone: chat.phone ?? null, contact_name: cliente?.nome ?? chat.contact_name ?? null,
+    status: "finalizado", category: "Atendimento pelo robô", notes: d.resumo,
+    opened_by: ROBO_USUARIO_ID, assigned_to: ROBO_USUARIO_ID, closed_by: ROBO_USUARIO_ID, created_at: inicio ?? agora, closed_at: agora,
+  }).select("id, protocol_number").single();
+  const protocolo = ticket?.protocol_number != null ? String(ticket.protocol_number) : "";
+  if (d.despedida) await enviarAoCliente(chat, d.despedida);
+
+  const { data: csat } = await db.from("csat_settings").select("*").maybeSingle();
+  const cesPrimeiro = !!(csat?.is_enabled && csat?.ces_ativo && csat?.ces_message);
+  const pesquisa = csat?.is_enabled && csat?.message ? String(cesPrimeiro ? csat.ces_message : csat.message) : null;
+  let texto = pesquisa;
+  if (!texto) {
+    const { data: tpl } = await db.from("zapi_message_templates").select("content").eq("key", "finalizacao").maybeSingle();
+    texto = tpl?.content || "Seu atendimento foi finalizado e desde já agradecemos pela atenção.\n\nProtocolo desse atendimento: {protocolo}";
+  }
+  const { applyQuickReplyVars } = await import("@/lib/quick-reply-vars");
+  const msg = applyQuickReplyVars(String(texto), { operatorName: ROBO_NOME, contactName: chat.contact_name ?? undefined, protocol: protocolo });
+  try {
+    const creds = await loadZapiChannel(supabaseAdmin, chat.channel_id);
+    const r: any = await zapiSendText(creds, chat.phone, msg);
+    await db.from("zapi_messages").insert({ chat_id: chat.id, zapi_message_id: r?.messageId || r?.id || r?.zaapId || null, from_me: true, is_bot_message: true, text: msg, status: "sent" });
+    if (pesquisa) {
+      await db.from("csat_pending").insert({
+        channel_id: chat.channel_id, chat_id: chat.id, phone: String(chat.phone ?? "").replace(/\D/g, ""),
+        contact_name: chat.contact_name ?? null, ticket_id: ticket?.id ?? null, protocol: protocolo || null,
+        operator_user_id: ROBO_USUARIO_ID, operator_name: ROBO_NOME, ...(cesPrimeiro ? { etapa: "ces" } : {}),
+      });
+    }
+  } catch (e) {
+    console.error("[robo-agente] mensagem de encerramento falhou", chat.id, e);
+  }
+  const { bot } = await lerEstado(chat.id);
+  await db.from("zapi_chats").update({
+    status: "finalizado", assigned_to: null, closed_at: agora, closed_by_user_id: ROBO_USUARIO_ID,
+    bot_state: { ...bot, agente: {} },
+  }).eq("id", chat.id);
 }
 
 async function enviarAoCliente(chat: any, texto: string): Promise<void> {
@@ -956,6 +1007,17 @@ export async function processarAgente(chatId: string): Promise<void> {
     if (fechamento) {
       const inicio = mensagens[0]?.created_at ?? null;
       const texto = fechamento === "agradeceu" && !jaAgradeceu(limpo, inicio) ? cortesia(chatId) : null;
+      // Resolveu, perguntou "algo mais?" e o cliente disse que não: o robô encerra o atendimento (23/12).
+      if (roboPodeEncerrar(mensagens, limpo, !!chat.assigned_to)) {
+        if (escuta) {
+          await registrar(chat, textoCliente, "simulated", { detected_intent: "Encerraria o atendimento", reply_text: texto });
+          return;
+        }
+        const cli = await identificarCliente(chat.phone).catch(() => null);
+        await encerrarPeloRobo(chat, cli, { despedida: texto ?? "", resumo: limpo.resumo || "Atendimento resolvido pelo robô" }, inicio);
+        await registrar(chat, textoCliente, "sent", { detected_intent: "Robô encerrou o atendimento", reply_text: texto });
+        return;
+      }
       if (escuta) {
         await registrar(chat, textoCliente, "simulated", texto
           ? { detected_intent: "Robô (conversa)", reply_text: texto }
@@ -1185,6 +1247,13 @@ function atuaDeVerdade(cfg: ConfigAgente, emp: ContextoEmpresa, roboAtivo: boole
  * Números que não são de clientes esperando atendimento (final de 8 dígitos → por quê): técnicos do
  * cadastro do chat, contatos de fornecedores e oportunidades do Comercial em negociação.
  */
+/** Técnicos, fornecedores e equipe (pelo final do telefone): conversas internas, que não ensinam o robô. */
+export async function contatosInternos(): Promise<Map<string, string>> {
+  const mapa = await contatosQueNaoSaoClientes();
+  for (const [f, motivo] of [...mapa]) if (motivo.startsWith("oportunidade")) mapa.delete(f);
+  return mapa;
+}
+
 async function contatosQueNaoSaoClientes(): Promise<Map<string, string>> {
   const mapa = new Map<string, string>();
   const por = (fone: unknown, motivo: string) => {

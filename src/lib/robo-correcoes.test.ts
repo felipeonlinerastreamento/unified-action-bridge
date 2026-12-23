@@ -371,3 +371,43 @@ describe("23/12: nota fiscal vai direto para o Financeiro", () => {
     expect(t).not.toContain("o financeiro vai enviar a nota por aqui");
   });
 });
+
+// 23/12: aprendizado por empresa, conversas internas de fora e o robô encerrando o que resolveu.
+import { conversaInterna, nomeDaEmpresa } from "./bot-aprendizado";
+import { roboPodeEncerrar } from "./robo-agente";
+
+describe("23/12: aprendizado separado por empresa", () => {
+  test("canal sem empresa é da Online", () => {
+    expect(nomeDaEmpresa(null)).toBe("Online");
+    expect(nomeDaEmpresa("  ")).toBe("Online");
+    expect(nomeDaEmpresa("Seu Instalador")).toBe("Seu Instalador");
+  });
+  test("conversa com técnico, equipe ou teste de instalação não ensina", () => {
+    const internos = new Map([["98765432", "técnico cadastrado"]]);
+    expect(conversaInterna({ phone: "5531998765432" }, internos)).toBe("técnico cadastrado");
+    expect(conversaInterna({ phone: "5531911112222", teste_instalacao_ativo: true }, internos)).toBe("teste de instalação");
+    expect(conversaInterna({ phone: "5531911112222" }, internos)).toBeNull();
+  });
+});
+
+describe("23/12: o robô encerra o atendimento que resolveu", () => {
+  const m = (from_me: boolean, text: string, min: number, bot = false) => ({ from_me, is_bot_message: bot, text, created_at: `2026-12-23T10:${String(min).padStart(2, "0")}:00Z` });
+  const conversa = [m(false, "Me manda o boleto", 0), m(true, "Segue o boleto. Posso te ajudar em algo mais?", 1, true), m(false, "Não, obrigado", 2)];
+  test("robô perguntou algo mais e o cliente disse que não", () => {
+    expect(roboPodeEncerrar(conversa, {}, false)).toBe(true);
+  });
+  test("não encerra se a conversa passou para a equipe", () => {
+    expect(roboPodeEncerrar(conversa, { chamou_operador: true }, false)).toBe(false);
+    expect(roboPodeEncerrar(conversa, {}, true)).toBe(false);
+  });
+  test("não encerra se quem perguntou foi um operador", () => {
+    const humano = [conversa[0], { ...conversa[1], is_bot_message: false }, conversa[2]];
+    expect(roboPodeEncerrar(humano, {}, false)).toBe(false);
+  });
+  test("não encerra se o cliente trouxe outro pedido", () => {
+    expect(roboPodeEncerrar([...conversa.slice(0, 2), m(false, "Não, mas preciso da nota fiscal também", 2)], {}, false)).toBe(false);
+  });
+  test("não encerra sem a pergunta de encerramento", () => {
+    expect(roboPodeEncerrar([conversa[0], m(true, "Segue o boleto.", 1, true), m(false, "Obrigado", 2)], {}, false)).toBe(false);
+  });
+});

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { montarTranscricao, temConteudoParaAuditar } from "./auditoria-qualidade";
-import { PACOTES, SEPARADOR_VARIACOES, chaveIntencao, juntarSugestao, lerPares, lerReescrita, promptAprendizado, promptReescrita, type TextoParaReescrever } from "./bot-aprendizado";
+import { PACOTES, SEPARADOR_VARIACOES, chaveIntencao, conversaInterna, juntarSugestao, nomeDaEmpresa, lerPares, lerReescrita, promptAprendizado, promptReescrita, type TextoParaReescrever } from "./bot-aprendizado";
 
 const db = supabaseAdmin as any;
 
@@ -17,7 +17,7 @@ export async function aprenderComConversas(dias: number, limite: number) {
   const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
   if (!iaConfigurada()) throw new Error("IA não configurada no servidor (ANTHROPIC_API_KEY).");
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
-  const { data: chats, error } = await db.from("zapi_chats").select("id, closed_at")
+  const { data: chats, error } = await db.from("zapi_chats").select("id, closed_at, channel_id, phone, teste_instalacao_ativo")
     .eq("status", "finalizado").gte("closed_at", desde).order("closed_at", { ascending: false }).limit(500);
   if (error) throw new Error(error.message);
   const ids = (chats ?? []).map((c: any) => c.id);
@@ -27,10 +27,21 @@ export async function aprenderComConversas(dias: number, limite: number) {
 
   const { data: cfgEscrita } = await db.from("bot_auto_reply_settings").select("padrao_escrita").order("created_at", { ascending: true }).limit(1).maybeSingle();
   const padraoEscrita = (cfgEscrita as any)?.padrao_escrita ?? null;
-  const r = { analisadas: 0, pares: 0, novas: 0, restantes: 0, erros: 0, ultimoErro: null as string | null };
+  const r = { analisadas: 0, pares: 0, novas: 0, internas: 0, restantes: 0, erros: 0, ultimoErro: null as string | null };
+  const { data: canais } = await db.from("channels").select("id, empresa");
+  const empresaDoCanal = new Map<string, string>(((canais ?? []) as any[]).map((c) => [c.id, nomeDaEmpresa(c.empresa)]));
+  const { contatosInternos } = await import("@/lib/robo-agente.server");
+  const internos = await contatosInternos();
   const inicio = Date.now();
   for (const c of fila) {
     if (r.analisadas >= limite || Date.now() - inicio > 50_000) { r.restantes++; continue; }
+    const empresa = empresaDoCanal.get(c.channel_id) ?? nomeDaEmpresa(null);
+    // Conversa com técnico, fornecedor ou equipe não ensina o robô (23/12).
+    if (conversaInterna(c, internos)) {
+      await db.from("bot_aprendizado_conversas").upsert({ chat_id: c.id, encerrada_em: c.closed_at, pares: 0 }, { onConflict: "chat_id,encerrada_em" });
+      r.analisadas++; r.internas++;
+      continue;
+    }
     const de = new Date(Date.parse(c.closed_at) - 48 * 3_600_000).toISOString();
     const { data: msgs } = await db.from("zapi_messages")
       .select("from_me, text, transcricao, created_at, media_type, is_whisper, is_bot_message")
@@ -38,7 +49,7 @@ export async function aprenderComConversas(dias: number, limite: number) {
     const lista = (msgs ?? []).map((m: any) => ({ ...m, text: m.text || (m.transcricao ? `(áudio) ${m.transcricao}` : null) }));
     let pares = 0;
     if (temConteudoParaAuditar(lista)) {
-      const { data: existentes } = await db.from("bot_aprendizado_sugestoes").select("pacote, intencao").order("ocorrencias", { ascending: false }).limit(150);
+      const { data: existentes } = await db.from("bot_aprendizado_sugestoes").select("pacote, intencao").eq("empresa", empresa).order("ocorrencias", { ascending: false }).limit(150);
       const ia = await iaChat({
         recurso: "robo_aprendizado",
         nivel: "rapido", json: true, maxTokens: 2500,
@@ -47,13 +58,13 @@ export async function aprenderComConversas(dias: number, limite: number) {
       if (!ia.ok) { r.erros++; r.ultimoErro = ia.erro ?? "Falha na IA."; continue; }
       for (const p of lerPares(ia.texto)) {
         const chave = chaveIntencao(p.intencao);
-        const { data: atual } = await db.from("bot_aprendizado_sugestoes").select("*").eq("pacote", p.pacote).eq("chave", chave).maybeSingle();
+        const { data: atual } = await db.from("bot_aprendizado_sugestoes").select("*").eq("empresa", empresa).eq("pacote", p.pacote).eq("chave", chave).maybeSingle();
         if (atual) {
           const j = juntarSugestao({ ...atual, exemplos_cliente: atual.exemplos_cliente ?? [], palavras_chave: atual.palavras_chave ?? [], respostas: atual.respostas ?? [] }, p);
           await db.from("bot_aprendizado_sugestoes").update({ ...j, ultima_conversa: c.id, produto_relacionado: atual.produto_relacionado || p.produto_relacionado, atualizado_em: new Date().toISOString() }).eq("id", atual.id);
         } else {
           await db.from("bot_aprendizado_sugestoes").insert({
-            pacote: p.pacote, intencao: p.intencao, chave, exemplos_cliente: [p.pergunta_cliente], resposta_operador: p.resposta_operador,
+            empresa, pacote: p.pacote, intencao: p.intencao, chave, exemplos_cliente: [p.pergunta_cliente], resposta_operador: p.resposta_operador,
             respostas: p.respostas_sugeridas, palavras_chave: p.palavras_chave, produto_relacionado: p.produto_relacionado,
             setor: PACOTES.find((x) => x.id === p.pacote)?.setor ?? null, ultima_conversa: c.id,
           });
@@ -103,7 +114,7 @@ export const decidirSugestaoFn = createServerFn({ method: "POST" })
     if (!palavras.length) throw new Error("Informe pelo menos uma palavra-chave.");
     const regra = {
       name: intencao, keywords: palavras, reply_text: respostas.join(SEPARADOR_VARIACOES),
-      target_sector: data.setor !== undefined ? data.setor : s.setor, pacote: s.pacote, is_enabled: true, priority: 100, updated_by: context.userId,
+      target_sector: data.setor !== undefined ? data.setor : s.setor, pacote: s.pacote, empresa: nomeDaEmpresa(s.empresa), is_enabled: true, priority: 100, updated_by: context.userId,
     };
     let regraId = s.regra_id as string | null;
     if (regraId) {

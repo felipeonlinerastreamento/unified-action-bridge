@@ -23,12 +23,27 @@ export function chaveIntencao(nome: string): string {
     .replace(/\s+/g, " ").trim();
 }
 
+/** Empresa dona de uma resposta aprendida: a do canal da conversa (vazio = Online). Cada empresa usa só as dela (23/12). */
+export const EMPRESA_PADRAO = "Online";
+export function nomeDaEmpresa(empresaDoCanal: unknown): string {
+  return String(empresaDoCanal ?? "").trim() || EMPRESA_PADRAO;
+}
+
+/** Conversa interna (técnico, fornecedor, equipe, teste de instalação): o aprendizado não lê. */
+export function conversaInterna(chat: { phone?: string | null; teste_instalacao_ativo?: boolean | null }, internos: Map<string, string>): string | null {
+  if (chat.teste_instalacao_ativo) return "teste de instalação";
+  const d = String(chat.phone ?? "").replace(/\D/g, "");
+  const fim = d.length >= 8 ? d.slice(-8) : null;
+  return (fim && internos.get(fim)) || null;
+}
+
 export function promptAprendizado(intencoesExistentes: { pacote: string; intencao: string }[], padraoEscrita?: string | null): string {
   const pacotes = PACOTES.map((p) => `- "${p.id}": ${p.nome} — ${p.descricao}`).join("\n");
   const existentes = intencoesExistentes.slice(0, 120).map((i) => `- [${i.pacote}] ${i.intencao}`).join("\n");
   return `Você analisa conversas de WhatsApp de uma empresa de rastreamento veicular (Brasil) para ensinar um robô de atendimento.
 Encontre os momentos em que o CLIENTE fez um pedido ou pergunta e o OPERADOR (humano) respondeu de forma que resolveu ou encaminhou bem.
 Ignore mensagens do "Robô", conversas sem resolução clara, e qualquer coisa que dependa de decisão humana caso a caso (negociação, exceção, reclamação grave).
+Ignore também trechos internos: quando quem fala com a equipe é técnico, instalador ou alguém da própria equipe (teste de instalação, escala, termo a assinar, rota do dia, "pode testar?", "está comunicando?"). Só aprenda com clientes e parceiros que contratam o serviço.
 
 Pacotes:
 ${pacotes}

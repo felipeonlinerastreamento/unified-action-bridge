@@ -212,6 +212,19 @@ export function fechamentoDoCliente(mensagens: MensagemConversa[]): "agradeceu" 
   return textos.some((t) => ehAgradecimento(t as string)) ? "agradeceu" : "confirmou";
 }
 
+/**
+ * O robô encerra sozinho (23/12): a última mensagem nossa foi do próprio robô perguntando "algo mais?",
+ * o cliente só agradeceu ou disse que não precisa de mais nada, e a conversa não passou para a equipe.
+ */
+export function roboPodeEncerrar(mensagens: MensagemConversa[], estado: EstadoAgente | null | undefined, atribuida: boolean): boolean {
+  if (atribuida || estado?.chamou_operador || !fechamentoDoCliente(mensagens)) return false;
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let i = lista.length - 1;
+  while (i >= 0 && !lista[i].from_me) i--;
+  if (i < 0 || !lista[i].is_bot_message) return false;
+  return perguntaDeEncerramento(String(lista[i].text ?? ""));
+}
+
 /** "Algo mais?", "Ajudo em algo mais?": pergunta de encerramento (a resposta "não, obrigada" fecha a conversa). */
 export function perguntaDeEncerramento(texto: string): boolean {
   const n = normalizarConfirmacao(String(texto ?? ""));
@@ -551,6 +564,7 @@ Como conduzir:
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
 - Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
+- Depois de resolver o pedido você mesmo (ex.: mandou o boleto ou o Pix), termine a resposta perguntando "Posso te ajudar em algo mais?". Se o cliente disser que não, o sistema encerra o atendimento.
 - Termine SEMPRE com uma única ação, usando a ferramenta responder (texto ao cliente) ou chamar_operador. Não escreva a resposta fora da ferramenta.
 
 Padrão de escrita:
@@ -616,6 +630,10 @@ export const FERRAMENTAS_AGENTE = [
 ] as const;
 
 export const FERRAMENTAS_FINAIS = new Set(["responder", "chamar_operador"]);
+
+/** Usuário fixo do robô: aparece como responsável quando ele mesmo encerra o atendimento (23/12). */
+export const ROBO_USUARIO_ID = "00000000-0000-4000-a000-00000000b070";
+export const ROBO_NOME = "Robô";
 
 export type DecisaoAgente =
   | { acao: "responder"; texto: string }

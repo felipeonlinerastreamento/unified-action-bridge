@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { ROBO_NOME, ROBO_USUARIO_ID } from "@/lib/robo-agente";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,6 +76,7 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
   const nameOf = useMemo(() => {
     const m = new Map<string, string>();
     profiles.forEach((p: any) => m.set(p.user_id, p.name || p.user_id));
+    m.set(ROBO_USUARIO_ID, ROBO_NOME); // atendimentos que o robô encerrou sozinho
     return (id?: string | null) => (id ? m.get(id) || "—" : "—");
   }, [profiles]);
 

@@ -138,8 +138,18 @@ export const ensinarRoboFn = createServerFn({ method: "POST" })
     const { data: papeis } = await context.supabase.from("user_roles").select("role").eq("user_id", context.userId);
     const gestao = ((papeis ?? []) as any[]).some((p) => p.role === "admin" || p.role === "gestor");
     const agora = new Date().toISOString();
+    // Empresa do ensinamento: a do canal da conversa (Online quando não há conversa) (23/12).
+    let empresa = "Online";
+    if (data.chatId) {
+      const { data: chat } = await (context.supabase as any).from("zapi_chats").select("channel_id").eq("id", data.chatId).maybeSingle();
+      if (chat?.channel_id) {
+        const { data: canal } = await (context.supabase as any).from("channels").select("empresa").eq("id", chat.channel_id).maybeSingle();
+        empresa = String(canal?.empresa ?? "").trim() || "Online";
+      }
+    }
     const { error } = await (context.supabase as any).from("bot_agente_ensinos").insert({
       chat_id: data.chatId ?? null,
+      empresa,
       situacao: data.situacao ?? null,
       texto: data.texto,
       criado_por: context.userId,
