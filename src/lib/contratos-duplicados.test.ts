@@ -45,3 +45,19 @@ test("cópia já ligada some da lista", () => {
   assert.equal(ehCopiaLigada({ provedor: "gsystem", dados: {} }), false);
   assert.equal(ehCopiaLigada({ provedor: "autentique", dados: { mesmo_que: "x" } }), false);
 });
+
+test("clientes sem contrato contam só os da carteira sem documento em nenhuma origem", async () => {
+  const { clientesSemContrato } = await import("./contratos-duplicados.ts");
+  const g = [
+    { nome: "A", situacao: "sem_contrato", na_carteira: true, documento: "11.111.111/0001-11" },
+    { nome: "B", situacao: "sem_contrato", na_carteira: true, documento: "22222222000122" },
+    { nome: "C", situacao: "assinado", na_carteira: true, documento: "33333333000133" },
+    { nome: "D", situacao: "sem_contrato", na_carteira: false, documento: "44444444000144" },
+    { nome: "E", situacao: "sem_contrato", na_carteira: true, documento: "55555555000155" },
+  ];
+  const contratos = [
+    { status: "assinado", cliente_documento: "22222222000122" },   // B tem contrato próprio/Autentique
+    { status: "cancelado", cliente_documento: "55555555000155" },  // cancelado não conta
+  ];
+  assert.deepEqual(clientesSemContrato(g, contratos).map((x) => x.nome), ["A", "E"]);
+});

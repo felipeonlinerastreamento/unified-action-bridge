@@ -117,3 +117,15 @@ export function agruparPorCliente<T extends ContratoAgrupavel>(contratos: T[]): 
   }
   return { documentos, principalDe };
 }
+
+/**
+ * Clientes ativos da carteira sem nenhum contrato: os que o GSystem diz "sem contrato" e cujo CPF/CNPJ também
+ * não aparece em nenhum contrato da lista (de qualquer origem, fora os cancelados). Contam como pendência.
+ */
+export function clientesSemContrato<T extends { situacao: string; na_carteira: boolean; documento: string }>(
+  linhasGsystem: T[], contratos: { status: string; cliente_documento: string | null }[],
+): T[] {
+  const digitos = (s: string | null | undefined) => String(s ?? "").replace(/\D/g, "");
+  const comContrato = new Set(contratos.filter((c) => c.status !== "cancelado").map((c) => digitos(c.cliente_documento)).filter(Boolean));
+  return linhasGsystem.filter((l) => l.na_carteira && l.situacao === "sem_contrato" && !comContrato.has(digitos(l.documento)));
+}

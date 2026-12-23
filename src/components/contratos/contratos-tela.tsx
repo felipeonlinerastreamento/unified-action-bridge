@@ -39,8 +39,9 @@ import { AcoesLote } from "./acoes-lote";
 import { AlterarSituacaoDialog } from "./alterar-situacao";
 import { MoverCategoriaDialog } from "./mover-categoria";
 import { ReajustesTab } from "./reajustes-tab";
-import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem } from "./gsystem-tab";
-import { agruparPorCliente, ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
+import { GsystemNaLista, ArquivoGsystem, MesmoQueAutentique, ViaNoGsystem, ClientesSemContratoTabela } from "./gsystem-tab";
+import { resumoContratosGsystemFn } from "@/lib/contratos-gsystem.functions";
+import { agruparPorCliente, clientesSemContrato, ehCopiaLigada, ehPendente, sugerirMesmo } from "@/lib/contratos-duplicados";
 import { financeiroContratosFn } from "@/lib/contratos-automacao.functions";
 import { salvarObservacaoContratoFn, ajustarContratoImportado, assinarInterno, atualizarAutentique, buscarClienteGsystem, cancelarContrato, enviarAutentique, enviarContrato, prepararModelos, previaContrato, statusAutentique } from "@/lib/contratos.functions";
 import { CONTRATO_CSS } from "./contrato-css";
@@ -175,6 +176,10 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const visiveis = useMemo(() => daAba.filter((c) => !ehCopiaLigada(c) && !grupos.principalDe.has(c.id)), [daAba, grupos]);
   const docsDe = (c: Contrato) => grupos.documentos.get(c.id) ?? [];
   const doAutentique = useMemo(() => contratos.filter((c) => c.provedor === "autentique" && c.status !== "cancelado"), [contratos]);
+  // Pendência também é cliente ativo da carteira sem nenhum contrato (pelo GSystem, conferido contra todas as origens).
+  const resumoGsFn = useServerFn(resumoContratosGsystemFn);
+  const { data: resumoGs } = useQuery({ queryKey: ["contratos-gsystem"], queryFn: () => resumoGsFn(), staleTime: 60_000, retry: false });
+  const semContrato = useMemo(() => (categoria === "cliente" && resumoGs ? clientesSemContrato(resumoGs.linhas, contratos) : []), [categoria, resumoGs, contratos]);
   const linhas = useMemo(() => visiveis.filter((c) => {
     const s = situacao(c, hoje);
     if (f === "__pendentes" ? !ehPendente(s) : f === "__assinados" ? !ASSINADOS.includes(s) : f !== "all" && s !== f) return false;
@@ -215,11 +220,11 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const contar = (s: SituacaoContrato) => visiveis.filter((c) => situacao(c, hoje) === s).length;
   // Um painel só: todas as origens (assinatura própria, Autentique, GSystem) somam nos mesmos cartões.
   const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
-    { f: "__pendentes", rotulo: "Pendentes", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length },
+    // "Sem assinatura" (do GSystem) não tem cartão próprio: entra em Pendentes, que é tudo o que ainda precisa ser corrigido.
+    { f: "__pendentes", rotulo: "Pendentes (sem assinatura ou sem contrato)", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length + semContrato.length },
     { f: "all", rotulo: "Todos", n: visiveis.length },
     { f: "__assinados", rotulo: "Assinados", n: visiveis.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
     { f: "enviado", rotulo: STATUS_LABEL.enviado, n: contar("enviado") },
-    { f: "nao_assinado", rotulo: STATUS_LABEL.nao_assinado, n: contar("nao_assinado") },
     { f: "vencendo", rotulo: STATUS_LABEL.vencendo, n: contar("vencendo"), cor: contar("vencendo") ? "text-amber-600" : "" },
     { f: "rascunho", rotulo: STATUS_LABEL.rascunho, n: contar("rascunho") },
     ...(contratos.some((c) => c.status === "aceito_tacito") ? [{ f: "aceito_tacito", rotulo: STATUS_LABEL.aceito_tacito, n: contar("aceito_tacito") }] : []),
@@ -247,7 +252,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-8">
+      <div className="grid gap-2 grid-cols-2 sm:grid-cols-4 lg:grid-cols-7">
         {cartoes.map((k) => (
           <Card key={k.f} className={`cursor-pointer ${f === k.f ? "ring-2 ring-primary" : ""}`} onClick={() => setF(f === k.f ? "__pendentes" : k.f)}>
             <CardContent className="p-3"><div className="text-xs text-muted-foreground">{k.rotulo}</div><div className={`text-2xl font-semibold ${k.cor ?? ""}`}>{k.n}</div></CardContent>
@@ -338,6 +343,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
           </>
         )}
       </Card>
+      {f === "__pendentes" && semContrato.length > 0 && <ClientesSemContratoTabela linhas={semContrato} onNovo={() => setEditar("novo")} />}
       {editar && <Editor categoria={categoria} contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} documentos={grupos.documentos.get(abrir.id) ?? []} principal={contratos.find((x) => x.id === grupos.principalDe.get(abrir.id))} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
       {emMassa && <GerarEmMassaDialog onClose={() => setEmMassa(false)} />}

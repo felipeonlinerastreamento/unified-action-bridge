@@ -17,6 +17,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
+import { usePagination } from "@/components/data-table/use-pagination";
+import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 import { formatarDoc } from "@/lib/contratos";
 import { ASSINATURA_LABEL, SITUACAO_CLIENTE_LABEL, TIPO_LABEL, type Assinatura, type ClienteResumo, type DocResumo, type SituacaoCliente } from "@/lib/contratos-gsystem";
@@ -362,6 +364,44 @@ export function ViaNoGsystem({ c }: { c: { dados?: any } }) {
       <span className="font-medium">Também no GSystem:</span>
       {g.url ? <a href={g.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline"><ExternalLink className="h-4 w-4" />{g.arquivo || "arquivo"}</a> : <span>{g.arquivo || "—"}</span>}
       <span className="text-xs text-muted-foreground">(documento nº {g.numero}, fora da lista para não repetir)</span>
+    </CardContent></Card>
+  );
+}
+
+const COLUNAS_SEM_CONTRATO: TableColumn<ClienteResumo>[] = [
+  { id: "nome", label: "Cliente", value: (l) => l.nome },
+  { id: "documento", label: "CPF/CNPJ", value: (l) => formatarDoc(l.documento) },
+  { id: "cadastro", label: "\"Contrato\" no cadastro do GSystem", value: (l) => l.contrato_cadastro ?? "" },
+  { id: "codigo", label: "Código no GSystem", value: (l) => l.cliente_key },
+];
+
+/** Pendentes: clientes ativos da carteira sem nenhum contrato (lista abaixo dos contratos pendentes). */
+export function ClientesSemContratoTabela({ linhas, onNovo }: { linhas: ClienteResumo[]; onNovo: () => void }) {
+  const tabela = useTableColumns("contratos-clientes-sem-contrato", COLUNAS_SEM_CONTRATO, linhas);
+  const filtradas = tabela.filteredRows as ClienteResumo[];
+  const pag = usePagination(filtradas, { storageKey: "contratos-clientes-sem-contrato", resetKeys: [tabela.filters] });
+  return (
+    <Card><CardContent className="p-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">Clientes ativos sem nenhum contrato ({linhas.length})</span>
+        <span className="text-xs text-muted-foreground">Da carteira do Pós-venda, sem contrato no GSystem, no Autentique nem na assinatura própria.</span>
+        <Button size="sm" variant="outline" className="ml-auto" onClick={onNovo}>Novo contrato</Button>
+      </div>
+      <TableToolbar state={tabela} fileName="clientes-sem-contrato" count={filtradas.length} />
+      <Table>
+        <TableHeader><TableRow>
+          {tabela.visibleColumns.map((c) => <TableHead key={c.id} className="whitespace-nowrap text-xs"><ColumnFilterHeader column={c} state={tabela} /></TableHead>)}
+        </TableRow></TableHeader>
+        <TableBody>
+          {filtradas.length === 0 && <TableRow><TableCell colSpan={tabela.visibleColumns.length} className="text-center text-xs text-muted-foreground py-4">Nenhum cliente.</TableCell></TableRow>}
+          {pag.linhas.map((l) => (
+            <TableRow key={`${l.cliente_key}-${l.documento}`}>
+              {tabela.visibleColumns.map((c) => <TableCell key={c.id} className="text-xs p-1.5">{String(c.value(l) ?? "")}</TableCell>)}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <TablePagination state={pag} />
     </CardContent></Card>
   );
 }
