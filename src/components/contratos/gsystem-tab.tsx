@@ -371,6 +371,7 @@ export function ViaNoGsystem({ c }: { c: { dados?: any } }) {
 const COLUNAS_SEM_CONTRATO: TableColumn<ClienteResumo>[] = [
   { id: "nome", label: "Cliente", value: (l) => l.nome },
   { id: "documento", label: "CPF/CNPJ", value: (l) => formatarDoc(l.documento) },
+  { id: "contrato_cliente", label: "Contrato do cliente", value: () => "Sem contrato" },
   { id: "cadastro", label: "\"Contrato\" no cadastro do GSystem", value: (l) => l.contrato_cadastro ?? "" },
   { id: "codigo", label: "Código no GSystem", value: (l) => l.cliente_key },
 ];

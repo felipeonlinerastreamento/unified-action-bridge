@@ -175,6 +175,11 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const grupos = useMemo(() => agruparPorCliente(daAba), [daAba]);
   const visiveis = useMemo(() => daAba.filter((c) => !ehCopiaLigada(c) && !grupos.principalDe.has(c.id)), [daAba, grupos]);
   const docsDe = (c: Contrato) => grupos.documentos.get(c.id) ?? [];
+  // O cliente tem contrato assinado se qualquer documento dele (o principal ou os de dentro) está assinado.
+  const contratoDoCliente = (c: Contrato): "Assinado" | "Sem assinatura" => {
+    const docs = docsDe(c);
+    return (docs.length ? docs : [c]).some((d) => ASSINADOS.includes(situacao(d, hoje))) ? "Assinado" : "Sem assinatura";
+  };
   const doAutentique = useMemo(() => contratos.filter((c) => c.provedor === "autentique" && c.status !== "cancelado"), [contratos]);
   // Pendência também é cliente ativo da carteira sem nenhum contrato (pelo GSystem, conferido contra todas as origens).
   const resumoGsFn = useServerFn(resumoContratosGsystemFn);
@@ -200,6 +205,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
     { id: "documento", label: "CPF/CNPJ", value: (c) => formatarDoc(c.cliente_documento) },
     { id: "status_cliente", label: "Status do cliente", value: (c) => statusClienteDoContrato(c.cliente_documento, mapaCli ?? new Map()) },
     { id: "situacao", label: "Situação", value: (c) => STATUS_LABEL[situacao(c, hoje)] },
+    { id: "contrato_cliente", label: "Contrato do cliente", value: (c) => contratoDoCliente(c) },
     { id: "tipo", label: "Tipo", value: (c) => (tipoDoDocumento(c) === "termo" ? c.modelo_termo_nome || "Termo" : "Contrato") },
     { id: "origem", label: "Origem", value: (c) => ORIGEM[c.provedor ?? "proprio"] ?? c.provedor },
     { id: "categoria", label: "Categoria", value: (c) => (c.categoria === "fornecedor" ? "Fornecedor" : "Cliente"), defaultVisible: false },
@@ -222,7 +228,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
   const cartoes: { f: string; rotulo: string; n: number; cor?: string }[] = [
     // "Sem assinatura" (do GSystem) não tem cartão próprio: entra em Pendentes, que é tudo o que ainda precisa ser corrigido.
     { f: "__pendentes", rotulo: "Pendentes (sem assinatura ou sem contrato)", n: visiveis.filter((c) => ehPendente(situacao(c, hoje))).length + semContrato.length },
-    { f: "all", rotulo: "Todos", n: visiveis.length },
+    { f: "all", rotulo: "Todos", n: visiveis.length + semContrato.length },
     { f: "__assinados", rotulo: "Assinados", n: visiveis.filter((c) => ASSINADOS.includes(situacao(c, hoje))).length },
     { f: "enviado", rotulo: STATUS_LABEL.enviado, n: contar("enviado") },
     { f: "vencendo", rotulo: STATUS_LABEL.vencendo, n: contar("vencendo"), cor: contar("vencendo") ? "text-amber-600" : "" },
@@ -236,6 +242,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
       case "documento": return <span className="text-xs text-muted-foreground">{formatarDoc(c.cliente_documento)}</span>;
       case "status_cliente": { const st = statusDe(c); return <Badge variant="outline" className={st === "Ativo" ? "border-emerald-500/60 text-emerald-700" : st === "Inativo" ? "border-red-500/60 text-red-700" : "text-muted-foreground"}>{st}</Badge>; }
       case "situacao": return <SituacaoBadge s={situacao(c, hoje)} />;
+      case "contrato_cliente": { const cc = contratoDoCliente(c); return <Badge variant="outline" className={cc === "Assinado" ? "border-emerald-500/60 text-emerald-700" : "border-amber-500/60 text-amber-700"}>{cc}</Badge>; }
       case "tipo": return tipoDoDocumento(c) === "termo" ? <Badge variant="outline" className="text-[10px] border-sky-500/50 text-sky-700">{c.modelo_termo_nome || "Termo"}</Badge> : "Contrato";
       case "origem": return <span className="text-xs">{ORIGEM[c.provedor ?? "proprio"] ?? c.provedor}</span>;
       case "vigencia_inicio": return c.vigencia_inicio ? formatDataBR(c.vigencia_inicio) : "—";
@@ -343,7 +350,7 @@ function Lista({ gestor, categoria }: { gestor: boolean; categoria: "cliente" | 
           </>
         )}
       </Card>
-      {f === "__pendentes" && semContrato.length > 0 && <ClientesSemContratoTabela linhas={semContrato} onNovo={() => setEditar("novo")} />}
+      {(f === "__pendentes" || f === "all") && semContrato.length > 0 && <ClientesSemContratoTabela linhas={semContrato} onNovo={() => setEditar("novo")} />}
       {editar && <Editor categoria={categoria} contrato={editar === "novo" ? null : editar} todos={contratos} onClose={() => setEditar(null)} onAbrir={(c) => { setEditar(null); setAbrir(c); }} />}
       {abrir && <Detalhe key={abrir.id} contrato={abrir} documentos={grupos.documentos.get(abrir.id) ?? []} principal={contratos.find((x) => x.id === grupos.principalDe.get(abrir.id))} onClose={() => setAbrir(null)} onAbrirId={(id) => { setAbrir(null); void abrirPorId(id); }} />}
       {emMassa && <GerarEmMassaDialog onClose={() => setEmMassa(false)} />}
