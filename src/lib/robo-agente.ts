@@ -633,9 +633,7 @@ export const FERRAMENTAS_AGENTE = [
 
 export const FERRAMENTAS_FINAIS = new Set(["responder", "chamar_operador"]);
 
-/** Usuário fixo do robô: aparece como responsável quando ele mesmo encerra o atendimento (23/12). */
-export const ROBO_USUARIO_ID = "00000000-0000-4000-a000-00000000b070";
-export const ROBO_NOME = "Robô";
+export { ROBO_NOME, ROBO_USUARIO_ID } from "./robo-usuario";
 
 export type DecisaoAgente =
   | { acao: "responder"; texto: string }
