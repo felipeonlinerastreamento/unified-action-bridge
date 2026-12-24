@@ -67,6 +67,8 @@ export type EstadoAgente = {
   forcar?: boolean;
   /** Conversa aberta para agendar (o robô conduz o agendamento desde o início). */
   modo?: "atendimento" | "agendamento";
+  /** Cobranças feitas para a pergunta em `cobrou_de` (23/12). */
+  cobrancas?: number;
   /** Quando o robô respondeu a um agradecimento do cliente (no máximo uma cortesia por atendimento). */
   cortesia_em?: string | null;
   /** Quando o robô cumprimentou o cliente neste atendimento (real ou simulado): não cumprimenta de novo. */
@@ -210,6 +212,19 @@ export function fechamentoDoCliente(mensagens: MensagemConversa[]): "agradeceu" 
   const nossa = i >= 0 ? String(lista[i].text ?? "").trim() : "";
   if (nossa.endsWith("?") && !perguntaDeEncerramento(nossa)) return null;
   return textos.some((t) => ehAgradecimento(t as string)) ? "agradeceu" : "confirmou";
+}
+
+/**
+ * O robô encerra sozinho (23/12): a última mensagem nossa foi do próprio robô perguntando "algo mais?",
+ * o cliente só agradeceu ou disse que não precisa de mais nada, e a conversa não passou para a equipe.
+ */
+export function roboPodeEncerrar(mensagens: MensagemConversa[], estado: EstadoAgente | null | undefined, atribuida: boolean): boolean {
+  if (atribuida || estado?.chamou_operador || !fechamentoDoCliente(mensagens)) return false;
+  const lista = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let i = lista.length - 1;
+  while (i >= 0 && !lista[i].from_me) i--;
+  if (i < 0 || !lista[i].is_bot_message) return false;
+  return perguntaDeEncerramento(String(lista[i].text ?? ""));
 }
 
 /** "Algo mais?", "Ajudo em algo mais?": pergunta de encerramento (a resposta "não, obrigada" fecha a conversa). */
@@ -551,6 +566,7 @@ Como conduzir:
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
 - Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
+- Depois de resolver o pedido você mesmo (ex.: mandou o boleto ou o Pix), termine a resposta perguntando "Posso te ajudar em algo mais?". Se o cliente disser que não, o sistema encerra o atendimento.
 - Termine SEMPRE com uma única ação, usando a ferramenta responder (texto ao cliente) ou chamar_operador. Não escreva a resposta fora da ferramenta.
 
 Padrão de escrita:
@@ -616,6 +632,10 @@ export const FERRAMENTAS_AGENTE = [
 ] as const;
 
 export const FERRAMENTAS_FINAIS = new Set(["responder", "chamar_operador"]);
+
+/** Usuário fixo do robô: aparece como responsável quando ele mesmo encerra o atendimento (23/12). */
+export const ROBO_USUARIO_ID = "00000000-0000-4000-a000-00000000b070";
+export const ROBO_NOME = "Robô";
 
 export type DecisaoAgente =
   | { acao: "responder"; texto: string }
@@ -1188,6 +1208,46 @@ export function perguntaDeVerdade(texto: string | null | undefined): boolean {
 }
 
 export const COBRANCA_TEXTO = "Conseguiu ver minha pergunta acima? Fico no aguardo para seguir com o seu atendimento.";
+/** Segunda cobrança e aviso de inatividade do robô (23/12). */
+export const COBRANCA_TEXTO_2 = "Ainda está por aí? Assim que puder, me responda para eu seguir com o seu atendimento.";
+export const INATIVIDADE_ROBO_TEXTO = "Como não tive retorno, vou encerrar este atendimento em alguns minutos. Se precisar, é só me chamar por aqui que eu continuo.";
+/** Sequência quando o cliente não responde a uma pergunta do robô: quantas cobranças e os minutos até o aviso e até encerrar. */
+export const SEQUENCIA_SEM_RESPOSTA = { cobrancas: 2, minutosInatividade: 10, minutosEncerrar: 10 };
+
+export type PassoSemResposta = { passo: "cobrar" | "inatividade" | "encerrar"; pergunta: string; texto: string | null; cobrancas: number };
+
+/**
+ * Cliente parou de responder a uma pergunta do robô (23/12): cobra 2 vezes a cada `minutos`, depois manda
+ * o aviso de inatividade e, sem resposta, encerra. Qualquer mensagem do cliente ou da equipe interrompe,
+ * e conversa que passou para a equipe não entra.
+ */
+export function proximoPassoSemResposta(
+  mensagens: MensagemConversa[],
+  estado: EstadoAgente | null | undefined,
+  minutos: number,
+  agora: Date = new Date(),
+  ignorar: string[] = [],
+  seq = SEQUENCIA_SEM_RESPOSTA,
+): PassoSemResposta | null {
+  if (!(minutos > 0) || estado?.pausado || estado?.chamou_operador) return null;
+  const ultima = [...mensagens].filter((m) => !m.is_whisper).sort((a, b) => a.created_at.localeCompare(b.created_at)).pop();
+  if (!ultima || !ultima.from_me || !ultima.is_bot_message) return null;
+  const texto = semAssinatura(String(ultima.text ?? "")).trim();
+  const passou = agora.getTime() - Date.parse(ultima.created_at);
+  if (passou > 2 * 3600_000) return null;
+  const pergunta = estado?.cobrou_de ?? null;
+  const feitas = estado?.cobrancas ?? (pergunta ? 1 : 0);
+  if (texto === INATIVIDADE_ROBO_TEXTO) {
+    return pergunta && passou >= seq.minutosEncerrar * 60_000 ? { passo: "encerrar", pergunta, texto: null, cobrancas: feitas } : null;
+  }
+  if (texto === COBRANCA_TEXTO || texto === COBRANCA_TEXTO_2) {
+    if (!pergunta) return null;
+    if (feitas < seq.cobrancas) return passou >= minutos * 60_000 ? { passo: "cobrar", pergunta, texto: COBRANCA_TEXTO_2, cobrancas: feitas + 1 } : null;
+    return passou >= seq.minutosInatividade * 60_000 ? { passo: "inatividade", pergunta, texto: INATIVIDADE_ROBO_TEXTO, cobrancas: feitas } : null;
+  }
+  const de = precisaCobrarCliente(mensagens, estado, minutos, agora, ignorar);
+  return de ? { passo: "cobrar", pergunta: de, texto: COBRANCA_TEXTO, cobrancas: 1 } : null;
+}
 
 /**
  * O robô perguntou algo ao cliente e ele não respondeu em `minutos`: devolve o horário da pergunta (uma
