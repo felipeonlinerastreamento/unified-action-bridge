@@ -12,6 +12,24 @@ async function exigirGestao(context: any) {
   if (!data?.length) throw new Error("Acesso restrito a administradores e gestores.");
 }
 
+/** Técnicos, fornecedores e equipe (pelo final do telefone): conversas internas, que não ensinam o robô (23/12). */
+async function contatosInternos(): Promise<Map<string, string>> {
+  const mapa = new Map<string, string>();
+  const por = (fone: unknown, motivo: string) => {
+    const d = String(fone ?? "").replace(/\D/g, "");
+    if (d.length >= 8 && !mapa.has(d.slice(-8))) mapa.set(d.slice(-8), motivo);
+  };
+  const [tec, forn, equipe] = await Promise.all([
+    db.from("chat_technicians").select("phone, contact_phone").limit(2000),
+    db.from("purchase_supplier_contacts").select("phone").limit(2000),
+    db.from("profiles").select("telefone").not("telefone", "is", null).limit(2000),
+  ]);
+  for (const t of (tec.data ?? []) as any[]) { por(t.phone, "técnico cadastrado"); por(t.contact_phone, "técnico cadastrado"); }
+  for (const f of (forn.data ?? []) as any[]) por(f.phone, "fornecedor");
+  for (const u of (equipe.data ?? []) as any[]) por(u.telefone, "equipe interna");
+  return mapa;
+}
+
 /** Lê conversas finalizadas ainda não analisadas e transforma em sugestões de resposta para aprovação. */
 export async function aprenderComConversas(dias: number, limite: number) {
   const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
@@ -30,7 +48,6 @@ export async function aprenderComConversas(dias: number, limite: number) {
   const r = { analisadas: 0, pares: 0, novas: 0, internas: 0, restantes: 0, erros: 0, ultimoErro: null as string | null };
   const { data: canais } = await db.from("channels").select("id, empresa");
   const empresaDoCanal = new Map<string, string>(((canais ?? []) as any[]).map((c) => [c.id, nomeDaEmpresa(c.empresa)]));
-  const { contatosInternos } = await import("@/lib/robo-agente.server");
   const internos = await contatosInternos();
   const inicio = Date.now();
   for (const c of fila) {
