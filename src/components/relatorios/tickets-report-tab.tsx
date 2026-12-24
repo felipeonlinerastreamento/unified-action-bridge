@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ROBO_NOME, ROBO_USUARIO_ID } from "@/lib/robo-agente";
+import { ROBO_NOME, ROBO_USUARIO_ID } from "@/lib/robo-usuario";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
