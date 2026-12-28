@@ -225,3 +225,30 @@ describe("Muse: chave da Meta ou da OpenRouter", () => {
     expect(destinoMuse("LLM_1", "", "https://x.y/v1/").url).toBe("https://x.y/v1/chat/completions");
   });
 });
+
+import { apelidoSala, blocoConvidados, salasMencionadas } from "./revisao-materiais";
+
+describe("@sala: chamar o especialista de outra sala", () => {
+  const salas = [
+    { id: "1", nome: "Diretoria" }, { id: "2", nome: "Gestão Financeira" }, { id: "3", nome: "Comercial" },
+    { id: "4", nome: "Comércio exterior", arquivada: true },
+  ];
+  test("apelido sem acento e com hífen", () => {
+    expect(apelidoSala("Gestão Financeira")).toBe("gestao-financeira");
+  });
+  test("acha pelo nome, junto, por uma palavra e ignora e-mail, a própria sala e arquivadas", () => {
+    expect(salasMencionadas("@diretoria o que acha?", salas).map((s) => s.id)).toEqual(["1"]);
+    expect(salasMencionadas("chama @gestaofinanceira e @comercial", salas).map((s) => s.id)).toEqual(["2", "3"]);
+    expect(salasMencionadas("@financeira", salas).map((s) => s.id)).toEqual(["2"]);
+    expect(salasMencionadas("mande para felipe@diretoria.com", salas)).toEqual([]);
+    expect(salasMencionadas("@diretoria", salas, "1")).toEqual([]);
+    expect(salasMencionadas("@comer", salas).map((s) => s.id)).toEqual(["3"]);
+  });
+  test("bloco dos convidados traz a descrição", () => {
+    const b = blocoConvidados([{ nome: "Diretoria", descricao: "Decide investimentos" }]);
+    expect(b).toContain("Como especialista de");
+    expect(b).toContain("@diretoria");
+    expect(b).toContain("Decide investimentos");
+    expect(blocoConvidados([])).toBe("");
+  });
+});

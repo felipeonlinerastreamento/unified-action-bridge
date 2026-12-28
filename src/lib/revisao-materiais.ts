@@ -415,6 +415,47 @@ export function blocoSala(s: SalaContexto): string {
   return g ? `Contexto geral da empresa (leia antes de tudo; vale para todas as salas):\n${g}\n\n${sala}` : sala;
 }
 
+// ------------------------------------------------------------------ menção @sala (especialista de outra sala)
+
+/** Apelido da sala para menção: minúsculas, sem acento, palavras com hífen ("Gestão Financeira" → "gestao-financeira"). */
+export function apelidoSala(nome: string): string {
+  return String(nome ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/**
+ * Salas citadas com @ no texto. "@diretoria" pega a sala "Diretoria"; "@gestao-financeira", "@gestaofinanceira" e
+ * "@financeira" pegam "Gestão Financeira" (início de palavra, 4+ letras) quando só uma sala bate. A própria sala e as
+ * arquivadas ficam de fora. E-mails (a@b.com) não contam.
+ */
+export function salasMencionadas<S extends { id: string; nome: string; arquivada?: boolean }>(texto: string, salas: S[], salaAtual?: string | null): S[] {
+  const tokens = [...String(texto ?? "").matchAll(/(?:^|[^\w@.])@([\p{L}\p{N}][\p{L}\p{N}_-]{1,60})/gu)].map((m) => apelidoSala(m[1]));
+  const ativas = salas.filter((s) => !s.arquivada && s.id !== salaAtual);
+  const achadas: S[] = [];
+  for (const t of tokens) {
+    if (!t) continue;
+    const junto = t.replace(/-/g, "");
+    const exata = ativas.filter((s) => { const a = apelidoSala(s.nome); return a === t || a.replace(/-/g, "") === junto; });
+    const parcial = exata.length ? exata : junto.length >= 4
+      ? ativas.filter((s) => { const a = apelidoSala(s.nome); return a.replace(/-/g, "").startsWith(junto) || a.split("-").some((w) => w.startsWith(junto)); })
+      : [];
+    if (parcial.length === 1 && !achadas.some((x) => x.id === parcial[0].id)) achadas.push(parcial[0]);
+  }
+  return achadas.slice(0, 3);
+}
+
+export type SalaConvidada = { nome: string; descricao?: string | null; pendencias?: PendenciaConversa[] };
+
+/** Bloco dos especialistas chamados com @ nesta mensagem. */
+export function blocoConvidados(convidadas: SalaConvidada[]): string {
+  if (!convidadas.length) return "";
+  const partes = convidadas.map((c) => {
+    const d = String(c.descricao ?? "").trim();
+    const pend = textoPendencias(c.pendencias ?? []);
+    return `- Sala "${c.nome.trim()}" (@${apelidoSala(c.nome)})${d ? `:\n${d}` : ""}${pend ? `\n  Memória dessa sala — ${pend}` : ""}`;
+  });
+  return `\nEspecialistas chamados nesta mensagem (a equipe usou @): responda também como especialista de cada sala abaixo, seguindo a descrição dela, e comece essa parte com "Como especialista de <sala>:".\n${partes.join("\n")}\n`;
+}
+
 /** Instruções para uma IA responder numa conversa de sala (sem arte fixa: só o que a equipe anexar). */
 export function pedidoSala(p: {
   provedor: Provedor;
@@ -424,13 +465,15 @@ export function pedidoSala(p: {
   pendencias: PendenciaConversa[];
   temAnexoNovo: boolean;
   revisoes?: { titulo: string; nota: number | null; problemas: number }[];
+  convidadas?: SalaConvidada[];
+  outrasSalas?: string[];
 }): string {
   const outros = p.participantes.filter((x) => x !== p.provedor).map((x) => NOME_PROVEDOR[x]);
   const pend = textoPendencias(p.pendencias);
   const revs = (p.revisoes ?? []).slice(0, 10);
   return `Você é ${NOME_PROVEDOR[p.provedor]} e participa da conversa "${p.conversa.trim()}" com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""}, dentro de uma sala de trabalho.
 ${blocoSala(p.sala)}
-${pend ? `\nMemória da sala — ${pend}\n` : ""}${revs.length ? `\nMateriais já revisados nesta sala: ${revs.map((r) => `"${r.titulo}" (${r.nota != null ? `nota ${r.nota}, ` : ""}${r.problemas} problema(s))`).join("; ")}.\n` : ""}
+${pend ? `\nMemória da sala — ${pend}\n` : ""}${revs.length ? `\nMateriais já revisados nesta sala: ${revs.map((r) => `"${r.titulo}" (${r.nota != null ? `nota ${r.nota}, ` : ""}${r.problemas} problema(s))`).join("; ")}.\n` : ""}${blocoConvidados(p.convidadas ?? [])}${(p.outrasSalas ?? []).length ? `\nOutras salas da empresa (a equipe pode chamar com @): ${(p.outrasSalas ?? []).map((n) => `@${apelidoSala(n)}`).join(", ")}. Se a pergunta for de outro setor, sugira chamar a sala certa.\n` : ""}
 Como responder:
 - Responda à última mensagem da equipe, em português do Brasil, seguindo a descrição da sala e o que já foi dito nesta conversa.
 - Seja direto; use listas quando ajudar. Pode concordar ou discordar das outras IAs pelo nome. Não invente dados.

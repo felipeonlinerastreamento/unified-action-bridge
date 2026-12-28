@@ -5,7 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { BookText, FolderKanban, History, Loader2, Lock, ScanEye, Send, Settings2, Upload } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SalasRevisao, useSalas } from "@/components/revisao-materiais/salas";
+import { SalaAberta, SalasRevisao, useSalas } from "@/components/revisao-materiais/salas";
 import { AppLayout } from "@/components/app-layout";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -82,7 +82,10 @@ function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] 
         <TabsContent value="salas" className="mt-4">
           <SalasRevisao disponiveis={disponiveis} gestor={gestor} aoAbrirRevisao={setAberta} aoNovaRevisao={(id) => { setSalaNova(id); setAba("nova"); }} />
         </TabsContent>
-        <TabsContent value="contexto" className="mt-4"><ContextoGeral gestor={gestor} /></TabsContent>
+        <TabsContent value="contexto" className="mt-4 space-y-6">
+          <ContextoGeral gestor={gestor} />
+          <ConversaGeral gestor={gestor} disponiveis={disponiveis} />
+        </TabsContent>
         <TabsContent value="historico" className="mt-4"><Historico aoAbrir={setAberta} /></TabsContent>
         <TabsContent value="regras" className="mt-4"><Regras gestor={gestor} /></TabsContent>
       </Tabs>
@@ -185,7 +188,7 @@ function NovaRevisao({ disponiveis, gestor, salaInicial, aoCriar }: { disponivei
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="nenhuma">Sem sala</SelectItem>
-                {(salas.data ?? []).filter((s) => !s.arquivada || s.id === sala).map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
+                {(salas.data ?? []).filter((s) => !s.geral && (!s.arquivada || s.id === sala)).map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
               </SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground mt-0.5">Numa sala, as IAs seguem também a descrição dela, e a revisão aparece na aba Salas.</p>
@@ -303,6 +306,21 @@ function Historico({ aoAbrir }: { aoAbrir: (id: string) => void }) {
         </TableBody>
       </Table>
       <TablePagination state={paginacao} />
+    </div>
+  );
+}
+
+/** Conversa geral (sala "Geral", migração 0198): dúvidas de qualquer pessoa, só com o contexto geral; @sala chama um setor. */
+function ConversaGeral({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] }) {
+  const salas = useSalas();
+  const geral = (salas.data ?? []).find((s) => s.geral);
+  if (salas.isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
+  if (!geral) return <p className="text-sm text-muted-foreground">A conversa geral ainda não foi criada no banco (migração 0198).</p>;
+  return (
+    <div className="space-y-2">
+      <h2 className="text-base font-semibold">Conversa geral (dúvidas de todos)</h2>
+      <p className="text-sm text-muted-foreground">Qualquer pessoa da equipe pergunta aqui; as IAs respondem com o contexto geral acima. Use @ para chamar o especialista de uma sala (ex.: @gestao-financeira).</p>
+      <SalaAberta sala={geral} disponiveis={disponiveis} podeEditar={gestor} aoMudar={() => salas.refetch()} aoApagar={() => salas.refetch()} aoAbrirRevisao={() => {}} aoNovaRevisao={() => {}} />
     </div>
   );
 }
