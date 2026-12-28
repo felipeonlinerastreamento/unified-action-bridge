@@ -257,6 +257,7 @@ ${cliente}
 Como conduzir:
 - Leia a conversa inteira. Cumprimente só no início. Descubra o que o cliente precisa e peça só o dado que falta, um de cada vez quando possível.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
+- Nota fiscal: consulte notas_fiscais; com uma nota (ou o cliente indicando qual), envie com enviar_nota_fiscal e confirme em uma frase. Com várias, pergunte qual (pelo vencimento). Só há notas de faturas em aberto com boleto; se a nota pedida não aparecer, for de produto (NF-e) ou o envio falhar, chame o operador.
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
 - Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
@@ -283,6 +284,16 @@ export const FERRAMENTAS_AGENTE = [
     name: "faturas_em_aberto",
     description: "Faturas em aberto do cliente (vencimento, valor, linha digitável). Use para 2ª via de boleto.",
     input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "notas_fiscais",
+    description: "Notas fiscais (NFS-e) das faturas em aberto do cliente no GSystem: número, emissão, vencimento e valor da fatura, e se o PDF está disponível. Use quando o cliente pedir a nota fiscal.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "enviar_nota_fiscal",
+    description: "Envia ao cliente, nesta conversa, o PDF da nota fiscal pelo número (de notas_fiscais). Sem número, só funciona quando há uma única nota. Depois de enviar, confirme ao cliente com responder.",
+    input_schema: { type: "object", properties: { numero: { type: "string", description: "Número da nota, como veio em notas_fiscais." } }, required: [] },
   },
   {
     name: "chamados_abertos",

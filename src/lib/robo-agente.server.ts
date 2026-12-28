@@ -42,7 +42,9 @@ import {
   type EstadoAgente,
   type MensagemConversa,
 } from "@/lib/robo-agente";
-import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
+import { loadZapiChannel, zapiSendMedia, zapiSendText } from "@/lib/zapi.server";
+import { gsystemApiFetch } from "@/lib/gsystem-api.server";
+import { caminhoFaturasComNotas, escolherNota, nomeArquivoNota, notasDasFaturas, notasParaIa, parecePdf, type NotaDaFatura } from "@/lib/robo-nota-fiscal";
 import {
   FERRAMENTAS_AGENDAMENTO,
   NOME_SERVICO,
@@ -329,7 +331,7 @@ async function calcularDeslocamento(cfg: ConfigAgente, endereco: string): Promis
 }
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
-async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado): Promise<unknown> {
+async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado, chat: any): Promise<unknown> {
   if (!cliente) return { erro: "Cliente não identificado pelo telefone. Pergunte a empresa ou o CNPJ; sem isso não informe dados." };
   if (nome === "dados_do_cliente") {
     const { data: emp } = await db.from("companies").select("name, cnpj, contacts, plan_tier").eq("id", cliente.empresaId).maybeSingle();
@@ -361,6 +363,19 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
       .order("vencimento", { ascending: true }).limit(12);
     return { faturas: (data ?? []).map((f: any) => ({ vencimento: f.vencimento, valor: f.valor, linha_digitavel: f.linha_digitavel, documento: f.numero_documento })) };
   }
+  if (nome === "notas_fiscais") {
+    if (!cliente.cnpj) return { erro: "Empresa sem CNPJ/CPF cadastrado." };
+    const notas = await notasDoGsystem(cliente.cnpj);
+    return notas.length
+      ? { notas: notasParaIa(notas) }
+      : { notas: [], aviso: "Nenhuma nota nas faturas em aberto com boleto deste cliente (o GSystem só devolve essas)." };
+  }
+  if (nome === "enviar_nota_fiscal") {
+    if (!cliente.cnpj) return { erro: "Empresa sem CNPJ/CPF cadastrado." };
+    const escolha = escolherNota(await notasDoGsystem(cliente.cnpj), entrada?.numero);
+    if ("erro" in escolha) return escolha;
+    return enviarNotaAoCliente(chat, escolha);
+  }
   if (nome === "chamados_abertos") {
     const { data } = await db.from("service_tickets")
       .select("protocol_number, category, subcategory_name, status, tech_stage, plate, created_at")
@@ -369,6 +384,42 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
     return { chamados: data ?? [] };
   }
   return { erro: `Ferramenta desconhecida: ${nome}` };
+}
+
+/** Notas fiscais das faturas em aberto do cliente no GSystem (404 = cliente sem faturas em aberto). */
+async function notasDoGsystem(documento: string): Promise<NotaDaFatura[]> {
+  try {
+    return notasDasFaturas(await gsystemApiFetch(caminhoFaturasComNotas(documento)));
+  } catch (e: any) {
+    if (/\[404\]/.test(String(e?.message ?? e))) return [];
+    throw e;
+  }
+}
+
+const PDF_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Baixa o PDF pelo link temporário do GSystem e manda como documento na conversa. */
+async function enviarNotaAoCliente(chat: any, nota: NotaDaFatura): Promise<unknown> {
+  if (!nota.pdfUrl) return { erro: `A nota ${nota.numero} está sem PDF no GSystem (pode ser NF-e de produto). Chame o operador.` };
+  const res = await fetch(nota.pdfUrl, { signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) return { erro: `Não consegui baixar o PDF da nota ${nota.numero} (HTTP ${res.status}). Chame o operador.` };
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length > PDF_MAX_BYTES) return { erro: `PDF da nota ${nota.numero} grande demais para o WhatsApp. Chame o operador.` };
+  if (!parecePdf(bytes)) return { erro: `O link da nota ${nota.numero} não devolveu um PDF. Chame o operador.` };
+  const nomeArquivo = nomeArquivoNota(nota.numero);
+  const creds = await loadZapiChannel(supabaseAdmin, chat.channel_id);
+  const r: any = await zapiSendMedia(creds, chat.phone, "document", `data:application/pdf;base64,${Buffer.from(bytes).toString("base64")}`, { fileName: nomeArquivo, extension: "pdf" });
+  await db.from("zapi_messages").insert({
+    chat_id: chat.id,
+    zapi_message_id: r?.messageId || r?.id || r?.zaapId || null,
+    from_me: true,
+    is_bot_message: true,
+    text: `[documento] ${nomeArquivo}`,
+    media_url: r?.documentUrl || null,
+    media_type: "document",
+    status: "sent",
+  });
+  return { enviado: true, numero: nota.numero, arquivo: nomeArquivo, vencimento_fatura: nota.vencimento, valor_fatura: nota.valor };
 }
 
 /** Conversa com a IA até ela escolher a ação final (responder ou chamar o operador). */
@@ -467,7 +518,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
               taxa: calc.cobra ? (calc.valor != null ? { km_cobrados: calc.kmCobrados, valor: formatarReais(calc.valor) } : { km_cobrados: calc.kmCobrados, valor: null, aviso: "Valor por km não configurado: chame o operador." }) : "sem taxa de deslocamento",
             };
           } else saida = calc;
-        } else saida = await executarFerramenta(u.name, u.input, cliente);
+        } else saida = await executarFerramenta(u.name, u.input, cliente, chat);
       }
       catch (e) { saida = { erro: e instanceof Error ? e.message : String(e) }; }
       resultados.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(saida).slice(0, 8000) });
