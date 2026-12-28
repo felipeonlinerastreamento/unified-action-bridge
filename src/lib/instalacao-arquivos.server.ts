@@ -16,6 +16,8 @@ export type ArquivoCatalogo = {
   tamanho: number | null;
   pasta: string;
   url: string;
+  /** Destaque do catálogo (padrão de instalação): a foto do catálogo e o que a equipe anexou ou vinculou no Gestão. */
+  destaque?: boolean;
 };
 
 /** Observação de um arquivo (migração 0183), da equipe ou de um técnico pelo app. */
@@ -63,10 +65,10 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(c.foto_path, VALIDADE_S);
     const ext = (c.foto_path.split(".").pop() ?? "jpg").toLowerCase();
     const tipo = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "heic" || ext === "heif" ? "image/heic" : "image/jpeg";
-    if (s?.signedUrl) arquivos.push({ id: `foto:${c.id}`, origem: "sistema", nome: "Foto do catálogo", tipo, tamanho: null, pasta: "", url: s.signedUrl });
+    if (s?.signedUrl) arquivos.push({ id: `foto:${c.id}`, origem: "sistema", nome: "Foto do catálogo", tipo, tamanho: null, pasta: "", url: s.signedUrl, destaque: true });
   } else if (c.foto_drive_id) {
     // Foto escolhida no Google Drive (migração 0187): abre pelo Gestão, como os outros arquivos do Drive.
-    arquivos.push({ id: `foto:${c.id}`, origem: "drive", nome: "Foto do catálogo", tipo: "image/jpeg", tamanho: null, pasta: "", url: linkArquivoDrive(c.foto_drive_id) });
+    arquivos.push({ id: `foto:${c.id}`, origem: "drive", nome: "Foto do catálogo", tipo: "image/jpeg", tamanho: null, pasta: "", url: linkArquivoDrive(c.foto_drive_id), destaque: true });
   }
   if (c.drive_id) {
     try {
@@ -93,13 +95,18 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
   const jaDoDrive = new Set(arquivos.filter((x) => x.origem === "drive").map((x) => x.id));
   for (const a of (anexos ?? []) as any[]) {
     if (a.drive_file_id) {
-      // Vinculado do Drive (migração 0188): abre pelo Gestão; se já veio da pasta do catálogo, não repete.
-      if (jaDoDrive.has(a.drive_file_id)) continue;
-      arquivos.push({ id: a.id, origem: "drive", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: "Vinculado do Drive", url: linkArquivoDrive(a.drive_file_id) });
+      // Vinculado do Drive (migração 0188): abre pelo Gestão; se já veio da pasta do catálogo, não repete,
+      // mas marca aquele como destaque, porque a equipe escolheu este arquivo para o catálogo.
+      if (jaDoDrive.has(a.drive_file_id)) {
+        for (const x of arquivos) if (x.origem === "drive" && x.id === a.drive_file_id) x.destaque = true;
+        continue;
+      }
+      arquivos.push({ id: a.id, origem: "drive", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: "Vinculado do Drive", url: linkArquivoDrive(a.drive_file_id), destaque: true });
       continue;
     }
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(a.path, VALIDADE_S);
-    if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: a.enviado_por ? `Enviado por ${a.enviado_por}` : "", url: s.signedUrl });
+    // Anexado pela equipe no Gestão = destaque; enviado por técnico pelo app = não.
+    if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: a.enviado_por ? `Enviado por ${a.enviado_por}` : "", url: s.signedUrl, destaque: !a.enviado_por });
   }
   const { data: obs, error: erroObs } = await db.from("instalacao_observacoes")
     .select("id, arquivo_id, texto, autor_nome, created_at, padrao").eq("catalogo_id", catalogoId).order("created_at");
@@ -107,7 +114,8 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
   const observacoes = ((obs ?? []) as any[]).map((o) => ({ id: o.id, arquivo_id: o.arquivo_id, texto: o.texto, autor: o.autor_nome, em: o.created_at, padrao: !!o.padrao }));
   // Arquivo com observação marcada como padrão vem primeiro.
   const comPadrao = new Set(observacoes.filter((o) => o.padrao).map((o) => o.arquivo_id));
-  arquivos.sort((a, b) => Number(comPadrao.has(b.id)) - Number(comPadrao.has(a.id)));
+  // Destaques primeiro (foto do catálogo antes), depois os com observação padrão, depois o resto.
+  arquivos.sort((a, b) => Number(!!b.destaque) - Number(!!a.destaque) || Number(comPadrao.has(b.id)) - Number(comPadrao.has(a.id)));
   return { arquivos, avisoDrive, observacoes };
 }
 
