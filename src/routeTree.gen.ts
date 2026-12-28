@@ -108,6 +108,7 @@ import { Route as GestaoEventosAdminUsersRouteImport } from './routes/gestao-eve
 import { Route as GestaoEventosEventosIndexRouteImport } from './routes/gestao-eventos.eventos.index'
 import { Route as GestaoEventosEventosIdRouteImport } from './routes/gestao-eventos.eventos.$id'
 import { Route as ApiPublicHooksAutentiqueRouteImport } from './routes/api.public.hooks.autentique'
+import { Route as ApiPublicHooksCatalogoDriveRouteImport } from './routes/api.public.hooks.catalogo-drive'
 import { Route as ApiPublicHooksContratosDiarioRouteImport } from './routes/api.public.hooks.contratos-diario'
 import { Route as ApiPublicHooksCopiarStorageNovoRouteImport } from './routes/api.public.hooks.copiar-storage-novo'
 import { Route as ApiPublicHooksFinanceiroBomcontroleRouteImport } from './routes/api.public.hooks.financeiro-bomcontrole'
@@ -647,6 +648,12 @@ const ApiPublicHooksAutentiqueRoute =
     path: '/api/public/hooks/autentique',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksCatalogoDriveRoute =
+  ApiPublicHooksCatalogoDriveRouteImport.update({
+    id: '/api/public/hooks/catalogo-drive',
+    path: '/api/public/hooks/catalogo-drive',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksContratosDiarioRoute =
   ApiPublicHooksContratosDiarioRouteImport.update({
     id: '/api/public/hooks/contratos-diario',
@@ -853,6 +860,7 @@ export interface FileRoutesByFullPath {
   '/gestao-eventos/eventos/$id': typeof GestaoEventosEventosIdRoute
   '/gestao-eventos/eventos/': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
+  '/api/public/hooks/catalogo-drive': typeof ApiPublicHooksCatalogoDriveRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
   '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -968,6 +976,7 @@ export interface FileRoutesByTo {
   '/gestao-eventos/eventos/$id': typeof GestaoEventosEventosIdRoute
   '/gestao-eventos/eventos': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
+  '/api/public/hooks/catalogo-drive': typeof ApiPublicHooksCatalogoDriveRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
   '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -1088,6 +1097,7 @@ export interface FileRoutesById {
   '/gestao-eventos/eventos/$id': typeof GestaoEventosEventosIdRoute
   '/gestao-eventos/eventos/': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
+  '/api/public/hooks/catalogo-drive': typeof ApiPublicHooksCatalogoDriveRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
   '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -1209,6 +1219,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/$id'
     | '/gestao-eventos/eventos/'
     | '/api/public/hooks/autentique'
+    | '/api/public/hooks/catalogo-drive'
     | '/api/public/hooks/contratos-diario'
     | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
@@ -1324,6 +1335,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/$id'
     | '/gestao-eventos/eventos'
     | '/api/public/hooks/autentique'
+    | '/api/public/hooks/catalogo-drive'
     | '/api/public/hooks/contratos-diario'
     | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
@@ -1443,6 +1455,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/$id'
     | '/gestao-eventos/eventos/'
     | '/api/public/hooks/autentique'
+    | '/api/public/hooks/catalogo-drive'
     | '/api/public/hooks/contratos-diario'
     | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
@@ -1513,6 +1526,7 @@ export interface RootRouteChildren {
   ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
+  ApiPublicHooksCatalogoDriveRoute: typeof ApiPublicHooksCatalogoDriveRoute
   ApiPublicHooksContratosDiarioRoute: typeof ApiPublicHooksContratosDiarioRoute
   ApiPublicHooksCopiarStorageNovoRoute: typeof ApiPublicHooksCopiarStorageNovoRoute
   ApiPublicHooksFinanceiroBomcontroleRoute: typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -2228,6 +2242,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksAutentiqueRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/catalogo-drive': {
+      id: '/api/public/hooks/catalogo-drive'
+      path: '/api/public/hooks/catalogo-drive'
+      fullPath: '/api/public/hooks/catalogo-drive'
+      preLoaderRoute: typeof ApiPublicHooksCatalogoDriveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/contratos-diario': {
       id: '/api/public/hooks/contratos-diario'
       path: '/api/public/hooks/contratos-diario'
@@ -2549,6 +2570,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,
+  ApiPublicHooksCatalogoDriveRoute: ApiPublicHooksCatalogoDriveRoute,
   ApiPublicHooksContratosDiarioRoute: ApiPublicHooksContratosDiarioRoute,
   ApiPublicHooksCopiarStorageNovoRoute: ApiPublicHooksCopiarStorageNovoRoute,
   ApiPublicHooksFinanceiroBomcontroleRoute:
