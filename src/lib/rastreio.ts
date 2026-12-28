@@ -195,6 +195,22 @@ export function filtrarPorConsulta(posicoes: PosicaoRastreio[], consulta: string
   });
 }
 
+/**
+ * Unidade de um teste na lista da plataforma: pela placa e, se a placa não aparecer, por cada ID do
+ * equipamento (o serial escrito no aparelho e o número de série/IMEI do estoque, que é o que a Systemsat conhece).
+ */
+export function unidadeDoTeste(posicoes: PosicaoRastreio[], placa: string | null, ids: string[]): PosicaoRastreio | null {
+  if (placa) {
+    const p = maisRecente(filtrarPorConsulta(posicoes, placa));
+    if (p) return p;
+  }
+  for (const id of ids) {
+    const p = maisRecente(filtrarPorConsulta(posicoes, id));
+    if (p) return p;
+  }
+  return null;
+}
+
 /** A mais recente primeiro (quem comunicou por último), sem data por último. */
 export function maisRecente(posicoes: PosicaoRastreio[]): PosicaoRastreio | null {
   return [...posicoes].sort((a, b) => (Date.parse(b.ultimaComunicacao ?? "") || 0) - (Date.parse(a.ultimaComunicacao ?? "") || 0))[0] ?? null;

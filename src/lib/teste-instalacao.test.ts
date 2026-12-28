@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  compararCan, conversaDeTecnico, dataMovias, eventosMoviasDoEquipamento, decidirTeste, ehCamera, haQuanto, idsDoTexto, informacoesDosCampos, lerPedido,
+  compararCan, conversaDeTecnico, dataMovias, eventosMoviasDoEquipamento, decidirTeste, ehCamera, haQuanto, idsDoCadastro, idsDoTexto, informacoesDosCampos, lerPedido,
   montarResposta, placaDoTexto, plataformaDoCadastro, variantesId, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { ultimaPosicao, nomearTelemetrias, dicionarioTelemetrias, acharToken, maiorLista } from "@/lib/systemsat";
@@ -198,5 +198,12 @@ describe("movias", () => {
     expect(eventosMoviasDoEquipamento(itens, null, "OPR2G64").length).toBe(1);
     expect(eventosMoviasDoEquipamento(itens, "093126", "OPR2G64").length).toBe(2);
     expect(eventosMoviasDoEquipamento(itens, "99999", "ZZZ9999").length).toBe(0);
+  });
+});
+
+describe("idsDoCadastro", () => {
+  test("serial escrito e IMEI, sem vazios nem repetidos", () => {
+    expect(idsDoCadastro("202604-00135-0040003", "868695063104036", "202604-00135-0040003")).toEqual(["202604-00135-0040003", "868695063104036"]);
+    expect(idsDoCadastro(" 120023 ", "", null, undefined)).toEqual(["120023"]);
   });
 });

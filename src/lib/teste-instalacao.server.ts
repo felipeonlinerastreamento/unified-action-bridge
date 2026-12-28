@@ -10,7 +10,7 @@ import {
 } from "@/lib/systemsat";
 import {
   ASSINATURA_TESTE, dataMovias, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
-  plataformaDoCadastro, variantesId, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
+  plataformaDoCadastro, variantesId, idsDoCadastro, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
 
@@ -156,7 +156,7 @@ async function dicionarioSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Pr
 }
 
 /** Última posição da unidade (placa) na Systemsat, com ignição e CAN. */
-async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: string): Promise<LeituraRastreador> {
+async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: string, ids: string[] = []): Promise<LeituraRastreador> {
   const ate = new Date();
   const desde = new Date(ate.getTime() - 6 * 3_600_000);
   const local = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 19);
@@ -178,7 +178,7 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     if (registros.length) break;
   }
   // Login sem permissão no histórico (403): usa a última posição da lista da central (GetLastPositionsAllClients).
-  if (!registros.length && (ultimoStatus === 401 || ultimoStatus === 403)) return lerSystemsatPelaCentral(placa, ultimoStatus);
+  if (!registros.length && (ultimoStatus === 401 || ultimoStatus === 403)) return lerSystemsatPelaCentral(placa, ids, ultimoStatus);
   if (!registros.length) {
     if (ultimoStatus && ultimoStatus >= 400) throw new Error(`a Systemsat não devolveu posições da placa ${placa} (HTTP ${ultimoStatus})`);
     throw new SemPosicao(`a placa ${placa} não tem posição nas últimas horas na Systemsat`);
@@ -197,17 +197,17 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
 }
 
 /** Última posição da placa na lista de todas as unidades da central (mesmo login, cache curto do rastreio). */
-async function lerSystemsatPelaCentral(placa: string, statusHistorico: number): Promise<LeituraRastreador> {
+async function lerSystemsatPelaCentral(placa: string | null, ids: string[], statusHistorico: number | null): Promise<LeituraRastreador> {
   const { posicoesDaPlataforma } = await import("@/lib/rastreio.server");
-  const { filtrarPorConsulta, maisRecente } = await import("@/lib/rastreio");
+  const { unidadeDoTeste } = await import("@/lib/rastreio");
   let posicoes;
   try { posicoes = await posicoesDaPlataforma("systemsat"); }
   catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    throw new Error(`a Systemsat negou a consulta de posições para esse login (histórico HTTP ${statusHistorico}; ${m})`);
+    throw new Error(`a Systemsat negou a consulta de posições para esse login (${statusHistorico ? `histórico HTTP ${statusHistorico}; ` : ""}${m})`);
   }
-  const p = maisRecente(filtrarPorConsulta(posicoes, placa));
-  if (!p) throw new Error(`a placa ${placa} não aparece na lista da central da Systemsat`);
+  const p = unidadeDoTeste(posicoes, placa, ids);
+  if (!p) throw new Error(placa ? `a placa ${placa} não aparece na lista da central da Systemsat` : `o equipamento ${ids[0] ?? ""} não aparece na lista da central da Systemsat`);
   return {
     plataforma: "Systemsat",
     ultimaEm: p.ultimaComunicacao ?? p.ultimaPosicao ?? null,
@@ -303,7 +303,7 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
 
 // ------------------------------------------------------------------ GSystem e menu Instalação
 
-type EquipGsystem = { serie: string; modelo: string | null; plataforma: string | null; status: string | null };
+type EquipGsystem = { serie: string; ids: string[]; modelo: string | null; plataforma: string | null; status: string | null };
 
 async function equipamentoNoGsystem(id: string): Promise<EquipGsystem | null> {
   const vs = variantesId(id).map((x) => x.replace(/[^0-9A-Za-z-]/g, "")).filter(Boolean);
@@ -312,7 +312,7 @@ async function equipamentoNoGsystem(id: string): Promise<EquipGsystem | null> {
   const { data } = await db.from("gsystem_equipamentos").select("serie, equipamento, raw").or(ors).limit(3);
   const r = (data ?? [])[0];
   if (!r) return null;
-  return { serie: String(r.equipamento ?? r.serie ?? id), modelo: r.raw?.Modelo ?? null, plataforma: r.raw?.Plataforma ?? null, status: r.raw?.Status ?? null };
+  return { serie: String(r.equipamento ?? r.serie ?? id), ids: idsDoCadastro(r.equipamento, r.serie, id), modelo: r.raw?.Modelo ?? null, plataforma: r.raw?.Plataforma ?? null, status: r.raw?.Status ?? null };
 }
 
 /** Veículo da placa no GSystem (marca/modelo e equipamentos). Lento às vezes: limite de 15 s. */
@@ -380,8 +380,13 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
   // Rastreador
   const lerSsx = async () => {
     if (!cfg.systemsat) { faltaAcesso.push("o login da API da Systemsat"); throw new Error("o Gestão ainda não tem o login da API da Systemsat"); }
-    if (!p.placa) throw new Error("preciso da placa para consultar a Systemsat");
-    return lerSystemsat(cfg.systemsat, p.placa);
+    const ids = principal?.ids ?? idsDoCadastro(p.equipamento);
+    // Sem placa: procura pelo serial escrito no aparelho e pelo número de série do estoque na lista da central.
+    if (!p.placa) {
+      if (!ids.length) throw new Error("preciso da placa ou do ID do equipamento para consultar a Systemsat");
+      return lerSystemsatPelaCentral(null, ids, null);
+    }
+    return lerSystemsat(cfg.systemsat, p.placa, ids);
   };
   const lerYuv = async (): Promise<LeituraRastreador> => {
     if (!cfg.yuvToken) { faltaAcesso.push("o token da API da YUV"); throw new Error("o Gestão ainda não tem o token da API da YUV"); }

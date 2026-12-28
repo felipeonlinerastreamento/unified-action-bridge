@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import {
   pegar, lerData, lerIgnicao, normalizarPosicao, listaDaResposta, tokenDaResposta, filtrarPorConsulta, maisRecente,
   veredito, textoAtraso, linhasReconnect, faixaComunicacao, resumoFrota, fotoDoDia, serieEvolucao,
-  resumoTestes, normalizarPonto, resumoHistorico, linkMapa, type PosicaoRastreio,
+  resumoTestes, normalizarPonto, resumoHistorico, linkMapa, unidadeDoTeste, type PosicaoRastreio,
 } from "./rastreio";
 
 const AGORA = new Date("2026-12-21T18:00:00Z"); // 15:00 em Brasília
@@ -205,5 +205,22 @@ describe("relatórios", () => {
     assert.equal(r.horasIgnicao, 0.3);
     assert.equal(r.velocidadeMaxima, 60);
     assert.equal(r.paradas, 1);
+  });
+});
+
+describe("unidadeDoTeste", () => {
+  const lista = [
+    pos({ plataforma: "systemsat", placa: "OPR2G64", equipamento: "868695063104036", ultimaComunicacao: "2026-12-21T17:00:00Z" }),
+    pos({ plataforma: "systemsat", placa: "", equipamento: "868695063109999", ultimaComunicacao: "2026-12-21T17:30:00Z" }),
+  ];
+  it("acha pela placa primeiro", () => {
+    assert.equal(unidadeDoTeste(lista, "OPR2G64", ["202604-00135-0040003"])?.equipamento, "868695063104036");
+  });
+  it("sem placa na Systemsat, acha pelo IMEI do estoque e não pelo serial escrito", () => {
+    assert.equal(unidadeDoTeste(lista, "ABC1D23", ["202604-00135-0040003", "868695063109999"])?.equipamento, "868695063109999");
+    assert.equal(unidadeDoTeste(lista, null, ["868695063109999"])?.equipamento, "868695063109999");
+  });
+  it("nada bate: null", () => {
+    assert.equal(unidadeDoTeste(lista, "ABC1D23", ["202604-00135-0040003"]), null);
   });
 });
