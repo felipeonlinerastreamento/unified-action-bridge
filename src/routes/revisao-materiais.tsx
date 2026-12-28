@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { FolderKanban, History, Loader2, Lock, ScanEye, Send, Settings2, Upload } from "lucide-react";
+import { BookText, FolderKanban, History, Loader2, Lock, ScanEye, Send, Settings2, Upload } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SalasRevisao, useSalas } from "@/components/revisao-materiais/salas";
 import { AppLayout } from "@/components/app-layout";
@@ -23,7 +23,7 @@ import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
-import { acessoRevisao, iniciarRevisaoFn, salvarRegrasRevisaoFn } from "@/lib/revisao-materiais.functions";
+import { acessoRevisao, iniciarRevisaoFn, salvarRegrasRevisaoFn, salvarContextoGeralRevisaoFn } from "@/lib/revisao-materiais.functions";
 import {
   caminhoArquivo, ehVideo, erroArquivo, NOME_PROVEDOR, notaMedia, PROVEDORES, situacaoResposta, VERIFICACOES, VERIFICACOES_PADRAO,
   type Provedor,
@@ -73,6 +73,7 @@ function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] 
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList>
           <TabsTrigger value="nova"><Upload className="h-4 w-4 mr-1" />Nova revisão</TabsTrigger>
+          <TabsTrigger value="contexto"><BookText className="h-4 w-4 mr-1" />Contexto geral</TabsTrigger>
           <TabsTrigger value="salas"><FolderKanban className="h-4 w-4 mr-1" />Salas</TabsTrigger>
           <TabsTrigger value="historico"><History className="h-4 w-4 mr-1" />Histórico</TabsTrigger>
           <TabsTrigger value="regras"><Settings2 className="h-4 w-4 mr-1" />Regras da marca</TabsTrigger>
@@ -81,6 +82,7 @@ function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] 
         <TabsContent value="salas" className="mt-4">
           <SalasRevisao disponiveis={disponiveis} gestor={gestor} aoAbrirRevisao={setAberta} aoNovaRevisao={(id) => { setSalaNova(id); setAba("nova"); }} />
         </TabsContent>
+        <TabsContent value="contexto" className="mt-4"><ContextoGeral gestor={gestor} /></TabsContent>
         <TabsContent value="historico" className="mt-4"><Historico aoAbrir={setAberta} /></TabsContent>
         <TabsContent value="regras" className="mt-4"><Regras gestor={gestor} /></TabsContent>
       </Tabs>
@@ -301,6 +303,40 @@ function Historico({ aoAbrir }: { aoAbrir: (id: string) => void }) {
         </TableBody>
       </Table>
       <TablePagination state={paginacao} />
+    </div>
+  );
+}
+
+/** Aba Contexto geral: o contexto da empresa que todas as salas recebem antes da descrição de cada sala. */
+function ContextoGeral({ gestor }: { gestor: boolean }) {
+  const salvar = useServerFn(salvarContextoGeralRevisaoFn);
+  const q = useQuery({
+    queryKey: ["revisao-materiais-contexto-geral"],
+    queryFn: async () => ((await db.from("revisao_materiais_config").select("contexto_geral, updated_at").eq("id", 1).maybeSingle()).data ?? { contexto_geral: "", updated_at: null }),
+  });
+  const [texto, setTexto] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const t = texto ?? (q.data as any)?.contexto_geral ?? "";
+  const enviar = async () => {
+    setSalvando(true);
+    try { await salvar({ data: { contexto_geral: t } }); toast.success("Contexto geral salvo: vale para as próximas mensagens de todas as salas."); await q.refetch(); setTexto(null); }
+    catch (e: any) { toast.error(e?.message ?? "Falha ao salvar."); }
+    finally { setSalvando(false); }
+  };
+  if (q.isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
+  return (
+    <div className="space-y-2 max-w-5xl">
+      <p className="text-sm text-muted-foreground">
+        Quem é a empresa, o que vende, sistemas, equipe e regras para as IAs. As quatro IAs recebem este texto <b>primeiro</b>, em todas as salas;
+        depois vem a descrição de cada sala (aba Salas), com o assunto do setor.
+      </p>
+      <Textarea rows={24} value={t} onChange={(e) => setTexto(e.target.value)} disabled={!gestor} maxLength={20000} className="font-mono text-xs"
+        placeholder={"Ex.:\n1. Quem decide\n2. Empresas do grupo\n3. O que vendemos\n4. Fornecedores e plataformas\n5. Sistemas\n6. Equipe e setores\n7. Como a operação funciona\n8. Desafios\n9. Regras para as IAs"} />
+      <div className="flex flex-wrap items-center gap-3">
+        {gestor ? <Button onClick={enviar} disabled={salvando || texto == null}>{salvando && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar contexto geral</Button>
+          : <p className="text-sm text-muted-foreground">Só gestores alteram o contexto geral.</p>}
+        <span className="text-xs text-muted-foreground">{t.length.toLocaleString("pt-BR")} de 20.000 caracteres{(q.data as any)?.updated_at ? ` · salvo em ${new Date((q.data as any).updated_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}` : ""}</span>
+      </div>
     </div>
   );
 }

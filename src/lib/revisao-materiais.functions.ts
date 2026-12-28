@@ -91,6 +91,20 @@ export const salvarRegrasRevisaoFn = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Contexto geral da empresa, que todas as salas recebem antes da descrição da sala (admin/gestor). */
+export const salvarContextoGeralRevisaoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ contexto_geral: z.string().max(20000) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    if (!(await papel(supabase, userId)).gestor) throw new Error("Só administradores e gestores alteram o contexto geral.");
+    const { data: linhas, error } = await supabase.from("revisao_materiais_config")
+      .update({ contexto_geral: data.contexto_geral, updated_by: userId, updated_at: new Date().toISOString() }).eq("id", 1).select("id");
+    if (error) throw new Error(error.message);
+    if (!linhas?.length) throw new Error("Sem permissão para salvar o contexto geral.");
+    return { ok: true };
+  });
+
 /** Status das chaves para Configurações › Integrações (admin/gestor). */
 export const integracaoRevisao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

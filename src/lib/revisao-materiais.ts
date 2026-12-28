@@ -402,12 +402,17 @@ export function notaVideo(p: { duracao: number | null | undefined; recebeVideo: 
 
 // ------------------------------------------------------------------ salas (projetos)
 
-export type SalaContexto = { nome: string; descricao?: string | null };
+export type SalaContexto = { nome: string; descricao?: string | null; contextoGeral?: string | null };
 
-/** Bloco da sala no pedido: o nome e a descrição que todas as IAs seguem. */
+/**
+ * Bloco da sala no pedido: primeiro o contexto geral da empresa (aba Contexto geral, igual para todas as salas),
+ * depois o nome e a descrição da sala, que todas as IAs seguem.
+ */
 export function blocoSala(s: SalaContexto): string {
+  const g = String(s.contextoGeral ?? "").trim();
   const d = String(s.descricao ?? "").trim();
-  return `Sala (projeto): ${s.nome.trim()}.${d ? `\nDescrição e orientações da sala (siga em tudo o que responder):\n${d}` : ""}`;
+  const sala = `Sala (projeto): ${s.nome.trim()}.${d ? `\nDescrição e orientações da sala (siga em tudo o que responder):\n${d}` : ""}`;
+  return g ? `Contexto geral da empresa (leia antes de tudo; vale para todas as salas):\n${g}\n\n${sala}` : sala;
 }
 
 /** Instruções para uma IA responder numa conversa de sala (sem arte fixa: só o que a equipe anexar). */
