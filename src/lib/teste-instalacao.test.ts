@@ -272,3 +272,21 @@ describe("ID pelo final do número", () => {
     expect(escolherPeloFinal([...linhas, { equipamento: "202609-00200-0065110" }], "065110")).toEqual({ achado: null, repetido: true });
   });
 });
+
+import { comEsquemaDoToken } from "@/lib/systemsat";
+
+describe("formato do token da Systemsat", () => {
+  const servidor = (aceita: (a: string) => boolean, vistos: string[]) => async (a: string) => { vistos.push(a); return { status: aceita(a) ? 200 : 403 }; };
+  test("403 com Bearer tenta o token puro e guarda o que funcionou", async () => {
+    const vistos: string[] = [];
+    const r = await comEsquemaDoToken("tok", "Bearer", servidor((a) => a === "tok", vistos));
+    expect(r).toEqual({ resposta: { status: 200 }, esquema: "puro" });
+    expect(vistos).toEqual(["Bearer tok", "tok"]);
+  });
+  test("funcionando não repete; negado nos dois mantém o formato", async () => {
+    const vistos: string[] = [];
+    expect((await comEsquemaDoToken("tok", "Bearer", servidor(() => true, vistos))).esquema).toBe("Bearer");
+    expect(vistos).toHaveLength(1);
+    expect(await comEsquemaDoToken("tok", "Bearer", servidor(() => false, []))).toEqual({ resposta: { status: 403 }, esquema: "Bearer" });
+  });
+});
