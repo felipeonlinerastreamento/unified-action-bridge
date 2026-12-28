@@ -270,3 +270,14 @@ describe("foto do catálogo pelo Google Drive (0187)", () => {
     assert.deepEqual(camposFotoCatalogo({}), { foto_path: null, foto_drive_id: null });
   });
 });
+
+describe("arquivo do Drive vinculado ao catálogo (0188)", () => {
+  test("guarda um caminho próprio por catálogo e reconhece o vínculo", async () => {
+    const { caminhoAnexoDrive, anexoDoDrive } = await import("./instalacao");
+    assert.equal(caminhoAnexoDrive("cat-1", "1AbCdEfGhIjK"), "drive/cat-1/1AbCdEfGhIjK");
+    assert.notEqual(caminhoAnexoDrive("cat-1", "1AbCdEfGhIjK"), caminhoAnexoDrive("cat-2", "1AbCdEfGhIjK"));
+    assert.equal(anexoDoDrive({ drive_file_id: "1AbCdEfGhIjK", path: "drive/cat-1/1AbCdEfGhIjK" }), true);
+    assert.equal(anexoDoDrive({ path: "drive/cat-1/1AbCdEfGhIjK" }), true);
+    assert.equal(anexoDoDrive({ drive_file_id: null, path: "catalogos/cat-1/123-manual.pdf" }), false);
+  });
+});

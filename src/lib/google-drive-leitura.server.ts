@@ -92,14 +92,14 @@ export async function modoDriveLeitura(): Promise<{ modo: "conta_servico" | "lov
   return { modo: "nenhum", email: null };
 }
 
-async function driveFetch(caminho: string): Promise<Response> {
+async function driveFetch(caminho: string, extra?: Record<string, string>): Promise<Response> {
   const conta = await contaServico();
   if (conta) {
     const t = await tokenContaServico(conta);
-    return fetch(`${API}${caminho}`, { headers: { Authorization: `Bearer ${t}` } });
+    return fetch(`${API}${caminho}`, { headers: { ...(extra ?? {}), Authorization: `Bearer ${t}` } });
   }
   const lk = process.env.LOVABLE_API_KEY, dk = process.env.GOOGLE_DRIVE_API_KEY;
-  if (lk && dk) return fetch(`${GATEWAY}${caminho}`, { headers: { Authorization: `Bearer ${lk}`, "X-Connection-Api-Key": dk } });
+  if (lk && dk) return fetch(`${GATEWAY}${caminho}`, { headers: { ...(extra ?? {}), Authorization: `Bearer ${lk}`, "X-Connection-Api-Key": dk } });
   throw new Error("Google Drive não configurado: cadastre a chave da conta de serviço Google em Configurações › Integrações › Google Drive.");
 }
 
@@ -163,20 +163,24 @@ export async function listarArquivosArvore(pastaId: string, profundidade = 2, li
 }
 
 /** Arquivo do Drive pela conta de serviço: o conteúdo (Docs/Planilhas/Apresentações viram PDF) e os dados para servir. */
-export async function baixarArquivoDrive(id: string): Promise<{ corpo: ReadableStream<Uint8Array> | null; tipo: string; nome: string; tamanho: string | null }> {
+export async function baixarArquivoDrive(id: string, range?: string | null): Promise<{ corpo: ReadableStream<Uint8Array> | null; tipo: string; nome: string; tamanho: string | null; status: number; faixa: string | null }> {
   const meta = await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,size&supportsAllDrives=true`);
   if (!meta.ok) await erroDrive(meta, "abrir arquivo");
   const m: any = await meta.json();
   const nativo = String(m.mimeType ?? "").startsWith("application/vnd.google-apps.");
+  // Pedaço do arquivo (Range): o vídeo começa a tocar e dá para avançar sem baixar tudo.
+  const pedaco = !nativo && range && /^bytes=\d*-\d*$/.test(range) ? range : null;
   const res = nativo
     ? await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}/export?mimeType=application/pdf`)
-    : await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+    : await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, pedaco ? { Range: pedaco } : undefined);
   if (!res.ok) await erroDrive(res, "baixar arquivo");
   return {
     corpo: res.body,
     tipo: nativo ? "application/pdf" : (res.headers.get("content-type") || m.mimeType || "application/octet-stream"),
     nome: nativo ? `${m.name}.pdf` : String(m.name ?? "arquivo"),
     tamanho: nativo ? null : res.headers.get("content-length"),
+    status: res.status === 206 ? 206 : 200,
+    faixa: res.status === 206 ? res.headers.get("content-range") : null,
   };
 }
 
@@ -290,31 +294,74 @@ export async function dadosArquivoDrive(id: string): Promise<{ id: string; nome:
   return { id: j.id, nome: j.name ?? "", tipo: j.mimeType ?? "" };
 }
 
-/**
- * Imagens para usar como foto do catálogo: as da pasta do catálogo (até 2 subpastas) ou, com `termo`,
- * as que têm o termo no nome em qualquer lugar da pasta `raizId`. Só volta o que está dentro de `raizId`.
- */
-export async function buscarImagensDrive(o: { raizId: string; pastaId?: string | null; termo?: string | null; limite?: number }): Promise<{ id: string; nome: string; tipo: string; pasta: string }[]> {
-  const limite = Math.min(Math.max(o.limite ?? 60, 1), 100);
-  const termo = (o.termo ?? "").trim().slice(0, 80);
-  if (!termo && o.pastaId) {
-    const lista = await listarArquivosArvore(o.pastaId, 2, 400);
-    return lista.filter((f) => f.mimeType.startsWith("image/")).slice(0, limite).map((f) => ({ id: f.id, nome: f.name, tipo: f.mimeType, pasta: f.pasta }));
+/** Tipos que o catálogo aceita vincular do Drive: foto, vídeo e PDF (para a foto do catálogo, só imagem). */
+export type TipoArquivoDrive = "foto" | "midia";
+const FILTRO_TIPO: Record<TipoArquivoDrive, string> = {
+  foto: "mimeType contains 'image/'",
+  midia: "(mimeType contains 'image/' or mimeType contains 'video/' or mimeType = 'application/pdf')",
+};
+const aceita = (tipo: TipoArquivoDrive, mime: string) =>
+  mime.startsWith("image/") || (tipo === "midia" && (mime.startsWith("video/") || mime === "application/pdf"));
+
+export type ItemDrive = { id: string; nome: string; tipo: string; tamanho: number | null; pasta: boolean };
+
+/** Caminho da pasta até a raiz (raiz primeiro), ou null se a pasta não estiver dentro da raiz. */
+export async function caminhoAteRaiz(pastaId: string, raizId: string): Promise<{ id: string; nome: string }[] | null> {
+  const out: { id: string; nome: string }[] = [];
+  let atual = pastaId;
+  for (let i = 0; i < 12; i++) {
+    const res = await driveFetch(`/drive/v3/files/${encodeURIComponent(atual)}?fields=id,name,parents,mimeType&supportsAllDrives=true`);
+    if (!res.ok) return null;
+    const j: any = await res.json();
+    out.unshift({ id: j.id, nome: j.name ?? "" });
+    if (j.id === raizId) return out;
+    const pai = Array.isArray(j.parents) ? j.parents[0] : null;
+    if (!pai) return null;
+    atual = pai;
   }
-  if (!termo) return [];
+  return null;
+}
+
+/** Subpastas e arquivos (do tipo pedido) de uma pasta, pastas primeiro e por nome. */
+export async function listarPastaDrive(pastaId: string, tipo: TipoArquivoDrive, limite = 500): Promise<ItemDrive[]> {
+  const out: ItemDrive[] = [];
+  let pagina: string | undefined;
+  do {
+    const params = new URLSearchParams({
+      q: `'${pastaId.replace(/'/g, "\\'")}' in parents and trashed = false and (mimeType = 'application/vnd.google-apps.folder' or ${FILTRO_TIPO[tipo]})`,
+      fields: "nextPageToken, files(id,name,mimeType,size)",
+      pageSize: "200", orderBy: "folder,name", includeItemsFromAllDrives: "true", supportsAllDrives: "true",
+    });
+    if (pagina) params.set("pageToken", pagina);
+    const res = await driveFetch(`/drive/v3/files?${params}`);
+    if (!res.ok) await erroDrive(res, "abrir pasta");
+    const j: any = await res.json();
+    for (const f of (j?.files ?? []) as any[]) {
+      const ehPasta = f.mimeType === "application/vnd.google-apps.folder";
+      if (ehPasta || aceita(tipo, f.mimeType)) out.push({ id: f.id, nome: f.name, tipo: f.mimeType, tamanho: f.size ? Number(f.size) : null, pasta: ehPasta });
+    }
+    pagina = j?.nextPageToken;
+  } while (pagina && out.length < limite);
+  return out.slice(0, limite);
+}
+
+/** Arquivos (do tipo pedido) com o termo no nome, só os que estão dentro de `raizId`. */
+export async function buscarArquivosDrive(raizId: string, termo: string, tipo: TipoArquivoDrive, limite = 60): Promise<ItemDrive[]> {
+  const t = termo.trim().slice(0, 80);
+  if (t.length < 2) return [];
   const params = new URLSearchParams({
-    q: `name contains '${termo.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and mimeType contains 'image/' and trashed = false`,
-    fields: "files(id,name,mimeType)",
+    q: `name contains '${t.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and trashed = false and ${FILTRO_TIPO[tipo]}`,
+    fields: "files(id,name,mimeType,size)",
     pageSize: "100", orderBy: "name", includeItemsFromAllDrives: "true", supportsAllDrives: "true",
   });
   const res = await driveFetch(`/drive/v3/files?${params}`);
-  if (!res.ok) await erroDrive(res, "buscar imagens");
+  if (!res.ok) await erroDrive(res, "buscar arquivos");
   const j: any = await res.json();
   const memo = new Map<string, string[]>();
-  const out: { id: string; nome: string; tipo: string; pasta: string }[] = [];
+  const out: ItemDrive[] = [];
   for (const f of (j?.files ?? []) as any[]) {
     if (out.length >= limite) break;
-    if (await arquivoDentroDaPasta(f.id, o.raizId, memo)) out.push({ id: f.id, nome: f.name, tipo: f.mimeType, pasta: "" });
+    if (await arquivoDentroDaPasta(f.id, raizId, memo)) out.push({ id: f.id, nome: f.name, tipo: f.mimeType, tamanho: f.size ? Number(f.size) : null, pasta: false });
   }
   return out;
 }
