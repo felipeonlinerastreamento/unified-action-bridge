@@ -89,8 +89,15 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
       avisoDrive = e instanceof Error ? e.message : String(e);
     }
   }
-  const { data: anexos } = await db.from("instalacao_anexos").select("id, nome, path, tamanho, tipo, enviado_por").eq("catalogo_id", catalogoId).order("created_at");
+  const { data: anexos } = await db.from("instalacao_anexos").select("id, nome, path, tamanho, tipo, enviado_por, drive_file_id").eq("catalogo_id", catalogoId).order("created_at");
+  const jaDoDrive = new Set(arquivos.filter((x) => x.origem === "drive").map((x) => x.id));
   for (const a of (anexos ?? []) as any[]) {
+    if (a.drive_file_id) {
+      // Vinculado do Drive (migração 0188): abre pelo Gestão; se já veio da pasta do catálogo, não repete.
+      if (jaDoDrive.has(a.drive_file_id)) continue;
+      arquivos.push({ id: a.id, origem: "drive", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: "Vinculado do Drive", url: linkArquivoDrive(a.drive_file_id) });
+      continue;
+    }
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(a.path, VALIDADE_S);
     if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: a.enviado_por ? `Enviado por ${a.enviado_por}` : "", url: s.signedUrl });
   }

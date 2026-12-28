@@ -353,6 +353,16 @@ export function camposFotoCatalogo(f: { path?: string | null; driveId?: string |
   return { foto_path: null, foto_drive_id: null };
 }
 
+/** Caminho guardado no anexo que é um arquivo do Drive vinculado (não vai ao armazenamento). */
+export function caminhoAnexoDrive(catalogoId: string, fileId: string): string {
+  return `drive/${catalogoId}/${fileId}`;
+}
+
+/** O anexo é um arquivo do Drive vinculado (sem cópia no armazenamento)? */
+export function anexoDoDrive(a: { drive_file_id?: string | null; path?: string | null }): boolean {
+  return !!a.drive_file_id || (a.path ?? "").startsWith("drive/");
+}
+
 export const DRIVE_PASTA_CATALOGO = "12tb0p51WxR1GYtLqvce-FAMHw-iiMjrx";
 export const linkPastaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 
