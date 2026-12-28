@@ -9,7 +9,7 @@ import {
   achatar, acharToken, dicionarioTelemetrias, ignicaoDe, maiorLista, nomearTelemetrias, ultimaPosicao,
 } from "@/lib/systemsat";
 import {
-  ASSINATURA_TESTE, dataMovias, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
+  ASSINATURA_TESTE, compararCan, dataMovias, infoDoCampo, valoresCan, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
   plataformaDoCadastro, variantesId, idsDoCadastro, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
@@ -193,11 +193,12 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     ignicao: pos?.ignicao ?? null,
     can: pos ? informacoesDosCampos(pos.campos) : [],
     camposCan: pos?.campos.length ?? 0,
+    valores: pos ? valoresCan(pos.valores) : [],
   };
 }
 
 /** Última posição da placa na lista de todas as unidades da central (mesmo login, cache curto do rastreio). */
-async function lerSystemsatPelaCentral(placa: string | null, ids: string[], statusHistorico: number | null): Promise<LeituraRastreador> {
+async function lerSystemsatPelaCentral(placa: string | null, ids: string[], statusHistorico: number | null): Promise<LeituraRastreador & { placa?: string }> {
   const { posicoesDaPlataforma } = await import("@/lib/rastreio.server");
   const { unidadeDoTeste } = await import("@/lib/rastreio");
   let posicoes;
@@ -215,6 +216,7 @@ async function lerSystemsatPelaCentral(placa: string | null, ids: string[], stat
     ignicao: p.ignicao,
     can: null,
     camposCan: 0,
+    placa: p.placa || undefined,
   };
 }
 
@@ -290,7 +292,8 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
     if (!ultimo || em >= ultimoEm) { ultimo = i; ultimoEm = em; }
   }
   const plano = achatar(ultimo);
-  const camposCan = [...plano.keys()].filter((k) => /telemetr|\bcan\b|canbus|obd/i.test(k) && plano.get(k) !== null && plano.get(k) !== "");
+  // CAN da Movias: blocos de telemetria/CAN/OBD e campos com nome de dado de motor (hodômetro, RPM, temperatura…).
+  const camposCan = [...plano.keys()].filter((k) => (/telemetr|\bcan\b|canbus|obd/i.test(k) || (!!infoDoCampo(k) && !/^(dh|data|date|hora)/i.test(k))) && plano.get(k) !== null && plano.get(k) !== "");
   return {
     plataforma: "Movias",
     ultimaEm: ultimoEm ? new Date(ultimoEm).toISOString() : null,
@@ -298,6 +301,7 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
     ignicao: ignicaoDe(plano),
     can: camposCan.length ? informacoesDosCampos(camposCan) : null,
     camposCan: camposCan.length,
+    valores: valoresCan(camposCan.map((k) => [k, plano.get(k)] as [string, unknown])),
   };
 }
 
@@ -384,7 +388,13 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     // Sem placa: procura pelo serial escrito no aparelho e pelo número de série do estoque na lista da central.
     if (!p.placa) {
       if (!ids.length) throw new Error("preciso da placa ou do ID do equipamento para consultar a Systemsat");
-      return lerSystemsatPelaCentral(null, ids, null);
+      const central = await lerSystemsatPelaCentral(null, ids, null);
+      // A lista da central não traz CAN: com a placa da unidade, lê o histórico (que traz).
+      if (central.placa) {
+        resultado.placa ??= central.placa;
+        try { return await lerSystemsat(cfg.systemsat, central.placa, ids); } catch { /* fica com a central */ }
+      }
+      return central;
     }
     return lerSystemsat(cfg.systemsat, p.placa, ids);
   };
@@ -612,4 +622,37 @@ export async function historicoSystemsat(placa: string, inicio: Date, fim: Date)
     }
   }
   throw new Error(`a Systemsat não devolveu o histórico da placa ${placa} (HTTP ${ultimo})`);
+}
+
+// ------------------------------------------------------------------ app do técnico (Seu Instalador)
+
+const cacheApp = new Map<string, { em: number; dados: unknown }>();
+
+/**
+ * Teste pelo app do técnico (rota /api/public/teste-equipamento): o mesmo teste do robô, com os valores da CAN
+ * (hodômetro, temperatura…) e a comparação com o que a instalação dessa placa/modelo trouxe.
+ * Guardado 45 s por equipamento/placa para o app atualizar sozinho sem estourar o limite das plataformas.
+ */
+export async function testeParaApp(p: { placa: string | null; equipamento: string | null }) {
+  const chave = `${p.placa ?? ""}|${p.equipamento ?? ""}`.toUpperCase();
+  const guardado = cacheApp.get(chave);
+  if (guardado && Date.now() - guardado.em < 45_000) return guardado.dados as Awaited<ReturnType<typeof montar>>;
+  const dados = await montar();
+  cacheApp.set(chave, { em: Date.now(), dados });
+  if (cacheApp.size > 500) cacheApp.delete(cacheApp.keys().next().value as string);
+  return dados;
+
+  async function montar() {
+    const { resultado, faltaAcesso } = await executarTeste({ placa: p.placa, equipamento: p.equipamento, retirado: null });
+    const { rotuloInformacao } = await import("@/lib/instalacao");
+    const rt = resultado.rastreador;
+    const cmp = rt?.can && resultado.esperado?.itens.length ? compararCan(resultado.esperado.itens, rt.can) : null;
+    return {
+      resultado,
+      faltaAcesso,
+      esperado: resultado.esperado ? { fonte: resultado.esperado.fonte, itens: resultado.esperado.itens.map(rotuloInformacao) } : null,
+      faltam: cmp ? cmp.faltam.map(rotuloInformacao) : [],
+      consultadoEm: new Date().toISOString(),
+    };
+  }
 }

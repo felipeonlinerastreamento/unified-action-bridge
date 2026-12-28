@@ -207,3 +207,32 @@ describe("idsDoCadastro", () => {
     expect(idsDoCadastro(" 120023 ", "", null, undefined)).toEqual(["120023"]);
   });
 });
+
+import { nomeDoCampo, valoresCan } from "@/lib/teste-instalacao";
+import { achatar, ultimaPosicao } from "@/lib/systemsat";
+
+describe("valores da CAN para o app do técnico", () => {
+  test("hodômetro, temperatura e RPM com unidade; reconhecidos primeiro, sem repetir", () => {
+    const v = valoresCan([
+      ["ListTelemetry.Temperatura do líquido de arrefecimento [12]", 87],
+      ["ListTelemetry.Odômetro CAN [322]", 224174.6],
+      ["ListTelemetry.RPM [4]", "1450"],
+      ["ListTelemetry.Hodômetro GPS [5]", 1],
+      ["ListTelemetry.Sensor X [99]", 3.5],
+      ["ListTelemetry.Vazio [7]", ""],
+    ]);
+    expect(v.map((x) => x.nome)).toEqual(["Hodômetro", "RPM", "Temperatura do motor", "Sensor X"]);
+    expect(v.find((x) => x.info === "hodometro")?.valor).toBe("224.175 km");
+    expect(v.find((x) => x.info === "temperatura_motor")?.valor).toBe("87 °C");
+    expect(v.find((x) => x.info === "rpm")?.numero).toBe(1450);
+  });
+  test("nome do campo vem dos colchetes ou do último pedaço", () => {
+    expect(nomeDoCampo("Telemetria[Pressão do turbo].Value")).toBe("Pressão do turbo");
+    expect(nomeDoCampo("ListTelemetry.Sensor X [99]")).toBe("Sensor X");
+  });
+  test("ultimaPosicao devolve os valores dos campos de telemetria", () => {
+    const p = ultimaPosicao([{ EventDate: "2026-12-28T10:00:00", ListTelemetry: { "Horímetro [16]": 9471.25 } }]);
+    expect(p?.valores).toEqual([["ListTelemetry.Horímetro [16]", 9471.25]]);
+    expect(achatar({ a: 1 }).get("a")).toBe(1);
+  });
+});
