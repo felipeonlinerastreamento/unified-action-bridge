@@ -28,6 +28,7 @@ import {
 import { conferirMedicaoFn, importarBaseCustosFn } from "@/lib/finance-auditoria.functions";
 import { fin } from "./use-fin";
 import { Conclusoes } from "./auditoria-conclusoes";
+import { ConcluirPendencia, NovaPendencia, type PendenciaManual } from "./auditoria-pendencia";
 
 type Medicao = { id: string; fornecedor_id: string; competencia: string; periodo_inicio: string; periodo_fim: string; valor_nota: number | null; valor_itens: number; arquivo_nome: string | null; base_cadastro: "historico" | "atual"; resumo: ResumoConferencia & { periodo_presumido?: boolean }; created_at: string };
 type Item = { id: string; identificador: string; servico: string | null; valor: number; dias: number | null; resultado: Resultado; motivo: string | null; cadastro: { cliente?: string | null; modelo?: string | null; status?: string | null; alvo?: string | null } | null; tratativa: keyof typeof TRATATIVA; tratativa_obs: string | null };
@@ -84,27 +85,34 @@ export function AuditoriaTab() {
   const q = useQuery({
     queryKey: ["fin-auditoria"], retry: false,
     queryFn: async () => {
-      const [f, tarifas, medicoes] = await Promise.all([
+      const [f, tarifas, medicoes, manuais] = await Promise.all([
         todas("fin_fornecedores", (x) => x.order("nome").order("id")), todas("fin_fornecedor_tarifas", (x) => x.order("servico").order("id")),
         todas("fin_fornecedor_medicoes", (x) => x.order("competencia", { ascending: false }).order("id")),
+        todas("fin_fornecedor_pendencias", (x) => x.is("observacao", null).order("criado_em").order("id")),
       ]);
-      return { fornecedores: f.map((x) => ({ ...x, auditoria: lerParametros(x.auditoria) })) as FornecedorAuditado[], tarifas: tarifas as Tarifa[], medicoes: medicoes as Medicao[] };
+      return { fornecedores: f.map((x) => ({ ...x, auditoria: lerParametros(x.auditoria) })) as FornecedorAuditado[], tarifas: tarifas as Tarifa[], medicoes: medicoes as Medicao[], manuais: manuais as PendenciaManual[] };
     },
   });
   const [editar, setEditar] = useState<FornecedorAuditado | null>(null);
   const [base, setBase] = useState(false);
   const [conferir, setConferir] = useState<FornecedorAuditado | "novo" | null>(null);
+  const [nova, setNova] = useState(false);
+  const [concluir, setConcluir] = useState<PendenciaManual | null>(null);
   const [aberta, setAberta] = useState<Medicao | null>(null);
   const atualizar = () => { qc.invalidateQueries({ queryKey: ["fin-auditoria"] }); qc.invalidateQueries({ queryKey: ["fin-auditoria-conclusoes"] }); qc.invalidateQueries({ queryKey: ["fin-fornecedores"] }); };
   const mes = mesAnterior();
 
-  const { fornecedores = [], tarifas = [], medicoes = [] } = q.data ?? {};
+  const { fornecedores = [], tarifas = [], medicoes = [], manuais = [] } = q.data ?? {};
   const nome = (id?: string) => fornecedores.find((f) => f.id === id)?.nome ?? "—";
   // Só entra na auditoria quem tem preço ou parâmetro: o cadastro geral de fornecedores pode ter outros.
   const auditados = useMemo(() => fornecedores.filter((f) => f.ativo !== false && f.auditoria.tipo !== null), [fornecedores]);
-  type LinhaP = Pendencia & { id: string; f: FornecedorAuditado };
-  const pendencias = useMemo<LinhaP[]>(() => auditados.flatMap((f) => pendenciasDoFornecedor(f, tarifas.filter((t) => t.fornecedor_id === f.id && !t.vigencia_fim), medicoes.find((m) => m.fornecedor_id === f.id)?.competencia ?? null, mes)
-    .map((p) => ({ ...p, id: `${f.id}:${p.chave}`, f }))), [auditados, tarifas, medicoes, mes]);
+  type LinhaP = Pendencia & { id: string; f: FornecedorAuditado; manual?: PendenciaManual };
+  const pendencias = useMemo<LinhaP[]>(() => [
+    // As escritas à mão vêm primeiro.
+    ...manuais.flatMap((x): LinhaP[] => { const f = auditados.find((y) => y.id === x.fornecedor_id); return f ? [{ chave: `manual-${x.id}`, titulo: x.titulo, impede: x.detalhe ?? "", quem: x.quem, id: x.id, f, manual: x }] : []; }),
+    ...auditados.flatMap((f) => pendenciasDoFornecedor(f, tarifas.filter((t) => t.fornecedor_id === f.id && !t.vigencia_fim), medicoes.find((m) => m.fornecedor_id === f.id)?.competencia ?? null, mes)
+    .map((p) => ({ ...p, id: `${f.id}:${p.chave}`, f }))),
+  ], [auditados, tarifas, medicoes, manuais, mes]);
 
   const dispensar = async (l: LinhaP) => {
     if (!confirm(`Marcar "${l.titulo}" como não se aplica para ${l.f.nome}?`)) return;
@@ -137,7 +145,7 @@ export function AuditoriaTab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [fornecedores]);
 
-  if (q.error) return <p className="text-sm text-destructive">Não foi possível carregar a auditoria: {(q.error as Error).message}. Confira se a migração 0191 foi aplicada.</p>;
+  if (q.error) return <p className="text-sm text-destructive">Não foi possível carregar a auditoria: {(q.error as Error).message}. Confira se as migrações do Financeiro foram aplicadas.</p>;
   if (q.isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
   return (
     <div className="space-y-3">
@@ -149,9 +157,10 @@ export function AuditoriaTab() {
       <Tabs defaultValue="conclusoes">
         <TabsList><TabsTrigger value="conclusoes">Conclusões</TabsTrigger><TabsTrigger value="pendencias">Pendências{pendencias.length > 0 && <Badge variant="destructive" className="ml-1 h-5 px-1.5">{pendencias.length}</Badge>}</TabsTrigger><TabsTrigger value="conferencias">Conferências</TabsTrigger><TabsTrigger value="fornecedores">Fornecedores e preços</TabsTrigger></TabsList>
         <TabsContent value="conclusoes" className="mt-3"><Conclusoes /></TabsContent>
-        <TabsContent value="pendencias" className="mt-3">
+        <TabsContent value="pendencias" className="mt-3 space-y-2">
+          <div className="flex justify-end"><Button size="sm" variant="outline" onClick={() => setNova(true)} disabled={!auditados.length}><Plus className="mr-1 h-4 w-4" />Nova pendência</Button></div>
           <Tabela chave="fin-auditoria-pendencias" colunas={colP} linhas={pendencias} vazio={auditados.length ? "Nenhuma pendência." : "Comece importando a base de custos."}
-            acoes={(l) => <><Button size="sm" variant="outline" onClick={() => (l.chave.startsWith("medicao-") ? setConferir(l.f) : setEditar(l.f))}>{l.chave.startsWith("medicao-") ? "Conferir" : "Informar"}</Button><Button size="sm" variant="ghost" onClick={() => dispensar(l)}>Não se aplica</Button></>} />
+            acoes={(l) => l.manual ? <Button size="sm" variant="outline" onClick={() => setConcluir(l.manual!)}>Concluir</Button> : <><Button size="sm" variant="outline" onClick={() => (l.chave.startsWith("medicao-") ? setConferir(l.f) : setEditar(l.f))}>{l.chave.startsWith("medicao-") ? "Conferir" : "Informar"}</Button><Button size="sm" variant="ghost" onClick={() => dispensar(l)}>Não se aplica</Button></>} />
         </TabsContent>
         <TabsContent value="conferencias" className="mt-3">
           <Tabela chave="fin-auditoria-conferencias" colunas={colM} linhas={medicoes} vazio="Nenhuma medição conferida."
@@ -164,6 +173,8 @@ export function AuditoriaTab() {
         </TabsContent>
       </Tabs>
       {editar && <EditarFornecedor f={fornecedores.find((x) => x.id === editar.id) ?? editar} tarifas={tarifas.filter((t) => t.fornecedor_id === editar.id)} onClose={() => setEditar(null)} onSalvo={atualizar} />}
+      {nova && <NovaPendencia fornecedores={auditados} onClose={() => setNova(false)} onSalvo={() => { setNova(false); atualizar(); }} />}
+      {concluir && <ConcluirPendencia p={concluir} fornecedor={nome(concluir.fornecedor_id)} onClose={() => setConcluir(null)} onSalvo={() => { setConcluir(null); atualizar(); }} />}
       {base && <ImportarBase onClose={() => setBase(false)} onSalvo={atualizar} />}
       {conferir && <ConferirMedicao fornecedores={auditados} inicial={conferir === "novo" ? null : conferir} onClose={() => setConferir(null)} onFeito={() => { setConferir(null); atualizar(); }} />}
       {aberta && <ItensDaMedicao m={aberta} nome={nome(aberta.fornecedor_id)} onClose={() => setAberta(null)} />}
