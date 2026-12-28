@@ -188,6 +188,10 @@ describe("salas", () => {
   test("bloco da sala com e sem descrição", () => {
     expect(blocoSala({ nome: "Campanha Natal", descricao: "Tom festivo; público frotistas" })).toContain("siga em tudo");
     expect(blocoSala({ nome: "X", descricao: "" })).toBe("Sala (projeto): X.");
+    const comGeral = blocoSala({ nome: "Financeiro", descricao: "Margem da OR", contextoGeral: "Grupo Online Rastreamento" });
+    expect(comGeral.indexOf("Contexto geral da empresa")).toBe(0);
+    expect(comGeral.indexOf("Grupo Online Rastreamento")).toBeLessThan(comGeral.indexOf("Margem da OR"));
+    expect(blocoSala({ nome: "X", descricao: "", contextoGeral: "  " })).toBe("Sala (projeto): X.");
   });
   test("pedido da sala leva descrição, conversa, memória e revisões", () => {
     const t = pedidoSala({

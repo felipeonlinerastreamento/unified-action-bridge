@@ -214,8 +214,17 @@ export async function atualizarManus(revisaoId: string): Promise<void> {
 /** Nome e descrição da sala (projeto) a que a revisão pertence, para irem no pedido. */
 async function salaDe(salaId: string | null | undefined): Promise<SalaContexto | null> {
   if (!salaId) return null;
-  const { data } = await db.from("revisao_salas").select("nome, descricao").eq("id", salaId).maybeSingle();
-  return data ? { nome: data.nome, descricao: data.descricao } : null;
+  const [{ data }, contextoGeral] = await Promise.all([
+    db.from("revisao_salas").select("nome, descricao").eq("id", salaId).maybeSingle(),
+    contextoGeralDaEmpresa(),
+  ]);
+  return data ? { nome: data.nome, descricao: data.descricao, contextoGeral } : null;
+}
+
+/** Texto da aba Contexto geral: vai antes da descrição em todas as salas. */
+async function contextoGeralDaEmpresa(): Promise<string> {
+  const { data } = await db.from("revisao_materiais_config").select("contexto_geral").eq("id", 1).maybeSingle();
+  return String((data as any)?.contexto_geral ?? "");
 }
 
 // ------------------------------------------------------------------ revisão
@@ -445,7 +454,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
     db.from("revisao_materiais_mensagens").select("*").eq("id", mensagemId).eq("conversa_id", conversaId).maybeSingle(),
   ]);
   if (!conv || !msg || msg.autor !== "pessoa") throw new Error("Mensagem não encontrada.");
-  const sala: SalaContexto = { nome: conv.revisao_salas?.nome ?? "Sala", descricao: conv.revisao_salas?.descricao ?? "" };
+  const sala: SalaContexto = { nome: conv.revisao_salas?.nome ?? "Sala", descricao: conv.revisao_salas?.descricao ?? "", contextoGeral: await contextoGeralDaEmpresa() };
   const cfg = await configRevisao();
   const disponiveis = provedoresDisponiveis(cfg);
   const iniciadas = pedidas.filter((p) => disponiveis.includes(p));
