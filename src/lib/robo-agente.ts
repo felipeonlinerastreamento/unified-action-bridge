@@ -555,7 +555,7 @@ Como conduzir:
 - Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma opção só; com cliente, peça 2 opções.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
 - Boleto ou 2ª via: consulte faturas_em_aberto e mande você mesmo, para cada fatura, vencimento, valor, a linha digitável e o Pix copia e cola (e o link, se vier). Sem fatura em aberto, diga isso. Pedido de prorrogação, desconto, juros ou boleto em duplicidade fica com o Financeiro (chame o operador do Financeiro com o pedido).
-- Nota fiscal: você não tem acesso às notas. Não responda nada ao cliente sobre a nota: chame o operador do Financeiro com o pedido e mensagem_ao_cliente vazia.
+- Nota fiscal: consulte notas_fiscais; com uma nota (ou o cliente indicando qual), envie com enviar_nota_fiscal e confirme em uma frase. Com várias, pergunte qual (pelo vencimento). Só há notas de faturas em aberto com boleto; se a nota pedida não aparecer, for de produto (NF-e) ou o envio falhar, Não responda nada ao cliente sobre a nota: chame o operador do Financeiro com o pedido e mensagem_ao_cliente vazia.
 - Comprovante de pagamento: agradeça e chame o operador do Financeiro com mensagem_ao_cliente dizendo que o financeiro vai dar a baixa.
 - Data de visita técnica ("tem data marcada?", "o técnico vem que horas?"): consulte chamados_abertos; se vier a data do serviço, informe. Se não vier data, chame o operador do Agendamento com o pedido.
 - Cliente pedindo para a equipe ligar: confirme que vão ligar e chame o operador com mensagem_ao_cliente (ex.: "Certo, peço para te ligarem.").
@@ -595,6 +595,16 @@ export const FERRAMENTAS_AGENTE = [
     name: "faturas_em_aberto",
     description: "Faturas em aberto do cliente, direto do sistema de cobrança: vencimento, valor, linha digitável do boleto, Pix copia e cola e link de pagamento. Use para 2ª via de boleto.",
     input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "notas_fiscais",
+    description: "Notas fiscais (NFS-e) das faturas em aberto do cliente no GSystem: número, emissão, vencimento e valor da fatura, e se o PDF está disponível. Use quando o cliente pedir a nota fiscal.",
+    input_schema: { type: "object", properties: {}, required: [] },
+  },
+  {
+    name: "enviar_nota_fiscal",
+    description: "Envia ao cliente, nesta conversa, o PDF da nota fiscal pelo número (de notas_fiscais). Sem número, só funciona quando há uma única nota. Depois de enviar, confirme ao cliente com responder.",
+    input_schema: { type: "object", properties: { numero: { type: "string", description: "Número da nota, como veio em notas_fiscais." } }, required: [] },
   },
   {
     name: "chamados_abertos",
