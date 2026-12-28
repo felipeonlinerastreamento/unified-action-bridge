@@ -24,6 +24,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   { slug: "reconnect", label: "Reconnect", category: "main" },
   { slug: "configurador", label: "Configurador (SMS aos rastreadores)", category: "main" },
   { slug: "instalacao", label: "Catálogo (instalação e ponto CAN)", category: "main" },
+  { slug: "revisao-materiais", label: "Revisão de materiais (IA confere artes)", category: "main" },
   { slug: "gestao-eventos", label: "Gestão de eventos", category: "main" },
   { slug: "relatorios", label: "Relatórios", category: "main" },
   { slug: "atendimentos", label: "Atendimentos", category: "main" },
@@ -79,6 +80,7 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
   "/configurador": "configurador",
   "/catalogo": "instalacao",
   "/instalacao": "instalacao",
+  "/revisao-materiais": "revisao-materiais",
   "/meu-desempenho": "meu-desempenho",
   "/central-agendamento": "central-agendamento",
   "/gestao-eventos": "gestao-eventos",
@@ -109,8 +111,8 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 
 // Itens do grupo "Aplicações" do menu lateral (a Agenda entra com seus submenus).
 // Gamificação fica dentro de Configurações (pedido do Felipe, 03/12/2026).
-export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/configurador", "/catalogo", "/instalacao", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
-export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "configurador", "instalacao", "gestao-eventos", "online360"];
+export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/configurador", "/catalogo", "/instalacao", "/revisao-materiais", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
+export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "configurador", "instalacao", "revisao-materiais", "gestao-eventos", "online360"];
 
 
 // Grupo "Gestão" do menu lateral: RH (só admin), Contratos, Financeiro (lista fin_acesso) e Relatórios.
