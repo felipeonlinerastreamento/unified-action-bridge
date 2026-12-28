@@ -289,6 +289,19 @@ export function variantesId(id: string): string[] {
   return [...new Set([t, sem])];
 }
 
+/**
+ * IDs de um equipamento no estoque: o que fica escrito no aparelho (coluna Equipamento) e o número de série
+ * (no J-R12 é o IMEI, que é o que a Systemsat reconhece). Sem vazios e sem repetir.
+ */
+export function idsDoCadastro(...valores: Array<string | null | undefined>): string[] {
+  const out: string[] = [];
+  for (const v of valores) {
+    const t = String(v ?? "").trim();
+    if (t && !out.some((x) => x.toUpperCase() === t.toUpperCase())) out.push(t);
+  }
+  return out;
+}
+
 /** Modelos de câmera conhecidos (para achar a câmera da placa no GSystem). */
 export function ehCamera(modelo: string | null | undefined): boolean {
   return /(^|[^a-z])(jc4\d\d|jc181|g40|dashcam|c[aâ]mera|mdvr|ad\s?plus)/i.test(String(modelo ?? ""));
