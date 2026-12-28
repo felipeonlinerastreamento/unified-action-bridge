@@ -77,6 +77,7 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
   "/contratos": "contratos",
   "/reconnect": "reconnect",
   "/configurador": "configurador",
+  "/catalogo": "instalacao",
   "/instalacao": "instalacao",
   "/meu-desempenho": "meu-desempenho",
   "/central-agendamento": "central-agendamento",
@@ -108,7 +109,7 @@ export const URL_TO_MENU_SLUG: Record<string, string> = {
 
 // Itens do grupo "Aplicações" do menu lateral (a Agenda entra com seus submenus).
 // Gamificação fica dentro de Configurações (pedido do Felipe, 03/12/2026).
-export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/configurador", "/instalacao", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
+export const APPLICATION_MENU_URLS = ["/painel-tv", "/assistente-ia", "/reconnect", "/configurador", "/catalogo", "/instalacao", "/gestao-eventos", "/agenda", "/gamificacao"] as const;
 export const APPLICATION_MENU_SLUGS = ["painel-tv", "assistente-ia", "reconnect", "configurador", "instalacao", "gestao-eventos", "online360"];
 
 
