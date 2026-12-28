@@ -50,6 +50,8 @@ import {
   nomeApresentado,
   perguntouComoEsta,
   pendentesDoCliente,
+  pedidoUrgente,
+  PEDACOS_URGENTES,
   urgenteSemResposta,
   pedidoSobreRobo,
   ofertaDeAtendente,
@@ -216,11 +218,11 @@ async function alertarUrgentesSemResposta(): Promise<void> {
   // Pelo menos 10 min: a equipe costuma responder em 2 a 3 min, e "alarme" também aparece em pedidos comuns.
   const minutos = Math.max(10, Number(cfg.agente_escalar_minutos ?? 5) || 5);
   const desde = new Date(Date.now() - 3 * 3600_000).toISOString();
-  const filtro = ["alarme", "sirene", "panico", "pânico", "roub", "furt", "assalt"]
-    .flatMap((t) => [`text.ilike.%${t}%`, `transcricao.ilike.%${t}%`]).join(",");
-  const { data: msgs } = await db.from("zapi_messages").select("chat_id")
-    .eq("from_me", false).gte("created_at", desde).or(filtro).limit(200);
-  const ids = [...new Set(((msgs ?? []) as any[]).map((m) => m.chat_id))].slice(0, 50);
+  const filtro = PEDACOS_URGENTES.flatMap((t) => [`text.ilike.%${t}%`, `transcricao.ilike.%${t}%`]).join(",");
+  const { data: msgs } = await db.from("zapi_messages").select("chat_id, text, transcricao")
+    .eq("from_me", false).gte("created_at", desde).or(filtro).order("created_at", { ascending: false }).limit(500);
+  const urgentes = ((msgs ?? []) as any[]).filter((m) => pedidoUrgente(String(m.transcricao || m.text || "")));
+  const ids = [...new Set(urgentes.map((m) => m.chat_id))].slice(0, 50);
   if (!ids.length) return;
   const { data: chats } = await db.from("zapi_chats")
     .select("id, channel_id, phone, contact_name, sector_name, assigned_to, bot_state").in("id", ids);
