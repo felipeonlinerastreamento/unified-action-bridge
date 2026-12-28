@@ -209,7 +209,7 @@ describe("idsDoCadastro", () => {
 });
 
 import { nomeDoCampo, valoresCan } from "@/lib/teste-instalacao";
-import { achatar, ultimaPosicao } from "@/lib/systemsat";
+import { achatar } from "@/lib/systemsat";
 
 describe("valores da CAN para o app do técnico", () => {
   test("hodômetro, temperatura e RPM com unidade; reconhecidos primeiro, sem repetir", () => {
