@@ -43,7 +43,7 @@ export function useFornecedores() {
 export const TIPO_EVIDENCIA: Record<string, string> = {
   regra_alterada: "Regra alterada", valor_divergente: "Valor diferente do esperado", aumento_valor: "Aumento de valor", tributo_divergente: "CBS/IBS com conta errada",
   boleto_fora_dda: "Boleto fora do DDA", dda_sem_cobranca: "DDA sem cobrança", aprovacao: "Aprovação", pagamento: "Pagamento",
-  tarifa_alterada: "Preço alterado", medicao_conferida: "Medição conferida",
+  tarifa_alterada: "Preço alterado", medicao_conferida: "Medição conferida", conclusao: "Conclusão",
 };
 
 const vazio = (): Omit<Fornecedor, "id" | "updated_at"> => ({
