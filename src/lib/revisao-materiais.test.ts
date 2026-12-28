@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   caminhoArquivo, erroArquivo, extrairJson, juntarApontamentos, lerResultado, lerTarefaManus, notaMedia,
-  pedidoRevisao, situacaoResposta, tamanhoParaIa, ESQUEMA_RESULTADO,
-} from "./revisao-materiais";
+  pedidoRevisao, situacaoResposta, tamanhoParaIa, ESQUEMA_RESULTADO, iasMencionadas, blocoRodada, pedidoCurtoManus, pedidoSala, salasMencionadas } from "./revisao-materiais";
 
 describe("pedidoRevisao", () => {
   test("leva só as verificações escolhidas, dados corretos e regras", () => {
@@ -250,5 +249,31 @@ describe("@sala: chamar o especialista de outra sala", () => {
     expect(b).toContain("@diretoria");
     expect(b).toContain("Decide investimentos");
     expect(blocoConvidados([])).toBe("");
+  });
+});
+
+describe("@IA e orquestração das respostas", () => {
+  test("@manus chama só o Manus; @todos chama todas; sem @ fica null", () => {
+    expect(iasMencionadas("@manus\nAlguma dúvida?")).toEqual({ todos: false, ias: ["manus"] });
+    expect(iasMencionadas("oi @muse e @ChatGPT")).toEqual({ todos: false, ias: ["chatgpt", "muse"] });
+    expect(iasMencionadas("@todos opinem")?.todos).toBe(true);
+    expect(iasMencionadas("sem marcação, e-mail felipe@manus.com")).toBeNull();
+  });
+  test("apelido de IA não vira sala", () => {
+    const salas = [{ id: "1", nome: "Manuseio de Estoque" }, { id: "2", nome: "Financeiro" }];
+    expect(salasMencionadas("@manus e @financeiro", salas).map((s) => s.id)).toEqual(["2"]);
+  });
+  test("rodada: próxima IA vê as respostas anteriores e a última fecha", () => {
+    const b = blocoRodada([{ provedor: "claude", texto: "Margem baixa." }], true);
+    expect(b).toContain("Claude já respondeu");
+    expect(b).toContain("Recomendação final");
+    expect(blocoRodada([], true)).toBe("");
+    const s = pedidoSala({ provedor: "chatgpt", sala: { nome: "Geral", descricao: "" }, conversa: "c", participantes: ["claude", "chatgpt"], pendencias: [], temAnexoNovo: false, chamadas: ["chatgpt"] });
+    expect(s).toContain("chamou com @ só: ChatGPT");
+  });
+  test("mensagem seguinte do Manus fica curta mesmo com conversa longa", () => {
+    const longa = "x".repeat(50_000);
+    const m = pedidoCurtoManus({ transcricao: longa, rodada: [{ provedor: "claude", texto: "y".repeat(20_000) }], ultima: true });
+    expect(m.length).toBeLessThan(10_000);
   });
 });
