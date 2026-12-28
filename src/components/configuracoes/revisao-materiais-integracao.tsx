@@ -14,7 +14,7 @@ import { integracaoRevisao, salvarChaveRevisaoFn } from "@/lib/revisao-materiais
 
 import { DescricaoTela } from "@/components/descricao-tela";
 type Qual = "chatgpt" | "muse" | "manus";
-type St = { configurado: boolean; modelo: string; origem: "ambiente" | "integracoes" | null; conectado: boolean; erro: string | null };
+type St = { configurado: boolean; modelo: string; origem: "ambiente" | "integracoes" | null; conectado: boolean; erro: string | null; fonte?: string };
 
 /** Conectado (a chave foi aceita agora), Desconectado (recusada ou serviço fora, com o motivo) ou Sem chave. */
 function Situacao({ st, testando }: { st: St; testando: boolean }) {
@@ -33,10 +33,10 @@ const INFO: Record<Qual, { titulo: string; onde: string; campoModelo: string; aj
     ajuda: "Ex.: gpt-5. Precisa ler imagem.",
   },
   muse: {
-    titulo: "Muse (Meta), pela OpenRouter",
-    onde: "Crie a chave em openrouter.ai › Keys (conta com crédito). O Muse é usado pela OpenRouter.",
+    titulo: "Muse (Meta)",
+    onde: "Use a chave da própria Meta (Meta Model API, começa com LLM_) ou uma da OpenRouter (começa com sk-or-): o Gestão reconhece qual é e chama o endereço certo. Com a chave da Meta, vídeo vai como quadros.",
     campoModelo: "Modelo",
-    ajuda: "Ex.: meta/muse-spark-1.3.",
+    ajuda: "Ex.: muse-spark-1.3 (o prefixo meta/ é ajustado sozinho).",
   },
   manus: {
     titulo: "Manus",
@@ -125,7 +125,7 @@ function BlocoChave({ qual, st, admin, testando, aoSalvar }: { qual: Qual; st: S
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium flex items-center gap-1"><KeyRound className="h-4 w-4" />{info.titulo}</span>
         <Situacao st={st} testando={testando} />
-        {st.configurado && <span className="text-xs text-muted-foreground">{info.campoModelo}: {st.modelo}{st.origem === "ambiente" ? " · variável do servidor" : ""}</span>}
+        {st.configurado && <span className="text-xs text-muted-foreground">{info.campoModelo}: {st.modelo}{st.fonte ? ` · ${st.fonte}` : ""}{st.origem === "ambiente" ? " · variável do servidor" : ""}</span>}
       </div>
       {!testando && st.configurado && !st.conectado && st.erro && <p className="text-xs text-destructive">{st.erro}</p>}
       <p className="text-xs text-muted-foreground">{info.onde}</p>

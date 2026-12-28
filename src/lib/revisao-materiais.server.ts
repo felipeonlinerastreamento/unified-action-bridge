@@ -10,7 +10,7 @@ import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 import {
-  ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoSala, pedidoRevisao, respostaManusDesde, textoDaConversa, transcricaoConversa,
+  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoSala, pedidoRevisao, respostaManusDesde, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
 
@@ -21,7 +21,7 @@ const RECURSO_CONVERSA = "revisao_materiais_conversa";
 const RECURSO_MANUS = "revisao_materiais_manus";
 const RECURSO_SALA = "revisao_materiais_sala";
 
-export const CHAVES_REVISAO = ["OPENAI_API_KEY", "OPENAI_MODELO", "OPENROUTER_API_KEY", "MUSE_MODELO", "MANUS_API_KEY", "MANUS_PERFIL"] as const;
+export const CHAVES_REVISAO = ["OPENAI_API_KEY", "OPENAI_MODELO", "OPENROUTER_API_KEY", "MUSE_MODELO", "MUSE_URL", "MANUS_API_KEY", "MANUS_PERFIL"] as const;
 export const MODELO_OPENAI_PADRAO = "gpt-5";
 export const MODELO_MUSE_PADRAO = "meta/muse-spark-1.3";
 export const PERFIL_MANUS_PADRAO = "standard";
@@ -29,7 +29,7 @@ export const PERFIS_MANUS = ["lite", "standard", "max"] as const;
 
 export type ConfigRevisao = {
   openai: { chave: string; modelo: string; origem: "ambiente" | "integracoes" } | null;
-  muse: { chave: string; modelo: string; origem: "ambiente" | "integracoes" } | null;
+  muse: ({ chave: string; modelo: string; origem: "ambiente" | "integracoes" } & ReturnType<typeof destinoMuse>) | null;
   manus: { chave: string; perfil: string; origem: "ambiente" | "integracoes" } | null;
   claude: boolean;
 };
@@ -50,7 +50,8 @@ export async function configRevisao(): Promise<ConfigRevisao> {
   const origem = (k: string) => (amb[k] ? "ambiente" : "integracoes") as "ambiente" | "integracoes";
   const cfg: ConfigRevisao = {
     openai: v("OPENAI_API_KEY") ? { chave: v("OPENAI_API_KEY"), modelo: v("OPENAI_MODELO") || MODELO_OPENAI_PADRAO, origem: origem("OPENAI_API_KEY") } : null,
-    muse: v("OPENROUTER_API_KEY") ? { chave: v("OPENROUTER_API_KEY"), modelo: v("MUSE_MODELO") || MODELO_MUSE_PADRAO, origem: origem("OPENROUTER_API_KEY") } : null,
+    // A chave do Muse pode ser da OpenRouter ("sk-or-…") ou da própria Meta ("LLM_…"): destinoMuse escolhe o endereço.
+    muse: v("OPENROUTER_API_KEY") ? { chave: v("OPENROUTER_API_KEY"), origem: origem("OPENROUTER_API_KEY"), ...destinoMuse(v("OPENROUTER_API_KEY"), v("MUSE_MODELO") || MODELO_MUSE_PADRAO, v("MUSE_URL") || undefined) } : null,
     manus: v("MANUS_API_KEY") ? { chave: v("MANUS_API_KEY"), perfil: v("MANUS_PERFIL") || PERFIL_MANUS_PADRAO, origem: origem("MANUS_API_KEY") } : null,
     claude: iaConfigurada(),
   };
@@ -274,12 +275,12 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
     await Promise.allSettled(iniciadas.map(async (p) => {
       let s: Saida;
       // Vídeo: Claude e ChatGPT conferem a folha de quadros; Muse e Manus recebem também o vídeo.
-      const recebeVideo = video && (p === "muse" || p === "manus");
+      const recebeVideo = video && ((p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus");
       const pedidoP = video ? `${pedido}\n\n${notaVideo({ duracao: rev.video_duracao, recebeVideo })}` : pedido;
       try {
         s = p === "claude" ? await chamarClaude(pedidoP, [arq])
           : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: true }, pedidoP, [arq])
-          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" }, videos: video ? [await linkAssinado(rev.arquivo_path)].filter(Boolean) as string[] : [] }, pedidoP, [arq])
+          : p === "muse" ? await chamarCompletions({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" }, videos: video && cfg.muse!.recebeVideo ? [await linkAssinado(rev.arquivo_path)].filter(Boolean) as string[] : [] }, pedidoP, [arq])
           : await criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, rev.titulo, pedidoP, [arq], true, video ? [await videoParaManus(cfg.manus!.chave, rev.arquivo_path, rev.arquivo_nome)].filter(Boolean) : []);
       } catch (e) {
         s = { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, p) };
@@ -348,7 +349,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
       const analise = ((respostas ?? []) as any[]).find((r) => r.provedor === p);
       const instrucoes = pedidoConversa({ provedor: p, titulo: rev.titulo, participantes, minhaAnalise: analise?.resultado ? lerResultado(analise.resultado) : null, pendencias: pend, temAnexoNovo: !!anexo.length, sala: salaRev });
       // Vídeo na peça ou no anexo: Muse e Manus recebem o vídeo do anexo; todos recebem as folhas de quadros.
-      const recebeVideo = p === "muse" || p === "manus";
+      const recebeVideo = (p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus";
       const notas = [
         ehVideoMime(rev.arquivo_mime) ? notaVideo({ duracao: rev.video_duracao, recebeVideo: false }) : "",
         ehVideoMime(msg.anexo_mime) ? notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true }) : "",
@@ -359,7 +360,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
       try {
         s = p === "claude" ? await chamarClaude(pedido, arquivos, false, RECURSO_CONVERSA)
           : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_CONVERSA }, pedido, arquivos)
-          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" }, recurso: RECURSO_CONVERSA, videos: videoAnexo ? [await linkAssinado(videoAnexo)].filter(Boolean) as string[] : [] }, pedido, arquivos)
+          : p === "muse" ? await chamarCompletions({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" }, recurso: RECURSO_CONVERSA, videos: videoAnexo && cfg.muse!.recebeVideo ? [await linkAssinado(videoAnexo)].filter(Boolean) as string[] : [] }, pedido, arquivos)
           : await (async () => {
             const extras = videoAnexo ? [await videoParaManus(cfg.manus!.chave, videoAnexo, msg.anexo_nome || "video.mp4")].filter(Boolean) : [];
             return analise?.externo_id ? mensagemManus(cfg.manus!.chave, analise.externo_id, pedido, anexo, extras) : criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, rev.titulo, pedido, arquivos, false, extras);
@@ -478,7 +479,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
     }
     const video = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
     await Promise.allSettled(iniciadas.map(async (p) => {
-      const recebeVideo = p === "muse" || p === "manus";
+      const recebeVideo = (p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus";
       const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes });
       const nota = video ? `\n${notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true })}` : "";
       const pedido = `${instr}${nota}\n\nConversa até agora:\n${transcricao}`;
@@ -486,7 +487,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
       try {
         s = p === "claude" ? await chamarClaude(pedido, arquivos, false, RECURSO_SALA)
           : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_SALA }, pedido, arquivos)
-          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos)
+          : p === "muse" ? await chamarCompletions({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video && cfg.muse!.recebeVideo ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos)
           : await (async () => {
             const extras = video ? [await videoParaManus(cfg.manus!.chave, video, msg.anexo_nome || "video.mp4")].filter(Boolean) : [];
             if (conv.manus_task_id) return mensagemManus(cfg.manus!.chave, conv.manus_task_id, pedido, arquivos, extras);
@@ -537,6 +538,7 @@ export async function testarChave(qual: Provedor): Promise<{ ok: boolean; erro: 
       if (res.status === 400) return { ok: true, erro: null };
       return ler(res);
     }
+    if (qual === "muse" && cfg.muse?.fonte === "meta") return testarMuseMeta(cfg.muse, ler);
     const c = qual === "chatgpt" ? cfg.openai : cfg.muse;
     if (!c) return { ok: false, erro: "sem chave" };
     const url = qual === "chatgpt" ? "https://api.openai.com/v1/models" : "https://openrouter.ai/api/v1/key";
@@ -546,4 +548,28 @@ export async function testarChave(qual: Provedor): Promise<{ ok: boolean; erro: 
   }
 }
 
-const NOME: Record<Provedor, string> = { claude: "a Anthropic", chatgpt: "a OpenAI", muse: "a OpenRouter", manus: "o Manus" };
+const NOME: Record<Provedor, string> = { claude: "a Anthropic", chatgpt: "a OpenAI", muse: "o Muse", manus: "o Manus" };
+
+/**
+ * Chave da Meta: tenta a lista de modelos; se o endereço não existir (404), faz uma pergunta mínima ao modelo
+ * (poucos tokens), que também confere se o nome do modelo existe.
+ */
+async function testarMuseMeta(
+  c: NonNullable<ConfigRevisao["muse"]>,
+  ler: (res: Response) => Promise<{ ok: boolean; erro: string | null }>,
+): Promise<{ ok: boolean; erro: string | null }> {
+  const base = c.url.replace(/\/chat\/completions$/, "");
+  const lista = await comTempo(`${base}/models`, { headers: { Authorization: `Bearer ${c.chave}` } }, 20_000).catch(() => null);
+  if (lista && lista.status !== 404 && lista.status !== 405) return ler(lista);
+  const res = await comTempo(c.url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${c.chave}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: c.modelo, messages: [{ role: "user", content: "Responda só: ok" }], max_tokens: 16 }),
+  }, 30_000);
+  if (res.status === 400 || res.status === 404) {
+    const j: any = await res.json().catch(() => ({}));
+    const m = j?.error?.message || j?.message || "";
+    return { ok: false, erro: `a Meta aceitou a chave, mas recusou o modelo "${c.modelo}"${m ? ` (${m})` : ""}: confira o nome do modelo (ex.: muse-spark-1.3)` };
+  }
+  return ler(res);
+}

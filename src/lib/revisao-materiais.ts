@@ -432,3 +432,21 @@ Como responder:
 ${p.temAnexoNovo ? "- A equipe anexou um arquivo nesta mensagem: analise-o considerando a sala.\n" : ""}- Quando um item pendente da memória da sala estiver resolvido, diga claramente "resolvido"; quem marca como conferido é a equipe.
 - Responda em texto simples, sem JSON.`;
 }
+
+// ------------------------------------------------------------------ Muse: chave da Meta ou da OpenRouter
+
+export const BASE_MUSE_META = "https://api.meta.ai/v1";
+
+/**
+ * O Muse aceita dois tipos de chave: da OpenRouter ("sk-or-…") ou da própria Meta (Meta Model API, ex.: "LLM_…").
+ * Cada uma vai para o seu endereço e com o nome de modelo que o serviço usa (a Meta não usa o prefixo "meta/").
+ */
+export function destinoMuse(chave: string, modelo: string | null | undefined, baseMeta = BASE_MUSE_META): {
+  fonte: "openrouter" | "meta"; url: string; modelo: string; quem: string; recebeVideo: boolean;
+} {
+  const m = String(modelo ?? "").trim() || "muse-spark-1.3";
+  if (/^sk-or-/i.test(String(chave ?? "").trim())) {
+    return { fonte: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", modelo: m.includes("/") ? m : `meta/${m}`, quem: "a OpenRouter (Muse)", recebeVideo: true };
+  }
+  return { fonte: "meta", url: `${baseMeta.replace(/\/+$/, "")}/chat/completions`, modelo: m.replace(/^meta\//i, ""), quem: "a Meta (Muse)", recebeVideo: false };
+}

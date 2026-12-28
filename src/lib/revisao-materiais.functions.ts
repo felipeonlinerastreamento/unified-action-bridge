@@ -107,7 +107,7 @@ export const integracaoRevisao = createServerFn({ method: "POST" })
       testadoEm,
       claude: { configurado: c.claude, modelo: "Claude (chave do sistema)", origem: c.claude ? "ambiente" : null, conectado: c.claude && tc.ok, erro: tc.erro },
       chatgpt: c.openai ? { configurado: true, modelo: c.openai.modelo, origem: c.openai.origem, conectado: to.ok, erro: to.erro } : { configurado: false, modelo: MODELO_OPENAI_PADRAO, origem: null, conectado: false, erro: null },
-      muse: c.muse ? { configurado: true, modelo: c.muse.modelo, origem: c.muse.origem, conectado: tm.ok, erro: tm.erro } : { configurado: false, modelo: MODELO_MUSE_PADRAO, origem: null, conectado: false, erro: null },
+      muse: c.muse ? { configurado: true, modelo: c.muse.modelo, fonte: c.muse.fonte === "meta" ? "chave da Meta" : "chave da OpenRouter", origem: c.muse.origem, conectado: tm.ok, erro: tm.erro } : { configurado: false, modelo: MODELO_MUSE_PADRAO, origem: null, conectado: false, erro: null },
       manus: c.manus ? { configurado: true, modelo: c.manus.perfil, origem: c.manus.origem, conectado: tma.ok, erro: tma.erro } : { configurado: false, modelo: PERFIL_MANUS_PADRAO, origem: null, conectado: false, erro: null },
     };
   });

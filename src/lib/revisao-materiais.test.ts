@@ -207,3 +207,17 @@ describe("salas", () => {
     expect(pedidoConversa({ provedor: "claude", titulo: "a", participantes: ["claude"], pendencias: [], temAnexoNovo: false, sala: { nome: "S1", descricao: "Só azul" } })).toContain("Sala (projeto): S1");
   });
 });
+
+import { destinoMuse } from "./revisao-materiais";
+
+describe("Muse: chave da Meta ou da OpenRouter", () => {
+  test("chave da OpenRouter vai para a OpenRouter com meta/ no modelo", () => {
+    expect(destinoMuse("sk-or-v1-abc", "muse-spark-1.3")).toMatchObject({ fonte: "openrouter", modelo: "meta/muse-spark-1.3", recebeVideo: true });
+    expect(destinoMuse("sk-or-v1-abc", "meta/muse-spark-1.3").url).toBe("https://openrouter.ai/api/v1/chat/completions");
+  });
+  test("chave da Meta vai para a API da Meta, sem o prefixo", () => {
+    const d = destinoMuse("LLM_123abc", "meta/muse-spark-1.3");
+    expect(d).toMatchObject({ fonte: "meta", url: "https://api.meta.ai/v1/chat/completions", modelo: "muse-spark-1.3", recebeVideo: false });
+    expect(destinoMuse("LLM_1", "", "https://x.y/v1/").url).toBe("https://x.y/v1/chat/completions");
+  });
+});
