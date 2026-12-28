@@ -18,6 +18,9 @@ export type ArquivoCatalogo = {
   url: string;
 };
 
+/** Observação de um arquivo (migração 0183), da equipe ou de um técnico pelo app. */
+export type ObservacaoArquivo = { id: string; arquivo_id: string; texto: string; autor: string | null; em: string };
+
 async function adminDb(): Promise<any> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 }
@@ -48,7 +51,7 @@ export function linkConfere(fileId: string, expira: string | null, t: string | n
 const cacheDrive = new Map<string, { em: number; arquivos: Omit<ArquivoCatalogo, "url">[] }>();
 
 /** Arquivos de um catálogo: da pasta do Drive (até 2 níveis de subpasta, guardado 5 min) e os anexos do sistema. */
-export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos: ArquivoCatalogo[]; avisoDrive: string | null }> {
+export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos: ArquivoCatalogo[]; avisoDrive: string | null; observacoes: ObservacaoArquivo[] }> {
   const db = await adminDb();
   const { data: c, error } = await db.from("instalacao_catalogos").select("id, drive_id").eq("id", catalogoId).maybeSingle();
   if (error) throw new Error(error.message);
@@ -81,7 +84,11 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(a.path, VALIDADE_S);
     if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: a.enviado_por ? `Enviado por ${a.enviado_por}` : "", url: s.signedUrl });
   }
-  return { arquivos, avisoDrive };
+  const { data: obs, error: erroObs } = await db.from("instalacao_observacoes")
+    .select("id, arquivo_id, texto, autor_nome, created_at").eq("catalogo_id", catalogoId).order("created_at");
+  if (erroObs) console.error("[instalacao-observacoes]", erroObs.message);
+  const observacoes = ((obs ?? []) as any[]).map((o) => ({ id: o.id, arquivo_id: o.arquivo_id, texto: o.texto, autor: o.autor_nome, em: o.created_at }));
+  return { arquivos, avisoDrive, observacoes };
 }
 
 // ---------------------------------------------------------------- Envio pelo app do técnico
@@ -102,6 +109,22 @@ export async function criarCatalogoDoApp(b: Record<string, unknown>): Promise<{ 
     .insert({ ...r.catalogo, origem: "app", enviado_por: enviadoPor, created_by: null }).select("id").single();
   if (error) throw new Error(error.message);
   return { id: data.id, existente: false, titulo: r.catalogo.titulo };
+}
+
+/** Observação escrita pelo técnico no app, em um arquivo que está no catálogo. */
+export async function observarArquivoApp(catalogoId: string, arquivoId: string, texto: unknown, tecnico: string | null): Promise<{ id: string }> {
+  const { textoObservacao } = await import("@/lib/instalacao");
+  const r = textoObservacao(texto);
+  if (r.erro) throw new Error(r.erro);
+  const { arquivos } = await arquivosDoCatalogo(catalogoId);
+  const arquivo = arquivos.find((a) => a.id === arquivoId);
+  if (!arquivo) throw new Error("Arquivo não encontrado neste catálogo.");
+  const db = await adminDb();
+  const { data, error } = await db.from("instalacao_observacoes")
+    .insert({ catalogo_id: catalogoId, arquivo_id: arquivo.id, arquivo_nome: arquivo.nome, texto: r.texto, origem: "app", autor_nome: tecnico?.trim().slice(0, 120) || null, created_by: null })
+    .select("id").single();
+  if (error) throw new Error(error.message);
+  return { id: data.id };
 }
 
 /** Endereço para o app enviar uma foto/vídeo direto ao armazenamento (o arquivo não passa pelo servidor). */

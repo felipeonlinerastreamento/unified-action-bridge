@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { caminhoAnexo, TAMANHO_MAXIMO_ANEXO, tamanhoTexto } from "@/lib/instalacao";
+import { ObservacoesArquivo } from "./observacoes-arquivo";
 
 const db = supabase as any;
 const BUCKET = "instalacao";
@@ -119,7 +120,8 @@ export function AnexosInstalacao({ dono, id, podeExcluirTudo }: { dono: Dono; id
             const imagem = (a.tipo ?? "").startsWith("image/");
             const pode = podeExcluirTudo || a.created_by === user?.id;
             return (
-              <li key={a.id} className="flex items-center gap-2 rounded border px-2 py-1 text-sm">
+              <li key={a.id} className="rounded border px-2 py-1 text-sm">
+                <div className="flex items-center gap-2">
                 {imagem ? <ImageIcon className="h-4 w-4 text-muted-foreground" /> : <FileText className="h-4 w-4 text-muted-foreground" />}
                 <button type="button" className="truncate text-left hover:underline flex-1" onClick={() => abrir(a)} title="Abrir">{a.nome}</button>
                 <span className="text-xs text-muted-foreground">{tamanhoTexto(a.tamanho)}</span>
@@ -131,6 +133,8 @@ export function AnexosInstalacao({ dono, id, podeExcluirTudo }: { dono: Dono; id
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>
                 )}
+                </div>
+                {dono === "catalogos" && <ObservacoesArquivo catalogoId={id} arquivoId={a.id} arquivoNome={a.nome} podeExcluirTudo={podeExcluirTudo} />}
               </li>
             );
           })}

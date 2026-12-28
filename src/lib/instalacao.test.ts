@@ -2,7 +2,7 @@ import { describe, it as test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   alternarInformacao, caminhoAnexo, catalogoDoApp, catalogoExistente, catalogosDoEquipamento, erroArquivoApp, descricaoMaquina, hojeSaoPaulo, informacoesTexto,
-  limparTextos, resumoCan, rotuloTipo, tamanhoTexto, validarCatalogo, validarRegistro, type RegistroInstalacao,
+  limparTextos, resumoCan, rotuloTipo, tamanhoTexto, textoObservacao, validarCatalogo, validarRegistro, type RegistroInstalacao,
 } from "./instalacao";
 
 const base: RegistroInstalacao = {
@@ -217,6 +217,13 @@ describe("catálogo enviado pelo app do técnico", () => {
     assert.match(erroArquivoApp("application/zip", 10) ?? "", /foto, vídeo ou PDF/);
     assert.match(erroArquivoApp("video/mp4", 101 * 1024 * 1024) ?? "", /100 MB/);
     assert.match(erroArquivoApp("image/png", 0) ?? "", /vazio/);
+  });
+  test("observação do arquivo: tira espaços, recusa vazia e longa demais", () => {
+    assert.deepEqual(textoObservacao("  fio azul é CAN L  "), { erro: null, texto: "fio azul é CAN L" });
+    assert.match(textoObservacao("   ").erro ?? "", /Escreva/);
+    assert.match(textoObservacao(undefined).erro ?? "", /Escreva/);
+    assert.equal(textoObservacao("a".repeat(2000)).erro, null);
+    assert.match(textoObservacao("a".repeat(2001)).erro ?? "", /2000/);
   });
   test("envio do mesmo modelo entra no catálogo que já existe (CAT = Caterpillar, sem diferenciar espaço)", () => {
     const lista = [
