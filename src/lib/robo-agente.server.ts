@@ -11,7 +11,7 @@
  */
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { assinarComoResponsavel } from "@/lib/bot-aprendizado";
+import { assinarComoResponsavel, nomeDaEmpresa } from "@/lib/bot-aprendizado";
 import { assignIfNeeded, operatorNameFor } from "@/lib/bot-auto-reply.server";
 import { iaComFerramentas, iaFerramentasDisponivel } from "@/lib/ia.server";
 import {
