@@ -79,6 +79,8 @@ export type EstadoAgente = {
   pediu_texto_em?: string | null;
   /** Mensagem urgente do cliente (ex.: alarme disparou) que já gerou alerta à equipe. */
   alerta_urgente_de?: string | null;
+  /** Aviso de roubo do cliente que já foi mandado para quem acompanha todo roubo (`roubo_avisar_user_ids`). */
+  alerta_roubo_de?: string | null;
   /** Empresa que o cliente informou pelo CNPJ nesta conversa (telefone fora do cadastro), 23/12. */
   cliente_cnpj?: { empresa_id: string; em: string } | null;
   /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
@@ -367,12 +369,60 @@ export function pedidoSobreRobo(mensagens: MensagemConversa[]): "oferta" | "tran
 
 // ---------- Pedidos urgentes (alarme, roubo) sem resposta ----------
 
-const URGENTE = /\b(alarme\w*|sirene|panico|roub\w*|furt\w*|assalt\w*|sequestr\w*)\b/;
+const URGENTE = /\b(alarme\w*|sirene|panico)\b/;
+
+const VEICULO = "(?:carros?|motos?|motocas?|motociclet\\w*|bikes?|veicul\\w*|vehicul\\w*|caminhao|caminhoes|caminhone\\w*|camion\\w*|camionet\\w*|carretas?|vans?|onibus|tratore?s?|maquinas?|retro\\w*|reboques?|frota|auto|coche)";
+const DO_CLIENTE = "(?:(?:o|a|os|as|um|uma|el|la|los|las|meu|minha|meus|minhas|mi|nosso|nossa|nossos|nossas|nuestr[oa]|esse|essa|este|esta|dele|dela|do|da|de|seu|sua|cliente|embora) ){0,3}";
+const LUGAR_COMUM = "(?:oficina|manutencao|revisao|conserto|garagem|base|patio|loja|mecanic\\w*|concessionaria|lavar|lavagem|vistoria|instalar|instalacao|borracharia|abastecer|local|voces|ai)";
+const DA_TELA = "(?:mapa|aplicativo|app|sistema|plataforma|rastre\\w*|tela|lista|site|painel|relatorio|cadastro|login)";
+
+/** Roubo e furto, em português e espanhol, com os erros comuns de digitação ("roubaro", "robaram", "asalto"). */
+const ROUBO = new RegExp(
+  "\\b(?:" + [
+    "r+oub\\w*",
+    "r+[ou]b(?:ar|aram|aran|arao|aro|aron|ado|ada|ados|adas|ou|am|ando)", // "robô", "Roberto" e "Robson" ficam de fora
+    "f(?:ur|ul|u)t(?:o|os|ar|ad[oa]s?|aram|aran|aro|arao|aron|ou)",
+    "hurt(?:o|os|ar|ad[oa]s?|aron|aram|ou)",
+    "as+aut(?:o|os|ar|ad[oa]s?|aram|aro|ou)",
+    "as+alt(?:o|os|ar|ad[oa]s?|ante?s?|aram|aran|aro|arao|aron|ou)",
+    "se[qc]uestr\\w*",
+    "ladrao|ladroes|ladron(?:es)?|bandid[oa]s?",
+    "arromb(?:ar|aram|aro|ado|ada|ou)",
+    "render?am (?:o|a|os|as|meu|nosso)? ?(?:motorista|motoboy|funcionari\\w*|condutor|ajudante)",
+    `(?:levaram|levaro|levaran|levarao|llevaron|tomaram|tomaro) ${DO_CLIENTE}${VEICULO}(?! (?:\\w+ ){0,2}(?:para|pra|pro|na|no|ao|ate) (?:\\w+ ){0,2}${LUGAR_COMUM}\\b)`,
+    `(?:sumiu|sumiram|desapareceu|desapareceram|fugiu|fugiram) com ${DO_CLIENTE}${VEICULO}`,
+    `${VEICULO} (?:\\w+ ){0,2}(?:sumiu|sumiram|sumid[oa]s?|desapareceu|desapareceram|desaparecid[oa]s?)(?! (?:\\w+ ){0,2}${DA_TELA}\\b)`,
+  ].join("|") + ")\\b",
+);
+
+/** Quem pergunta do produto ou de uma hipótese ("vacina anti furto", "caso seja roubado") não foi roubado. */
+const SO_PERGUNTA = [
+  /\b(?:ant[ie]?|contra|evitar?|prevenir|prevencao(?: de| ao?| contra)?) ?(?:o |a |os )?(?:furto|roubo|assalto)s?(?: (?:e|ou|a) (?:furto|roubo|assalto)s?)?\b/g,
+  /\b(?:em|no|nos|para|pra) casos? (?:de|que) (?:\w+ ){0,3}?(?:furt|roub|assalt)\w*(?: (?:e|ou) (?:furt|roub|assalt)\w*)?/g,
+  /\b(?:caso|se) (?:\w+ ){0,4}?(?:for|fosse|forem|seja|sejam|ser) (?:furt|roub|assalt)\w*(?: (?:e|ou) (?:furt|roub|assalt)\w*)?/g,
+  /\bnao (?:foi|e|era|houve|teve) (?:um |uma |caso de )?(?:furt|roub|assalt)\w*/g,
+];
+
+/** O cliente está avisando de um roubo ou furto (e não perguntando do produto)? */
+export function avisoDeRoubo(texto: string): boolean {
+  const n = SO_PERGUNTA.reduce((t, r) => t.replace(r, " , "), normalizarConfirmacao(String(texto ?? "")));
+  return ROUBO.test(n);
+}
 
 /** Mensagem do cliente que pede atenção imediata (alarme disparou, roubo, botão de pânico). */
 export function pedidoUrgente(texto: string): boolean {
-  return URGENTE.test(normalizarConfirmacao(String(texto ?? "")));
+  return URGENTE.test(normalizarConfirmacao(String(texto ?? ""))) || avisoDeRoubo(texto);
 }
+
+/**
+ * Pedaços de palavra para o banco achar as mensagens que podem ser urgentes; quem decide é
+ * `pedidoUrgente`. Palavra nova em ROUBO ou URGENTE precisa de um pedaço aqui (o teste confere).
+ */
+export const PEDACOS_URGENTES = [
+  "alarme", "sirene", "panico", "pânico", "roub", "robar", "robad", "robou", "roband", "robam", "rubar", "rubad", "rubou",
+  "furt", "fult", "futar", "futad", "hurt", "assal", "asal", "assau", "asau", "uestr", "ladr", "bandid",
+  "arromb", "render", "levar", "tomar", "sumi", "desapare", "fugi",
+];
 
 /** Resposta de verdade da equipe (não conta robô, nota interna nem aviso automático do canal). */
 export function respostaDaEquipe(m: MensagemConversa): boolean {
@@ -392,6 +442,28 @@ export function urgenteSemResposta(mensagens: MensagemConversa[], agora: Date, m
   if (lista.some((m) => m.created_at > ultima.created_at && respostaDaEquipe(m))) return null;
   if (agora.getTime() - Date.parse(ultima.created_at) < minutos * 60_000) return null;
   return ultima.created_at;
+}
+
+/** Aviso de ausência ou de encerramento, mandado pelo celular ou pelo sistema: não é a equipe respondendo. */
+const AUSENCIA = /\b(?:fora do (?:nosso )?horario|estamos offline|atendimento foi (?:finalizado|encerrado))\b/;
+
+/**
+ * Aviso de roubo sem resposta da equipe há `minutos` ou mais (qualquer hora do dia): devolve o horário
+ * da mensagem. Mais rígido que `urgenteSemResposta`: aviso de ausência também não conta como resposta.
+ */
+export function rouboSemResposta(mensagens: MensagemConversa[], agora: Date, minutos: number): string | null {
+  const lista = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const ultima = lista.filter((m) => !m.from_me && avisoDeRoubo(String(m.transcricao || m.text || ""))).pop();
+  if (!ultima) return null;
+  const respondeu = lista.some((m) => m.created_at > ultima.created_at && respostaDaEquipe(m)
+    && !AUSENCIA.test(normalizarConfirmacao(String(m.text ?? ""))));
+  if (respondeu || agora.getTime() - Date.parse(ultima.created_at) < minutos * 60_000) return null;
+  return ultima.created_at;
+}
+
+/** Quem acompanha todo roubo, além da equipe (configuração `roubo_avisar_user_ids`; vazia = ninguém). */
+export function destinosDoRoubo(lista: unknown): string[] {
+  return [...new Set(Array.isArray(lista) ? lista.filter((u) => typeof u === "string" && u) as string[] : [])];
 }
 
 /**
