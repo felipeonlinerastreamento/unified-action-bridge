@@ -24,9 +24,11 @@ import { registrarSolicitacaoServico, validarEnderecoServico } from "@/lib/solic
 import { RecuperarPlaca, useAcessoRecuperacao, useSituacaoRecuperacoes } from "@/components/configurador/recuperar-placa";
 import { chavePlacaRecuperacao, procedimentosComTentativa } from "@/lib/recuperacao";
 import {
-  NOMES_SOLICITACAO, precisaEquipamento, procedimentosIniciais, validarSolicitacao,
+  NOMES_SOLICITACAO, normalizarPlacas, precisaEquipamento, procedimentosIniciais, separarPlacas, temItensLaboratorio, validarSolicitacao,
   type DadosSolicitacao, type Procedimento, type TipoSolicitacao,
 } from "@/lib/solicitacao-servico";
+
+const hojeSP = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, channelId, companyId, clientName, contactName, contactPhone, placas, onClose, onDone }: {
   tipo: TipoSolicitacao | null; termo?: { key: string; label: string } | null; chatId: string; channelId?: string | null; companyId?: string | null; clientName?: string | null;
@@ -51,12 +53,14 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
   const [buscandoExtra, setBuscandoExtra] = useState(false);
   const limpa = (p: string) => p.toUpperCase().replace(/[^A-Z0-9]/g, "");
   const extras = d.placasExtras ?? [];
-  const adicionarExtra = async (bruta: string) => {
+  const adicionarExtra = async (bruta: string, principal?: string): Promise<void> => {
+    const varias = separarPlacas(bruta);
+    if (varias.length > 1) { for (const p of varias) await adicionarExtra(p, principal); setNovaExtra(""); return; }
     const placa = limpa(bruta);
     setAvisoExtra("");
     if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa)) { setAvisoExtra("Placa inválida (AAA1111 ou AAA1A11)."); return; }
-    if (placa === limpa(d.placa) || extras.includes(placa)) { setAvisoExtra("Essa placa já está na solicitação."); return; }
-    setD((x) => ({ ...x, placasExtras: [...(x.placasExtras ?? []), placa] }));
+    if ((principal != null ? [limpa(principal)] : separarPlacas(d.placa)).includes(placa) || extras.includes(placa)) { setAvisoExtra("Essa placa já está na solicitação."); return; }
+    setD((x) => (x.placasExtras ?? []).includes(placa) ? x : ({ ...x, placasExtras: [...(x.placasExtras ?? []), placa] }));
     setNovaExtra("");
     if (!comEquipamento) return;
     // Manutenção/retirada: traz o equipamento da placa e junta aos IDs.
@@ -147,7 +151,15 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
   const faltam = validarSolicitacao(tipo, d);
   const comEquipamento = precisaEquipamento(tipo);
 
-  const usarPlaca = async (placa: string, validar = false) => {
+  const usarPlaca = async (texto: string, validar = false): Promise<void> => {
+    const varias = separarPlacas(texto);
+    if (varias.length > 1) {
+      const [primeira, ...resto] = varias;
+      set({ placa: primeira });
+      for (const p of resto) if (!extras.includes(p)) await adicionarExtra(p, primeira);
+      return usarPlaca(primeira, validar);
+    }
+    const placa = texto;
     set({ placa });
     setAvisoPlaca("");
     setEquipsDaPlaca([]);
@@ -200,7 +212,7 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
     try {
       const r = await registrar({ data: {
         chatId, channelId: channelId ?? null, companyId: companyId ?? null, clientName: clientName ?? "",
-        contactName: contactName ?? "", contactPhone: contactPhone ?? "", tipo, termType: termo?.key, dados: d as any,
+        contactName: contactName ?? "", contactPhone: contactPhone ?? "", tipo, termType: termo?.key, dados: normalizarPlacas(d) as any,
       } });
       if (r.enviado.length) toast.success(`Protocolo #${String(r.protocolo).padStart(5, "0")}: termo enviado ao cliente e chamado no Agendamento.`);
       else toast.warning(`Protocolo #${String(r.protocolo).padStart(5, "0")} registrado, mas o termo não foi enviado. Veja o sussurro na conversa.`);
@@ -327,7 +339,14 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
                   setNovaQtd(1);
                 }}><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
               </div>
-              <p className="text-xs text-muted-foreground">O chamado entra também na fila do Laboratório com estes itens. Disponibilidade: Estoque › Disponibilidade Física.</p>
+              {temItensLaboratorio(tipo, d) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Label htmlFor="data-liberacao-lab" className="text-sm">Data de liberação no Laboratório *</Label>
+                  <Input id="data-liberacao-lab" type="date" className="h-8 w-44" min={hojeSP()} value={d.dataLiberacao ?? ""}
+                    onChange={(e) => set({ dataLiberacao: e.target.value || undefined })} />
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">O chamado entra também na fila do Laboratório com estes itens{d.dataLiberacao ? `, para liberar até ${d.dataLiberacao.split("-").reverse().join("/")}` : ""}. Disponibilidade: Estoque › Disponibilidade Física.</p>
             </section>
           )}
 
@@ -345,11 +364,13 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
             <div className="flex gap-2">
               <Input value={d.placa} onChange={(e) => set({ placa: e.target.value.toUpperCase() })}
                 onKeyDown={(e) => { if (e.key === "Enter" && d.placa) { e.preventDefault(); void usarPlaca(d.placa, true); } }}
-                placeholder="ABC1D23" maxLength={8} className="font-mono" />
+                onBlur={() => { if (separarPlacas(d.placa).length > 1) void usarPlaca(d.placa); }}
+                placeholder="ABC1D23; DEF4G56" maxLength={300} className="font-mono" />
               <Button type="button" variant="outline" onClick={() => void usarPlaca(d.placa, true)} disabled={buscando || !d.placa.trim()}>
                 {buscando ? <Loader2 className="h-4 w-4 animate-spin" /> : "Validar placa"}
               </Button>
             </div>
+            <p className="text-xs text-muted-foreground">Mais de uma placa no mesmo termo? Separe por ponto e vírgula ( ; ), ex.: ABC1D23; DEF4G56; GHI7J89.</p>
             {avisoPlaca && <p className="text-xs text-muted-foreground">{avisoPlaca}</p>}
             <div className="space-y-1 pt-1">
               <Label className="text-xs">Outras placas do agendamento{extras.length ? ` (${extras.length + 1} no total)` : ""}</Label>
@@ -366,7 +387,7 @@ export function SolicitacaoServicoDialog({ tipo: tipoInicial, termo, chatId, cha
               <div className="flex gap-2">
                 <Input value={novaExtra} onChange={(e) => setNovaExtra(e.target.value.toUpperCase())}
                   onKeyDown={(e) => { if (e.key === "Enter" && novaExtra.trim()) { e.preventDefault(); void adicionarExtra(novaExtra); } }}
-                  placeholder="Outra placa" maxLength={8} className="h-8 font-mono" />
+                  placeholder="Outra placa (ou várias com ;)" maxLength={300} className="h-8 font-mono" />
                 <Button type="button" size="sm" variant="outline" onClick={() => void adicionarExtra(novaExtra)} disabled={buscandoExtra || !novaExtra.trim()}>
                   {buscandoExtra ? <Loader2 className="h-4 w-4 animate-spin" /> : "Adicionar placa"}
                 </Button>
