@@ -359,6 +359,22 @@ export function idsDoCadastro(...valores: Array<string | null | undefined>): str
   return out;
 }
 
+/**
+ * Final do ID que o técnico pode digitar no lugar do número completo (J-R11/J-R12: "202608-00190-0065110" → "065110"):
+ * só dígitos, 6 ou mais. null quando o texto não serve como final.
+ */
+export function finalDoId(id: string | null | undefined): string | null {
+  const t = String(id ?? "").trim();
+  return /^\d{6,}$/.test(t) ? t : null;
+}
+
+/** Equipamento cujo ID completo (com traços) termina com o final digitado; dois ou mais IDs diferentes = repetido, sem escolher. */
+export function escolherPeloFinal<T extends { equipamento: string | null }>(linhas: T[], final: string): { achado: T | null; repetido: boolean } {
+  const certos = linhas.filter((l) => /-\d+$/.test(l.equipamento ?? "") && l.equipamento!.split("-").pop()!.endsWith(final));
+  const ids = new Set(certos.map((l) => l.equipamento));
+  return { achado: ids.size === 1 ? certos[0] : null, repetido: ids.size > 1 };
+}
+
 /** Modelos de câmera conhecidos (para achar a câmera da placa no GSystem). */
 export function ehCamera(modelo: string | null | undefined): boolean {
   return /(^|[^a-z])(jc4\d\d|jc181|g40|dashcam|c[aâ]mera|mdvr|ad\s?plus)/i.test(String(modelo ?? ""));

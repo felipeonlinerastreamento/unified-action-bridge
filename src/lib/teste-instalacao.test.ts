@@ -253,3 +253,22 @@ describe("posição de GPS para o app do técnico", () => {
     expect(gpsDoRegistro({ lat: 0, lng: 0 })?.lat).toBe(0);
   });
 });
+
+import { escolherPeloFinal, finalDoId } from "@/lib/teste-instalacao";
+
+describe("ID pelo final do número", () => {
+  const linhas = [{ equipamento: "202608-00190-0065110" }, { equipamento: "202411-00045-0000559" }, { equipamento: "865209072065110" }];
+  test("aceita 6 ou mais dígitos, só números", () => {
+    expect(finalDoId("065110")).toBe("065110");
+    expect(finalDoId("0065110")).toBe("0065110");
+    expect(finalDoId("65110")).toBe(null);
+    expect(finalDoId("CG065110")).toBe(null);
+  });
+  test("acha o J-R12 pelo final e ignora ID sem traço", () => {
+    expect(escolherPeloFinal(linhas, "065110")).toEqual({ achado: linhas[0], repetido: false });
+    expect(escolherPeloFinal(linhas, "999999")).toEqual({ achado: null, repetido: false });
+  });
+  test("final repetido não escolhe", () => {
+    expect(escolherPeloFinal([...linhas, { equipamento: "202609-00200-0065110" }], "065110")).toEqual({ achado: null, repetido: true });
+  });
+});
