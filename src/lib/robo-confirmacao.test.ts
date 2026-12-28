@@ -31,7 +31,7 @@ describe("clienteSoConfirmou", () => {
   });
 });
 
-import { ajustarMaiusculas, cortesia, ehAgradecimento, fechamentoDoCliente, jaAgradeceu, pedidoUrgente, urgenteSemResposta } from "./robo-agente";
+import { ajustarMaiusculas, avisoDeRoubo, cortesia, destinosDoRoubo, ehAgradecimento, fechamentoDoCliente, jaAgradeceu, PEDACOS_URGENTES, pedidoUrgente, rouboSemResposta, urgenteSemResposta } from "./robo-agente";
 
 describe("agradecimentos", () => {
   test("frase longa de agradecimento conta", () => {
@@ -87,5 +87,59 @@ describe("pedido urgente sem resposta", () => {
     expect(urgenteSemResposta([msg(false, "Alarme disparou", 0), msg(true, "Vou verificar", 2)], agora, 10)).toBe(null);
     expect(urgenteSemResposta([msg(false, "Alarme disparou", 55)], agora, 10)).toBe(null);
     expect(urgenteSemResposta([msg(false, "Alarme disparou", 0), msg(true, "Verificando", 1, { is_bot_message: true })], agora, 10)).toBe(msg(false, "", 0).created_at);
+  });
+});
+
+describe("aviso de roubo", () => {
+  const avisos = [
+    "Robaron a moto", "Meu carro foi roubado", "e acabou de ser roubado", "foi roubo", "roubaro minha moto", "robaram o caminhão", "rroubaram meu carro", "Rubaram a moto",
+    "me robaron el camion", "hurtaron mi moto", "Furtaram a carreta essa noite", "fultaram minha moto", "futaram o carro", "sofri um assalto", "asaltaron al chofer", "assautaram o motorista", "sequestraram o motorista",
+    "Levaram minha moto agora", "levaro o carro do cliente", "Se llevaron la moto", "tomaram meu carro", "o ladrão está com a moto", "Renderam o motorista", "arrombaram o caminhão",
+    "a pessoa não pagou e sumiu com a moto", "Esse carro está sumido", "minha moto sumiu", "[áudio] oi, boa tarde, então, roubaram o carro aqui na porta da firma", "Não foi furto, foi roubo",
+  ];
+  const outros = [
+    "O robô respondeu errado", "Falei com o Roberto e com o Robson", "Vacina anti furto pra moto", "Preciso fazer vacina ant furto em 10 veículos", "Gostaria de saber sobre o antifurto", "como funciona o anti furto e roubo",
+    "qual número ligar caso o carro seja furtado ou roubado", "se fosse roubado como eu iria fazer com o veículo", "No caso de roubo não conseguimos localizar?", "Em caso de furto ou roubo o atendimento é 24h", "não foi roubo",
+    "A placa sumiu", "O carro sumiu do mapa", "o veículo sumiu da plataforma", "o nome do motorista desapareceu", "sumiram com o nome do motorista", "Levaram o carro para a oficina", "o funcionário levou a moto para revisão",
+    "esse carro levou 3 multas", "boletim de medição", "Trabalho amanhã com a Roberta", "vou retomar a rota", "Boa tarde, preciso do boleto",
+  ];
+  test("reconhece em português e espanhol, com erro de digitação e áudio transcrito", () => {
+    expect(avisos.filter((t) => !avisoDeRoubo(t) || !pedidoUrgente(t))).toEqual([]);
+  });
+  test("não confunde com pergunta do produto, hipótese, robô ou nome de pessoa", () => {
+    expect(outros.filter((t) => avisoDeRoubo(t))).toEqual([]);
+  });
+  test("a busca no banco acha todo aviso que a regra reconhece", () => {
+    const urgentes = [...avisos, "Alarme disparou", "a sirene tocou", "apertei o pânico"];
+    expect(urgentes.filter((t) => !PEDACOS_URGENTES.some((p) => t.toLowerCase().includes(p)))).toEqual([]);
+  });
+});
+
+describe("roubo sem resposta (aviso para quem acompanha)", () => {
+  const agora = new Date(Date.UTC(2026, 11, 14, 13, 0));
+  const roubo = msg(false, "Robaron a moto", 0);
+  test("avisa depois do prazo, mesmo com dezenas de mensagens depois", () => {
+    const ois = Array.from({ length: 45 }, (_, i) => msg(false, "Oi", 1 + i / 10));
+    expect(rouboSemResposta([roubo, ...ois], agora, 10)).toBe(roubo.created_at);
+  });
+  test("aviso de ausência, robô e nota interna não contam como resposta da equipe", () => {
+    const ausencia = msg(true, "Olá! Tudo bem? 😊\nNo momento estamos fora do nosso horário de atendimento.", 1);
+    const robo = msg(true, "Boa noite! Em que posso ajudar?", 1, { is_bot_message: true });
+    const nota = msg(true, "O robô entrou sozinho", 2, { is_whisper: true });
+    expect(rouboSemResposta([roubo, ausencia, robo, nota], agora, 10)).toBe(roubo.created_at);
+  });
+  test("vale de madrugada", () => {
+    const m = { ...roubo, created_at: "2026-12-14T06:00:00.000Z" };
+    expect(rouboSemResposta([m], new Date("2026-12-14T06:11:00.000Z"), 10)).toBe(m.created_at);
+  });
+  test("não avisa se a equipe respondeu, no prazo ou em alarme sem roubo", () => {
+    expect(rouboSemResposta([roubo, msg(true, "Vou verificar", 3)], agora, 10)).toBe(null);
+    expect(rouboSemResposta([msg(false, "Robaron a moto", 55)], agora, 10)).toBe(null);
+    expect(rouboSemResposta([msg(false, "Alarme disparou", 0)], agora, 10)).toBe(null);
+  });
+  test("lista vazia ou ausente não avisa ninguém", () => {
+    expect(destinosDoRoubo(null)).toEqual([]);
+    expect(destinosDoRoubo([])).toEqual([]);
+    expect(destinosDoRoubo(["a", "a", "b"])).toEqual(["a", "b"]);
   });
 });
