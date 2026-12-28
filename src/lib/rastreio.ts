@@ -78,7 +78,11 @@ const CAMPOS = {
 };
 
 /** Data das APIs: ISO (sem fuso = horário de Brasília), "/Date(ms)/", epoch em segundos ou ms. */
-export function lerData(v: unknown): string | null {
+/**
+ * Data de uma plataforma em ISO (UTC). Sem fuso no texto: `fusoSemZona` diz qual é (Systemsat manda hora de
+ * Brasília, -03:00; a API da YUV manda UTC sem o "Z", então ela usa "Z").
+ */
+export function lerData(v: unknown, fusoSemZona: "-03:00" | "Z" = "-03:00"): string | null {
   if (v === undefined || v === null || v === "") return null;
   if (v instanceof Date) return isNaN(v.getTime()) ? null : v.toISOString();
   if (typeof v === "number") {
@@ -93,11 +97,11 @@ export function lerData(v: unknown): string | null {
   const br = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[\sT]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
   if (br) {
     const [, d, m, a, h = "0", mi = "0", se = "0"] = br;
-    return lerData(`${a}-${m.padStart(2, "0")}-${d.padStart(2, "0")}T${h.padStart(2, "0")}:${mi}:${se.padStart(2, "0")}`);
+    return lerData(`${a}-${m.padStart(2, "0")}-${d.padStart(2, "0")}T${h.padStart(2, "0")}:${mi}:${se.padStart(2, "0")}`, fusoSemZona);
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
     const semFuso = !/(Z|[+-]\d{2}:?\d{2})$/i.test(s) && /T|\s\d/.test(s);
-    const iso = semFuso ? `${s.replace(" ", "T")}-03:00` : s;
+    const iso = semFuso ? `${s.replace(" ", "T")}${fusoSemZona}` : s;
     const d = new Date(iso);
     if (s.startsWith("0001-")) return null; // "data mínima" do .NET = nunca comunicou
     return isNaN(d.getTime()) ? null : d.toISOString();
@@ -144,7 +148,8 @@ export function normalizarPosicao(plataforma: Plataforma, raw: unknown): Posicao
   const txt = (v: unknown) => (v === undefined || v === null ? "" : typeof v === "object" ? "" : String(v).trim());
   const identificador = txt(pegar(raw, CAMPOS.placa));
   const equipamento = txt(pegar(raw, CAMPOS.equipamento));
-  const ultimaPosicao = lerData(pegar(raw, CAMPOS.ultimaPosicao));
+  const fuso = plataforma === "yuv" ? "Z" : "-03:00";
+  const ultimaPosicao = lerData(pegar(raw, CAMPOS.ultimaPosicao), fuso);
   const tensaoBruta = pegar(raw, CAMPOS.tensao);
   return {
     plataforma,
@@ -152,7 +157,7 @@ export function normalizarPosicao(plataforma: Plataforma, raw: unknown): Posicao
     placa: identificador ? extrairPlaca(identificador).replace(/-/g, "") || identificador : "",
     identificador,
     cliente: txt(pegar(raw, CAMPOS.cliente)),
-    ultimaComunicacao: lerData(pegar(raw, CAMPOS.ultimaComunicacao)) ?? ultimaPosicao,
+    ultimaComunicacao: lerData(pegar(raw, CAMPOS.ultimaComunicacao), fuso) ?? ultimaPosicao,
     ultimaPosicao,
     ignicao: lerIgnicao(pegar(raw, CAMPOS.ignicao)),
     lat: lerNumero(pegar(raw, CAMPOS.lat)),
