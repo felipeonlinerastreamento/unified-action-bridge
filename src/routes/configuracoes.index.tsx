@@ -3,6 +3,7 @@ import { AutentiqueIntegracao } from "@/components/configuracoes/autentique-inte
 import { BomControleIntegracao } from "@/components/configuracoes/bomcontrole-integracao";
 import { NceIntegracao } from "@/components/configuracoes/nce-integracao";
 import { KoreIntegracao } from "@/components/configuracoes/kore-integracao";
+import { RevisaoMateriaisIntegracao } from "@/components/configuracoes/revisao-materiais-integracao";
 import { GoogleDriveIntegracao } from "@/components/configuracoes/google-drive-integracao";
 import { TesteInstalacaoIntegracao } from "@/components/configuracoes/teste-instalacao-integracao";
 import { EmailFinanceiroIntegracao } from "@/components/configuracoes/email-financeiro-integracao";
@@ -124,6 +125,7 @@ function ConfiguracoesIndexPage() {
         <NceIntegracao />
         <KoreIntegracao />
         <TesteInstalacaoIntegracao />
+        <RevisaoMateriaisIntegracao />
         <ChannelsConfig />
         <EmailChannelsConfig />
       </div>

@@ -28,6 +28,9 @@ export const PRECOS_IA_PADRAO: Record<string, PrecoModelo> = {
   "claude-opus-5": { entrada: 5, saida: 25 },
   "claude-haiku-4-5": { entrada: 1, saida: 5 },
   "claude-sonnet-4-6": { entrada: 3, saida: 15 },
+  // Revisão de materiais (28/12/2026): ChatGPT direto na OpenAI e Muse pela OpenRouter (preço da página do modelo).
+  "gpt-5": { entrada: 1.25, saida: 10 },
+  "meta/muse-spark-1.3": { entrada: 1.25, saida: 4.25 },
 };
 
 /** Nome legível de cada recurso que chama a IA (o campo feature de ai_usage_logs). */
@@ -52,6 +55,7 @@ export const ROTULO_RECURSO: Record<string, string> = {
   auditoria_qualidade: "Auditoria de qualidade",
   oportunidades_ia: "Oportunidades pela IA",
   transcricao: "Transcrição de áudio",
+  revisao_materiais: "Revisão de materiais",
   outros: "Outros",
 };
 
