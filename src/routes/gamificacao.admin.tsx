@@ -262,7 +262,7 @@ function Regras() {
   const upd = async (id: string, patch: { is_active?: boolean; weekdays?: number[] }) => { await supabase.from("gamif_auto_rules").update(patch).eq("id", id); qc.invalidateQueries({ queryKey: ["gamif-rules"] }); };
   return (
     <Card><CardContent className="pt-4 space-y-3">
-      <p className="text-sm text-muted-foreground">Todo dia às 23h50 cada pessoa ativa do setor recebe o valor da métrica (uma vez por dia).</p>
+      <p className="text-sm text-muted-foreground">Todo dia às 23h50 cada pessoa ativa do setor recebe o valor da métrica (uma vez por dia). Quem tem falta injustificada no RH naquele dia não recebe, desde que a falta seja lançada antes desse horário.</p>
       <div className="grid gap-2 md:grid-cols-3">
         <Select value={sectorId} onValueChange={setSectorId}><SelectTrigger><SelectValue placeholder="Setor (squad)" /></SelectTrigger><SelectContent>{sectors.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent></Select>
         <Select value={metricId} onValueChange={setMetricId}><SelectTrigger><SelectValue placeholder="Métrica" /></SelectTrigger><SelectContent>{metrics.map((m) => <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>)}</SelectContent></Select>
