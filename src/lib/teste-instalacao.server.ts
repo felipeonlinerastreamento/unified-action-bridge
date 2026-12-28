@@ -6,7 +6,7 @@
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
-  achatar, acharToken, dicionarioTelemetrias, ignicaoDe, maiorLista, nomearTelemetrias, ultimaPosicao,
+  achatar, acharToken, comEsquemaDoToken, dicionarioTelemetrias, ignicaoDe, maiorLista, nomearTelemetrias, ultimaPosicao, type EsquemaToken,
 } from "@/lib/systemsat";
 import {
   ASSINATURA_TESTE, compararCan, dataMovias, infoDoCampo, valoresCan, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
@@ -67,10 +67,13 @@ export async function configTesteInstalacao(): Promise<ConfigTeste> {
 
 /** A plataforma respondeu, mas não tem posição recente do equipamento. */
 class SemPosicao extends Error {}
+/** A plataforma recusou o login ou a consulta (problema de acesso, não do equipamento). */
+class AcessoNegado extends Error {}
 
 // ------------------------------------------------------------------ Systemsat
 
 let tokenSsx: { valor: string; em: number } | null = null;
+let esquemaSsx: EsquemaToken = "Bearer";
 let dicSsx: { mapa: Map<string, string>; em: number } | null = null;
 
 async function comTempo<T>(p: Promise<T>, ms: number, rotulo: string): Promise<T> {
@@ -106,8 +109,10 @@ async function loginSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Promise
     const tok = acharToken(json);
     if (tok) { tokenSsx = { valor: tok, em: Date.now() }; return tok; }
   }
-  const base = ultimo === 401 || ultimo === 403 || ultimo === 400 ? "a Systemsat recusou o login da API" : `login na Systemsat sem sucesso (HTTP ${ultimo})`;
-  throw new Error(motivo ? `${base}: ${motivo}` : base);
+  const recusou = ultimo === 401 || ultimo === 403 || ultimo === 400;
+  const base = recusou ? "a Systemsat recusou o login da API" : `login na Systemsat sem sucesso (HTTP ${ultimo})`;
+  const texto = motivo ? `${base}: ${motivo}` : base;
+  throw recusou ? new AcessoNegado(texto) : new Error(texto);
 }
 
 /** Texto do erro que a plataforma devolveu ({"Message": …}, {"error": …} ou texto curto). */
@@ -133,18 +138,21 @@ function erroYuv(status: number, texto: string): Error {
   return new Error(`a YUV respondeu com erro ${status}${motivo ? ` (${motivo})` : ""}`);
 }
 
-async function postarSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, rota: string, corpo: unknown): Promise<{ status: number; json: unknown }> {
+async function postarSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, rota: string, corpo: unknown): Promise<{ status: number; json: unknown; motivo: string }> {
   const tok = await loginSystemsat(c);
-  const r = await comTempo(fetch(`${c.url}${rota}`, {
+  const { resposta: r, esquema } = await comEsquemaDoToken(tok, esquemaSsx, (autorizacao) => comTempo(fetch(`${c.url}${rota}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+    headers: { "Content-Type": "application/json", Authorization: autorizacao },
     body: corpo === undefined ? undefined : JSON.stringify(corpo),
-  }), 20_000, "A Systemsat");
+  }), 20_000, "A Systemsat"));
+  esquemaSsx = esquema;
   if (r.status === 401) tokenSsx = null;
   const texto = await r.text();
   let json: unknown = null;
   try { json = JSON.parse(texto); } catch { json = null; }
-  return { status: r.status, json };
+  const motivo = r.status >= 400 ? motivoDaResposta(texto) : "";
+  if (r.status === 401 || r.status === 403) console.warn(`[systemsat] ${rota}: HTTP ${r.status}${motivo ? ` (${motivo})` : ""}`);
+  return { status: r.status, json, motivo };
 }
 
 async function dicionarioSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Promise<Map<string, string>> {
@@ -206,8 +214,9 @@ async function lerSystemsatPelaCentral(placa: string | null, ids: string[], stat
   let posicoes;
   try { posicoes = await posicoesDaPlataforma("systemsat"); }
   catch (e) {
-    const m = e instanceof Error ? e.message : String(e);
-    throw new Error(`a Systemsat negou a consulta de posições para esse login (${statusHistorico ? `histórico HTTP ${statusHistorico}; ` : ""}${m})`);
+    if (!(e instanceof AcessoNegado)) throw e; // limite de consultas, tempo esgotado…
+    const m = e.message;
+    throw new AcessoNegado(`a Systemsat negou a consulta de posições para esse login (${statusHistorico ? `histórico HTTP ${statusHistorico}; ` : ""}${m})`);
   }
   const p = unidadeDoTeste(posicoes, placa, ids);
   if (!p) throw new Error(placa ? `a placa ${placa} não aparece na lista da central da Systemsat` : `o equipamento ${ids[0] ?? ""} não aparece na lista da central da Systemsat`);
@@ -443,11 +452,13 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     try { resultado.rastreador = await ler(); break; }
     catch (e) {
       erros.push(e instanceof Error ? e.message : String(e));
+      if (e instanceof AcessoNegado) resultado.acessoNegado = true;
       if (e instanceof SemPosicao) { resultado.semPosicao = true; if (plataforma) break; continue; }
       if (plataforma) break;
     }
   }
-  if (!resultado.rastreador) {
+  if (resultado.rastreador) delete resultado.acessoNegado;
+  else {
     resultado.erroRastreador = finalRepetido && !principal
       ? `mais de um equipamento termina com ${p.equipamento}. Informe o número completo e teste de novo`
       : erros[0] ?? "não consegui ler a plataforma";
@@ -600,7 +611,7 @@ export async function unidadesSystemsat(): Promise<Record<string, unknown>[]> {
   for (let pagina = 1; pagina <= 10; pagina++) {
     const r = await postarSystemsat(cfg.systemsat, "/Controlws/LastPosition/GetLastPositionsAllClients", { PageNumber: pagina, PageSize: 5000 });
     if (r.status === 429) throw new Error("a Systemsat limitou as consultas agora; tenta de novo em 1 minuto");
-    if (r.status === 401 || r.status === 403) throw new Error("a Systemsat negou a lista de todas as unidades (só o usuário de integração da central tem acesso)");
+    if (r.status === 401 || r.status === 403) throw new AcessoNegado("a Systemsat negou a lista de todas as unidades (só o usuário de integração da central tem acesso)" + (r.motivo ? `: ${r.motivo}` : ""));
     if (r.status >= 400) throw new Error(`a Systemsat respondeu com erro ${r.status} na lista de unidades`);
     const lista = maiorLista(r.json);
     todos.push(...lista);

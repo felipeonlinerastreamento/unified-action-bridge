@@ -20,6 +20,23 @@ export function acharToken(v: unknown): string | undefined {
   return undefined;
 }
 
+export type EsquemaToken = "Bearer" | "puro";
+
+/**
+ * Chamada autorizada na Systemsat: em 401/403 repete uma vez com o outro formato do cabeçalho ("Bearer <token>"
+ * ou o token puro), como o Online 360. Devolve a resposta e o formato que funcionou (ou o de antes, se nenhum).
+ */
+export async function comEsquemaDoToken<R extends { status: number }>(
+  token: string, esquema: EsquemaToken, enviar: (autorizacao: string) => Promise<R>,
+): Promise<{ resposta: R; esquema: EsquemaToken }> {
+  const cabecalho = (e: EsquemaToken) => (e === "Bearer" ? `Bearer ${token}` : token);
+  const resposta = await enviar(cabecalho(esquema));
+  if (resposta.status !== 401 && resposta.status !== 403) return { resposta, esquema };
+  const outro: EsquemaToken = esquema === "Bearer" ? "puro" : "Bearer";
+  const segunda = await enviar(cabecalho(outro));
+  return segunda.status === 401 || segunda.status === 403 ? { resposta, esquema } : { resposta: segunda, esquema: outro };
+}
+
 /** O maior vetor de objetos da resposta (as posições vêm em um vetor, às vezes dentro de outro objeto). */
 export function maiorLista(v: unknown): Record<string, unknown>[] {
   let melhor: Record<string, unknown>[] = [];

@@ -241,6 +241,8 @@ export type ResultadoTeste = {
   erroRastreador: string | null;
   /** A plataforma respondeu, mas não há posição recente do equipamento (ainda não atualizou). */
   semPosicao?: boolean;
+  /** A plataforma recusou o login ou a consulta: não dá para dizer que o equipamento não existe. */
+  acessoNegado?: boolean;
   /** Não deu para saber qual é o equipamento (placa fora do GSystem e sem ID informado). */
   naoIdentificado?: boolean;
   /** O que a CAN deve trazer e de onde veio essa referência. */
