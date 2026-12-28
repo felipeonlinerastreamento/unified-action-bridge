@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { CheckCircle2, KeyRound, Loader2 } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2, RefreshCw, XCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,16 @@ import { useAuth } from "@/hooks/use-auth";
 import { integracaoRevisao, salvarChaveRevisaoFn } from "@/lib/revisao-materiais.functions";
 
 type Qual = "chatgpt" | "muse" | "manus";
-type St = { configurado: boolean; modelo: string; origem: "ambiente" | "integracoes" | null };
+type St = { configurado: boolean; modelo: string; origem: "ambiente" | "integracoes" | null; conectado: boolean; erro: string | null };
+
+/** Conectado (a chave foi aceita agora), Desconectado (recusada ou serviço fora, com o motivo) ou Sem chave. */
+function Situacao({ st, testando }: { st: St; testando: boolean }) {
+  if (testando) return <Badge variant="outline" className="gap-1"><Loader2 className="h-3.5 w-3.5 animate-spin" />Testando…</Badge>;
+  if (!st.configurado) return <Badge variant="outline">Sem chave</Badge>;
+  if (st.conectado) return <Badge className="gap-1 bg-emerald-600 hover:bg-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" />Conectado</Badge>;
+  return <Badge variant="destructive" className="gap-1"><XCircle className="h-3.5 w-3.5" />Desconectado</Badge>;
+}
+const hora = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }) : "");
 
 const INFO: Record<Qual, { titulo: string; onde: string; campoModelo: string; ajuda: string }> = {
   chatgpt: {
@@ -45,16 +54,17 @@ export function RevisaoMateriaisIntegracao() {
 
 function Cartao({ admin }: { admin: boolean }) {
   const status = useServerFn(integracaoRevisao);
-  const q = useQuery({ queryKey: ["revisao-integracao"], queryFn: () => status(), retry: false });
-  const s = q.data as { claude: boolean; chatgpt: St; muse: St; manus: St } | undefined;
-  const ligadas = s ? [s.claude, s.chatgpt.configurado, s.muse.configurado, s.manus.configurado].filter(Boolean).length : 0;
+  const q = useQuery({ queryKey: ["revisao-integracao"], queryFn: () => status(), retry: false, staleTime: 60_000, refetchOnWindowFocus: false });
+  const s = q.data as { testadoEm: string; claude: St; chatgpt: St; muse: St; manus: St } | undefined;
+  const testando = q.isFetching;
+  const conectadas = s ? [s.claude, s.chatgpt, s.muse, s.manus].filter((x) => x.conectado).length : 0;
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           Revisão de materiais (ChatGPT, Muse e Manus)
-          {q.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : s && <Badge variant={ligadas > 1 ? "default" : "outline"}>{ligadas} de 4 IAs prontas</Badge>}
+          {q.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : s && <Badge variant={conectadas === 4 ? "default" : "outline"}>{conectadas} de 4 conectadas</Badge>}
         </CardTitle>
         <CardDescription>
           Chaves das IAs que conferem as artes em Aplicações › Revisão de materiais. O Claude já usa a chave do sistema. As chaves ficam só no
@@ -64,20 +74,32 @@ function Cartao({ admin }: { admin: boolean }) {
       <CardContent className="space-y-3 text-sm">
         {q.error && <p className="text-destructive">{(q.error as Error).message}</p>}
         {s && (
-          <div className="flex items-center gap-2">
-            <span className="font-medium">Claude</span>
-            {s.claude ? <Badge className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />Pronto</Badge> : <Badge variant="outline">Sem a chave da Anthropic no servidor</Badge>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">Situação testada às {hora(s.testadoEm)}, direto em cada serviço.</span>
+            <Button size="sm" variant="outline" onClick={() => q.refetch()} disabled={testando}>
+              <RefreshCw className={`h-3.5 w-3.5 mr-1 ${testando ? "animate-spin" : ""}`} />Testar de novo
+            </Button>
+          </div>
+        )}
+        {s && (
+          <div className="rounded-md border p-3 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">Claude (Anthropic)</span>
+              <Situacao st={s.claude} testando={testando} />
+            </div>
+            {!testando && s.claude.erro && <p className="text-xs text-destructive">{s.claude.erro}</p>}
+            {!s.claude.configurado && <p className="text-xs text-muted-foreground">Usa a chave ANTHROPIC_API_KEY do servidor (a mesma do robô e do assistente).</p>}
           </div>
         )}
         {s && (["chatgpt", "muse", "manus"] as Qual[]).map((k) => (
-          <BlocoChave key={k} qual={k} st={s[k]} admin={admin} aoSalvar={() => q.refetch()} />
+          <BlocoChave key={k} qual={k} st={s[k]} admin={admin} testando={testando} aoSalvar={() => q.refetch()} />
         ))}
       </CardContent>
     </Card>
   );
 }
 
-function BlocoChave({ qual, st, admin, aoSalvar }: { qual: Qual; st: St; admin: boolean; aoSalvar: () => void }) {
+function BlocoChave({ qual, st, admin, testando, aoSalvar }: { qual: Qual; st: St; admin: boolean; testando: boolean; aoSalvar: () => void }) {
   const salvar = useServerFn(salvarChaveRevisaoFn);
   const info = INFO[qual];
   const [chave, setChave] = useState("");
@@ -101,9 +123,10 @@ function BlocoChave({ qual, st, admin, aoSalvar }: { qual: Qual; st: St; admin: 
     <div className="rounded-md border p-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium flex items-center gap-1"><KeyRound className="h-4 w-4" />{info.titulo}</span>
-        {st.configurado ? <Badge className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />Chave salva</Badge> : <Badge variant="outline">Sem chave</Badge>}
+        <Situacao st={st} testando={testando} />
         {st.configurado && <span className="text-xs text-muted-foreground">{info.campoModelo}: {st.modelo}{st.origem === "ambiente" ? " · variável do servidor" : ""}</span>}
       </div>
+      {!testando && st.configurado && !st.conectado && st.erro && <p className="text-xs text-destructive">{st.erro}</p>}
       <p className="text-xs text-muted-foreground">{info.onde}</p>
       {admin ? (
         <>
