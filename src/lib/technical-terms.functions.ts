@@ -178,6 +178,8 @@ const createTermSchema = z.object({
     })).max(20).default([]),
     // Retirada: data prevista de retorno do equipamento ao Laboratório.
     retornoPrevisto: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+    /** Data em que o Laboratório deve liberar os itens pedidos (AAAA-MM-DD) → service_tickets.liberacao_date. */
+    dataLiberacao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
     ...sendFields,
   });
 export type CreateTermInput = z.infer<typeof createTermSchema>;
@@ -205,6 +207,7 @@ export async function criarTermoTecnicoCore(
     const itensLab = usaLab ? normalizarItens((data.itensLaboratorio ?? []).map((i) => ({ itemId: i.itemId ?? null, itemName: i.itemName, quantity: i.quantity }))) : [];
     if ((itensLab.length || data.retornoPrevisto) && !data.ticketId) throw new Error("Itens para o Laboratório só podem ser pedidos a partir de um chamado.");
     if (!opts.checklistInterno && pedeRetornoPrevisto(data.serviceType) && data.ticketId && !data.retornoPrevisto) throw new Error("Informe a data prevista de retorno do equipamento ao Laboratório.");
+    if (!opts.checklistInterno && itensLab.length && !data.dataLiberacao) throw new Error("Informe a data de liberação no Laboratório.");
     if (!data.sendWhatsapp && !data.sendEmail) throw new Error("Escolha WhatsApp e/ou e-mail para enviar o termo.");
     if (data.sendWhatsapp && !hasPhoneDigits(data.responsiblePhone)) throw new Error("Informe um WhatsApp válido com DDD.");
     if (data.sendEmail && !isValidEmail(data.responsibleEmail)) throw new Error("Informe um e-mail válido.");
@@ -284,9 +287,13 @@ export async function criarTermoTecnicoCore(
       if (data.retornoPrevisto) {
         await supabaseAdmin.from("service_tickets").update({ retorno_previsto: data.retornoPrevisto } as any).eq("id", data.ticketId);
       }
+      if (itensLab.length && data.dataLiberacao) {
+        await supabaseAdmin.from("service_tickets").update({ liberacao_date: data.dataLiberacao } as any).eq("id", data.ticketId);
+      }
       if (itensLab.length || data.retornoPrevisto) {
         const partes = [
           itensLab.length ? `itens: ${textoItens(itensLab)}` : "",
+          itensLab.length && data.dataLiberacao ? `liberar até ${data.dataLiberacao.split("-").reverse().join("/")}` : "",
           data.retornoPrevisto ? `retorno previsto: ${data.retornoPrevisto.split("-").reverse().join("/")}` : "",
         ].filter(Boolean);
         await supabaseAdmin.from("ticket_comments").insert({
