@@ -19,7 +19,7 @@ export type ArquivoCatalogo = {
 };
 
 /** Observação de um arquivo (migração 0183), da equipe ou de um técnico pelo app. */
-export type ObservacaoArquivo = { id: string; arquivo_id: string; texto: string; autor: string | null; em: string };
+export type ObservacaoArquivo = { id: string; arquivo_id: string; texto: string; autor: string | null; em: string; padrao?: boolean };
 
 async function adminDb(): Promise<any> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
@@ -85,9 +85,12 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
     if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: a.enviado_por ? `Enviado por ${a.enviado_por}` : "", url: s.signedUrl });
   }
   const { data: obs, error: erroObs } = await db.from("instalacao_observacoes")
-    .select("id, arquivo_id, texto, autor_nome, created_at").eq("catalogo_id", catalogoId).order("created_at");
+    .select("id, arquivo_id, texto, autor_nome, created_at, padrao").eq("catalogo_id", catalogoId).order("created_at");
   if (erroObs) console.error("[instalacao-observacoes]", erroObs.message);
-  const observacoes = ((obs ?? []) as any[]).map((o) => ({ id: o.id, arquivo_id: o.arquivo_id, texto: o.texto, autor: o.autor_nome, em: o.created_at }));
+  const observacoes = ((obs ?? []) as any[]).map((o) => ({ id: o.id, arquivo_id: o.arquivo_id, texto: o.texto, autor: o.autor_nome, em: o.created_at, padrao: !!o.padrao }));
+  // Arquivo com observação marcada como padrão vem primeiro.
+  const comPadrao = new Set(observacoes.filter((o) => o.padrao).map((o) => o.arquivo_id));
+  arquivos.sort((a, b) => Number(comPadrao.has(b.id)) - Number(comPadrao.has(a.id)));
   return { arquivos, avisoDrive, observacoes };
 }
 

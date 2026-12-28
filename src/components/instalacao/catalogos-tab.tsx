@@ -1,5 +1,5 @@
 // Aplicações › Catálogo › Catálogos: manual de instalação de cada equipamento (rastreador, câmera…).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
@@ -86,7 +86,7 @@ function camposCatalogo(c: CatalogoInstalacao): CatalogoInstalacao {
 
 const NOVO: CatalogoInstalacao = { tipo: "rastreador", fabricante: "", modelo: "", titulo: "", descricao: "", link: "", ativo: true, padrao: false, maquina_tipo: "", maquina_marca: "", maquina_modelo: "" };
 
-export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) {
+export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExcluirTudo: boolean; abrirId?: string | null; aoAbrir?: () => void }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const lista = useCatalogosInstalacao();
@@ -98,6 +98,14 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
   const urlFoto = useFotosCatalogo((lista.data ?? []).map((c) => c.foto_path));
   const fotoAtual = aberto?.id ? (lista.data ?? []).find((c) => c.id === aberto.id)?.foto_path ?? null : null;
   const abrir = (a: { id: string | null; form: CatalogoInstalacao } | null) => { setFoto({ arquivo: null, remover: false }); setAberto(a); };
+  // Vindo da aba Técnicos: abre o catálogo clicado.
+  useEffect(() => {
+    if (!abrirId || !lista.data) return;
+    const c = lista.data.find((x) => x.id === abrirId);
+    if (c) abrir({ id: c.id, form: camposCatalogo(c) });
+    aoAbrir?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirId, lista.data]);
 
   /** Envia a foto escolhida (ou tira a atual) depois de o catálogo estar salvo. */
   const salvarFoto = async (id: string) => {
