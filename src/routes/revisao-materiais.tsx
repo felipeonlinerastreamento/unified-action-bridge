@@ -23,10 +23,11 @@ import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 import { acessoRevisao, iniciarRevisaoFn, salvarRegrasRevisaoFn } from "@/lib/revisao-materiais.functions";
 import {
-  caminhoArquivo, erroArquivo, NOME_PROVEDOR, notaMedia, PROVEDORES, situacaoResposta, tamanhoParaIa, VERIFICACOES, VERIFICACOES_PADRAO,
+  caminhoArquivo, ehVideo, erroArquivo, NOME_PROVEDOR, notaMedia, PROVEDORES, situacaoResposta, VERIFICACOES, VERIFICACOES_PADRAO,
   type Provedor,
 } from "@/lib/revisao-materiais";
 import { ResultadoRevisaoDialog, respostasLidas, SELECT_REVISAO, type RevisaoLinha } from "@/components/revisao-materiais/resultado-revisao";
+import { copiaParaIa } from "@/components/revisao-materiais/arquivo";
 
 // Aplicações › Revisão de materiais (migração 0190): a equipe envia uma arte e Claude, ChatGPT, Muse e Manus conferem
 // a mesma peça (português, informações, marca, legibilidade, layout); as respostas ficam lado a lado e guardadas.
@@ -81,26 +82,6 @@ function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] 
   );
 }
 
-/** Cópia para as IAs: imagem com o lado maior até 2000 px (e até ~3,5 MB); PDF vai como está. */
-async function copiaParaIa(f: File): Promise<{ blob: Blob; mime: string; mesma: boolean }> {
-  if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) return { blob: f, mime: "application/pdf", mesma: true };
-  const url = URL.createObjectURL(f);
-  try {
-    const img = await new Promise<HTMLImageElement>((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = erro; i.src = url; });
-    const t = tamanhoParaIa(img.naturalWidth, img.naturalHeight);
-    const leve = f.size <= 3.5 * 1024 * 1024 && /^image\/(png|jpe?g|webp|gif)$/.test(f.type);
-    if (!t.reduzir && leve) return { blob: f, mime: f.type === "image/jpg" ? "image/jpeg" : f.type, mesma: true };
-    const canvas = document.createElement("canvas");
-    canvas.width = t.largura; canvas.height = t.altura;
-    const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, t.largura, t.altura);
-    ctx.drawImage(img, 0, 0, t.largura, t.altura);
-    const blob = await new Promise<Blob>((ok, erro) => canvas.toBlob((b) => (b ? ok(b) : erro(new Error("não consegui preparar a imagem"))), "image/jpeg", 0.9));
-    return { blob, mime: "image/jpeg", mesma: false };
-  } finally { URL.revokeObjectURL(url); }
-}
-
 function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; gestor: boolean; aoCriar: (id: string) => void }) {
   const qc = useQueryClient();
   const iniciar = useServerFn(iniciarRevisaoFn);
@@ -113,7 +94,7 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
   const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
-    if (!arquivo || !arquivo.type.startsWith("image/")) { setPrevia(null); return; }
+    if (!arquivo || !(arquivo.type.startsWith("image/") || ehVideo(arquivo))) { setPrevia(null); return; }
     const u = URL.createObjectURL(arquivo);
     setPrevia(u);
     return () => URL.revokeObjectURL(u);
@@ -142,14 +123,15 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
       enviados.push(original);
       let iaPath = original;
       if (!copia.mesma) {
-        iaPath = caminhoArquivo(id, arquivo.name.replace(/\.[^.]+$/, "") + ".jpg", "ia");
+        iaPath = caminhoArquivo(id, arquivo.name.replace(/\.[^.]+$/, "") + (copia.duracao != null ? "-quadros" : "") + ".jpg", "ia");
         const up2 = await db.storage.from(BUCKET).upload(iaPath, copia.blob, { contentType: copia.mime });
         if (up2.error) throw new Error(`Não consegui preparar a cópia para as IAs (${up2.error.message}).`);
         enviados.push(iaPath);
       }
       const { error } = await db.from("revisao_materiais").insert({
         id, titulo: titulo.trim(), contexto: contexto.trim() || null, verificacoes: verif, provedores: ias,
-        arquivo_path: original, arquivo_nome: arquivo.name, arquivo_mime: arquivo.type || "application/octet-stream", ia_path: iaPath, ia_mime: copia.mime,
+        arquivo_path: original, arquivo_nome: arquivo.name, arquivo_mime: arquivo.type || (ehVideo(arquivo) ? "video/mp4" : "application/octet-stream"), ia_path: iaPath, ia_mime: copia.mime,
+        video_duracao: copia.duracao ?? null,
       });
       if (error) throw new Error(error.message);
       const r: any = await iniciar({ data: { revisaoId: id, provedores: ias as Provedor[] } });
@@ -171,10 +153,11 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); escolher(e.dataTransfer.files?.[0]); }}
       >
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf" className="hidden" onChange={(e) => { escolher(e.target.files?.[0]); e.target.value = ""; }} />
-        {previa ? <img src={previa} alt="" className="max-h-[320px] w-auto object-contain" />
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/webm,video/quicktime" className="hidden" onChange={(e) => { escolher(e.target.files?.[0]); e.target.value = ""; }} />
+        {previa && arquivo && ehVideo(arquivo) ? <video src={previa} controls muted className="max-h-[320px] w-auto" onClick={(e) => e.preventDefault()} />
+          : previa ? <img src={previa} alt="" className="max-h-[320px] w-auto object-contain" />
           : arquivo ? <span className="font-medium text-foreground">{arquivo.name}</span>
-          : <><Upload className="h-8 w-8" /><span>Arraste a arte aqui ou clique para escolher</span><span className="text-xs">Imagem (PNG, JPG, WEBP) ou PDF</span></>}
+          : <><Upload className="h-8 w-8" /><span>Arraste a arte aqui ou clique para escolher</span><span className="text-xs">Imagem (PNG, JPG, WEBP), PDF ou vídeo (MP4, WEBM, MOV até 100 MB)</span></>}
         {arquivo && <span className="text-xs">{(arquivo.size / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB · clique para trocar</span>}
       </label>
 
@@ -221,7 +204,7 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
 
 type LinhaHist = {
   id: string; data: string; criada: string; titulo: string; autor: string; ias: string; verificacoes: string;
-  nota: number | null; problemas: number; situacao: string;
+  nota: number | null; problemas: number; pendentes: number; situacao: string;
 };
 const diaIso = (v: string) => new Date(v).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 const diaBr = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
@@ -235,6 +218,7 @@ const COLUNAS: TableColumn<LinhaHist>[] = [
   { id: "verificacoes", label: "Conferido", value: (r) => r.verificacoes, defaultHidden: true },
   { id: "nota", label: "Nota média", value: (r) => r.nota, kind: "number" },
   { id: "problemas", label: "Problemas apontados", value: (r) => r.problemas, kind: "number" },
+  { id: "pendentes", label: "Pendentes de conferência", value: (r) => r.pendentes, kind: "number" },
   { id: "situacao", label: "Situação", value: (r) => r.situacao },
 ];
 
@@ -247,6 +231,7 @@ function linhaHistorico(r: RevisaoLinha): LinhaHist {
     verificacoes: VERIFICACOES.filter((v) => r.verificacoes?.includes(v.id)).map((v) => v.rotulo).join(", "),
     nota: notaMedia(resp.map((x) => x.lido)),
     problemas: resp.reduce((t, x) => t + (x.lido?.problemas.length ?? 0), 0),
+    pendentes: (r.revisao_materiais_pendencias ?? []).filter((p) => p.status === "pendente").length,
     situacao: sits.includes("rodando") ? "Em andamento" : sits.some((s) => s === "erro" || s === "atrasada") ? (sits.includes("concluido") ? "Concluída com falhas" : "Falhou") : "Concluída",
   };
 }

@@ -56,9 +56,25 @@ export const atualizarRevisaoFn = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { supabase } = context as any;
     await assertMenu(supabase);
-    const { atualizarManus } = await import("@/lib/revisao-materiais.server");
-    await atualizarManus(data.revisaoId);
+    const { atualizarManus, atualizarConversaManus } = await import("@/lib/revisao-materiais.server");
+    await Promise.all([atualizarManus(data.revisaoId), atualizarConversaManus(data.revisaoId)]);
     return { ok: true };
+  });
+
+/**
+ * Conversa: a tela grava a mensagem da equipe (com anexo, pelo cliente do usuário) e pede aqui que as IAs
+ * escolhidas respondam a ela.
+ */
+export const responderConversaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ revisaoId: z.string().uuid(), mensagemId: z.string().uuid(), provedores: z.array(provedor).min(1).max(4) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertMenu(supabase);
+    const { data: msg } = await supabase.from("revisao_materiais_mensagens").select("id, created_by").eq("id", data.mensagemId).eq("revisao_id", data.revisaoId).maybeSingle();
+    if (!msg || msg.created_by !== userId) throw new Error("Mensagem não encontrada.");
+    const { responderConversa } = await import("@/lib/revisao-materiais.server");
+    return responderConversa(data.revisaoId, data.mensagemId, data.provedores as any);
   });
 
 /** Regras da marca e dados corretos (admin/gestor). */
