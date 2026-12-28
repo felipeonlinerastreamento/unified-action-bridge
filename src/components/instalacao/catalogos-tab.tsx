@@ -1,5 +1,5 @@
 // Aplicações › Catálogo › Catálogos: manual de instalação de cada equipamento (rastreador, câmera…).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
@@ -54,15 +54,17 @@ export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
 const COLUNAS: TableColumn<CatalogoLinha>[] = [
   { id: "foto", label: "Foto", value: (c) => (c.foto_path ? "Com foto" : "Sem foto") },
   { id: "tipo", label: "Tipo", value: (c) => rotuloTipo(c.tipo) },
-  { id: "fabricante", label: "Fabricante", value: (c) => c.fabricante },
+  // Fabricante e Modelo: da máquina; num catálogo só de equipamento, os do equipamento.
+  { id: "fabricante", label: "Fabricante", value: (c) => c.maquina_marca || c.fabricante },
+  { id: "maquina", label: "Modelo", value: (c) => c.maquina_modelo || (c.maquina_marca ? null : c.modelo) },
   { id: "maquina_tipo", label: "Tipo de máquina", value: (c) => c.maquina_tipo },
-  { id: "maquina", label: "Máquina", value: (c) => maquinaDoCatalogo(c) },
-  { id: "modelo", label: "Equipamento", value: (c) => c.modelo },
+  { id: "modelo", label: "Equipamento", value: (c) => c.modelo, defaultHidden: true },
+  { id: "fabricante_equipamento", label: "Fabricante do equipamento", value: (c) => c.fabricante, defaultHidden: true },
   { id: "titulo", label: "Título", value: (c) => c.titulo },
   { id: "padrao", label: "Padrão", value: (c) => (c.padrao ? "Padrão de instalação" : c.origem === "app" ? "A conferir" : "—") },
-  { id: "origem", label: "Origem", value: origemDoCatalogo },
+  { id: "origem", label: "Origem", value: origemDoCatalogo, defaultHidden: true },
   { id: "ativo", label: "Ativo", value: (c) => c.ativo, defaultHidden: true },
-  { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr },
+  { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr, defaultHidden: true },
 ];
 
 export function useCatalogosInstalacao() {
@@ -86,18 +88,26 @@ function camposCatalogo(c: CatalogoInstalacao): CatalogoInstalacao {
 
 const NOVO: CatalogoInstalacao = { tipo: "rastreador", fabricante: "", modelo: "", titulo: "", descricao: "", link: "", ativo: true, padrao: false, maquina_tipo: "", maquina_marca: "", maquina_modelo: "" };
 
-export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) {
+export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExcluirTudo: boolean; abrirId?: string | null; aoAbrir?: () => void }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const lista = useCatalogosInstalacao();
   const [busca, setBusca] = useState("");
   const resultado = useMemo(() => buscarComSugestoes(lista.data ?? [], busca, camposBuscaCatalogo), [lista.data, busca]);
-  const tabela = useTableColumns("instalacao-catalogos", COLUNAS, resultado.exatos);
+  const tabela = useTableColumns("catalogo-colunas-v2", COLUNAS, resultado.exatos);
   const [aberto, setAberto] = useState<{ id: string | null; form: CatalogoInstalacao } | null>(null);
   const [foto, setFoto] = useState<{ arquivo: File | null; remover: boolean }>({ arquivo: null, remover: false });
   const urlFoto = useFotosCatalogo((lista.data ?? []).map((c) => c.foto_path));
   const fotoAtual = aberto?.id ? (lista.data ?? []).find((c) => c.id === aberto.id)?.foto_path ?? null : null;
   const abrir = (a: { id: string | null; form: CatalogoInstalacao } | null) => { setFoto({ arquivo: null, remover: false }); setAberto(a); };
+  // Vindo da aba Técnicos: abre o catálogo clicado.
+  useEffect(() => {
+    if (!abrirId || !lista.data) return;
+    const c = lista.data.find((x) => x.id === abrirId);
+    if (c) abrir({ id: c.id, form: camposCatalogo(c) });
+    aoAbrir?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abrirId, lista.data]);
 
   /** Envia a foto escolhida (ou tira a atual) depois de o catálogo estar salvo. */
   const salvarFoto = async (id: string) => {
@@ -265,7 +275,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label>Fabricante</Label>
+                  <Label>Fabricante do equipamento</Label>
                   <Input list="instalacao-fabricantes" value={aberto.form.fabricante ?? ""} onChange={(e) => set("fabricante", e.target.value)} placeholder="Ex.: Jmak" />
                   <datalist id="instalacao-fabricantes">{fabricantes.map((f) => <option key={f} value={f} />)}</datalist>
                 </div>
@@ -280,11 +290,11 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   <Input value={aberto.form.maquina_tipo ?? ""} onChange={(e) => set("maquina_tipo", e.target.value)} placeholder="Ex.: Máquina pesada" />
                 </div>
                 <div className="space-y-1">
-                  <Label>Máquina: marca</Label>
+                  <Label>Fabricante</Label>
                   <Input value={aberto.form.maquina_marca ?? ""} onChange={(e) => set("maquina_marca", e.target.value)} placeholder="Ex.: Caterpillar" />
                 </div>
                 <div className="space-y-1">
-                  <Label>Máquina: modelo</Label>
+                  <Label>Modelo</Label>
                   <Input value={aberto.form.maquina_modelo ?? ""} onChange={(e) => set("maquina_modelo", e.target.value)} placeholder="Ex.: 320" />
                 </div>
               </div>
@@ -313,7 +323,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   onArquivo={(f) => setFoto((x) => ({ ...x, arquivo: f }))} onRemover={(v) => setFoto((x) => ({ ...x, remover: v }))} />
               </div>
               {aberto.id && (lista.data ?? []).find((x: CatalogoLinha) => x.id === aberto.id)?.drive_id && (
-                <div className="border-t pt-3"><ArquivosDoDrive catalogoId={aberto.id} linkPasta={aberto.form.link} /></div>
+                <div className="border-t pt-3"><ArquivosDoDrive catalogoId={aberto.id} linkPasta={aberto.form.link} podeExcluirTudo={podeExcluirTudo} /></div>
               )}
               {aberto.id ? (
                 <div className="border-t pt-3"><AnexosInstalacao dono="catalogos" id={aberto.id} podeExcluirTudo={podeExcluirTudo} /></div>

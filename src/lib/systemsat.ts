@@ -2,6 +2,8 @@
 // cliente do Online 360. O formato varia entre contas (lista dentro de objeto, telemetria pelo número),
 // por isso a leitura procura os campos pelo nome.
 
+import { gpsDoRegistro, type GpsRegistro } from "./rastreio";
+
 /** Procura o token na resposta do login (texto puro ou campo com "token" no nome). */
 export function acharToken(v: unknown): string | undefined {
   if (typeof v === "string") {
@@ -16,6 +18,23 @@ export function acharToken(v: unknown): string | undefined {
     }
   }
   return undefined;
+}
+
+export type EsquemaToken = "Bearer" | "puro";
+
+/**
+ * Chamada autorizada na Systemsat: em 401/403 repete uma vez com o outro formato do cabeçalho ("Bearer <token>"
+ * ou o token puro), como o Online 360. Devolve a resposta e o formato que funcionou (ou o de antes, se nenhum).
+ */
+export async function comEsquemaDoToken<R extends { status: number }>(
+  token: string, esquema: EsquemaToken, enviar: (autorizacao: string) => Promise<R>,
+): Promise<{ resposta: R; esquema: EsquemaToken }> {
+  const cabecalho = (e: EsquemaToken) => (e === "Bearer" ? `Bearer ${token}` : token);
+  const resposta = await enviar(cabecalho(esquema));
+  if (resposta.status !== 401 && resposta.status !== 403) return { resposta, esquema };
+  const outro: EsquemaToken = esquema === "Bearer" ? "puro" : "Bearer";
+  const segunda = await enviar(cabecalho(outro));
+  return segunda.status === 401 || segunda.status === 403 ? { resposta, esquema } : { resposta: segunda, esquema: outro };
 }
 
 /** O maior vetor de objetos da resposta (as posições vêm em um vetor, às vezes dentro de outro objeto). */
@@ -150,7 +169,7 @@ export function camposTelemetria(plano: Map<string, unknown>): string[] {
   return nomes;
 }
 
-export type PosicaoSystemsat = { em: number | null; ignicao: boolean | null; campos: string[] };
+export type PosicaoSystemsat = { em: number | null; ignicao: boolean | null; campos: string[]; valores: Array<[string, unknown]>; gps: GpsRegistro | null };
 
 /** A posição mais recente da lista, com ignição e campos de CAN. */
 export function ultimaPosicao(registros: Record<string, unknown>[]): PosicaoSystemsat | null {
@@ -159,7 +178,8 @@ export function ultimaPosicao(registros: Record<string, unknown>[]): PosicaoSyst
     const plano = achatar(r);
     const em = dataDe(plano) ?? null;
     if (melhor && (em ?? 0) < (melhor.em ?? 0)) continue;
-    melhor = { em, ignicao: ignicaoDe(plano), campos: camposTelemetria(plano) };
+    const campos = camposTelemetria(plano);
+    melhor = { em, ignicao: ignicaoDe(plano), campos, valores: campos.map((k) => [k, plano.get(k)] as [string, unknown]), gps: gpsDoRegistro(r) };
   }
   return melhor;
 }

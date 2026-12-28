@@ -224,3 +224,16 @@ describe("unidadeDoTeste", () => {
     assert.equal(unidadeDoTeste(lista, "ABC1D23", ["202604-00135-0040003"]), null);
   });
 });
+
+describe("fuso da YUV", () => {
+  it("YUV manda UTC sem Z: 16:11:40 é 16:11:40 UTC (13:11 em Brasília), não 19:11", () => {
+    assert.equal(lerData("2026-12-28T16:11:40", "Z"), "2026-12-28T16:11:40.000Z");
+    const p = normalizarPosicao("yuv", { deviceImei: "864993060143642", lastHeartbeat: "2026-12-28T16:11:40" });
+    assert.equal(p.ultimaComunicacao, "2026-12-28T16:11:40.000Z");
+    assert.equal(veredito(p, new Date("2026-12-28T16:38:07Z")).minutos, 26);
+  });
+  it("Systemsat continua no horário de Brasília", () => {
+    const p = normalizarPosicao("systemsat", { LastCommunicationDate: "2026-12-28T13:11:40" });
+    assert.equal(p.ultimaComunicacao, "2026-12-28T16:11:40.000Z");
+  });
+});

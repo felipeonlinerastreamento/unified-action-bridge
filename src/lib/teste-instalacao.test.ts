@@ -207,3 +207,86 @@ describe("idsDoCadastro", () => {
     expect(idsDoCadastro(" 120023 ", "", null, undefined)).toEqual(["120023"]);
   });
 });
+
+import { nomeDoCampo, valoresCan } from "@/lib/teste-instalacao";
+import { achatar } from "@/lib/systemsat";
+
+describe("valores da CAN para o app do técnico", () => {
+  test("hodômetro, temperatura e RPM com unidade; reconhecidos primeiro, sem repetir", () => {
+    const v = valoresCan([
+      ["ListTelemetry.Temperatura do líquido de arrefecimento [12]", 87],
+      ["ListTelemetry.Odômetro CAN [322]", 224174.6],
+      ["ListTelemetry.RPM [4]", "1450"],
+      ["ListTelemetry.Hodômetro GPS [5]", 1],
+      ["ListTelemetry.Sensor X [99]", 3.5],
+      ["ListTelemetry.Vazio [7]", ""],
+    ]);
+    expect(v.map((x) => x.nome)).toEqual(["Hodômetro", "RPM", "Temperatura do motor", "Sensor X"]);
+    expect(v.find((x) => x.info === "hodometro")?.valor).toBe("224.175 km");
+    expect(v.find((x) => x.info === "temperatura_motor")?.valor).toBe("87 °C");
+    expect(v.find((x) => x.info === "rpm")?.numero).toBe(1450);
+  });
+  test("nome do campo vem dos colchetes ou do último pedaço", () => {
+    expect(nomeDoCampo("Telemetria[Pressão do turbo].Value")).toBe("Pressão do turbo");
+    expect(nomeDoCampo("ListTelemetry.Sensor X [99]")).toBe("Sensor X");
+  });
+  test("ultimaPosicao devolve os valores dos campos de telemetria", () => {
+    const p = ultimaPosicao([{ EventDate: "2026-12-28T10:00:00", ListTelemetry: { "Horímetro [16]": 9471.25 } }]);
+    expect(p?.valores).toEqual([["ListTelemetry.Horímetro [16]", 9471.25]]);
+    expect(achatar({ a: 1 }).get("a")).toBe(1);
+  });
+});
+
+import { gpsDoRegistro } from "@/lib/rastreio";
+
+describe("posição de GPS para o app do técnico", () => {
+  test("a última posição da Systemsat leva as coordenadas do registro mais recente", () => {
+    const p = ultimaPosicao([
+      { EventDate: "2026-12-28T10:00:00", Latitude: -19.1, Longitude: -43.1 },
+      { EventDate: "2026-12-28T10:05:00", Latitude: "-19,75", Longitude: "-43,93", Address: "Rua A", Speed: 12 },
+    ]);
+    expect(p?.gps).toEqual({ lat: -19.75, lng: -43.93, endereco: "Rua A", velocidade: 12 });
+  });
+  test("campos um nível abaixo, sem coordenadas e 0,0 (sem sinal)", () => {
+    expect(gpsDoRegistro({ position: { latitude: -20, longitude: -44 } })).toEqual({ lat: -20, lng: -44, endereco: null, velocidade: null });
+    expect(gpsDoRegistro({ dhTracking: "28/12/2026 10:00:00" })).toBe(null);
+    expect(gpsDoRegistro({ lat: 0, lng: 0 })?.lat).toBe(0);
+  });
+});
+
+import { escolherPeloFinal, finalDoId } from "@/lib/teste-instalacao";
+
+describe("ID pelo final do número", () => {
+  const linhas = [{ equipamento: "202608-00190-0065110" }, { equipamento: "202411-00045-0000559" }, { equipamento: "865209072065110" }];
+  test("aceita 6 ou mais dígitos, só números", () => {
+    expect(finalDoId("065110")).toBe("065110");
+    expect(finalDoId("0065110")).toBe("0065110");
+    expect(finalDoId("65110")).toBe(null);
+    expect(finalDoId("CG065110")).toBe(null);
+  });
+  test("acha o J-R12 pelo final e ignora ID sem traço", () => {
+    expect(escolherPeloFinal(linhas, "065110")).toEqual({ achado: linhas[0], repetido: false });
+    expect(escolherPeloFinal(linhas, "999999")).toEqual({ achado: null, repetido: false });
+  });
+  test("final repetido não escolhe", () => {
+    expect(escolherPeloFinal([...linhas, { equipamento: "202609-00200-0065110" }], "065110")).toEqual({ achado: null, repetido: true });
+  });
+});
+
+import { comEsquemaDoToken } from "@/lib/systemsat";
+
+describe("formato do token da Systemsat", () => {
+  const servidor = (aceita: (a: string) => boolean, vistos: string[]) => async (a: string) => { vistos.push(a); return { status: aceita(a) ? 200 : 403 }; };
+  test("403 com Bearer tenta o token puro e guarda o que funcionou", async () => {
+    const vistos: string[] = [];
+    const r = await comEsquemaDoToken("tok", "Bearer", servidor((a) => a === "tok", vistos));
+    expect(r).toEqual({ resposta: { status: 200 }, esquema: "puro" });
+    expect(vistos).toEqual(["Bearer tok", "tok"]);
+  });
+  test("funcionando não repete; negado nos dois mantém o formato", async () => {
+    const vistos: string[] = [];
+    expect((await comEsquemaDoToken("tok", "Bearer", servidor(() => true, vistos))).esquema).toBe("Bearer");
+    expect(vistos).toHaveLength(1);
+    expect(await comEsquemaDoToken("tok", "Bearer", servidor(() => false, []))).toEqual({ resposta: { status: 403 }, esquema: "Bearer" });
+  });
+});

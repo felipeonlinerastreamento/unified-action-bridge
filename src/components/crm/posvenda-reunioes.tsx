@@ -11,11 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { pendenciasAbertas, type Pendencia } from "@/lib/posvenda-reunioes";
 import {
-  importarReunioesAgora, salvarChaveGoogleReunioes, salvarConfigReunioesTldv, statusReunioesTldv, vincularReuniaoManual,
+  importarReunioesAgora, salvarConfigReunioesTldv, statusReunioesTldv, vincularReuniaoManual,
 } from "@/lib/posvenda-reunioes.functions";
 
 const db = supabase as any;
@@ -172,13 +171,10 @@ function ConfigReunioes() {
   const qc = useQueryClient();
   const status = useServerFn(statusReunioesTldv);
   const salvarCfg = useServerFn(salvarConfigReunioesTldv);
-  const salvarChave = useServerFn(salvarChaveGoogleReunioes);
   const importar = useServerFn(importarReunioesAgora);
   const st = useQuery({ queryKey: ["posvenda-reunioes-status"], queryFn: () => status() });
   const [pasta, setPasta] = useState<string | null>(null);
   const [ativo, setAtivo] = useState<boolean | null>(null);
-  const [chaveAberta, setChaveAberta] = useState(false);
-  const [chave, setChave] = useState("");
   const [ocupado, setOcupado] = useState<"" | "salvar" | "ler" | "chave">("");
   const s = st.data;
   const pastaVal = pasta ?? (s?.pastaId ? `https://drive.google.com/drive/folders/${s.pastaId}` : "");
@@ -207,15 +203,6 @@ function ConfigReunioes() {
     } catch (e: any) { toast.error(e?.message ?? "Falha ao ler a pasta."); }
     finally { setOcupado(""); }
   };
-  const doChave = async () => {
-    setOcupado("chave");
-    try {
-      const r = await salvarChave({ data: { json: chave } });
-      toast.success(r.email ? `Chave salva. Compartilhe a pasta com ${r.email}.` : "Chave removida.");
-      setChave(""); setChaveAberta(false); recarregar();
-    } catch (e: any) { toast.error(e?.message ?? "Não foi possível salvar a chave."); }
-    finally { setOcupado(""); }
-  };
 
   if (st.isLoading) return <Loader2 className="h-4 w-4 animate-spin" />;
   if (st.error) return <p className="text-sm text-destructive">{(st.error as Error).message}</p>;
@@ -239,16 +226,8 @@ function ConfigReunioes() {
               <span className="text-amber-600">Google Drive ainda não configurado: falta a chave da conta de serviço Google.</span>
             )}
           </div>
-          {s?.ehAdmin && (
-            chaveAberta ? (
-              <div className="space-y-2">
-                <Textarea rows={4} placeholder='Cole aqui o conteúdo do arquivo JSON da chave ({"type":"service_account", ...})' value={chave} onChange={(e) => setChave(e.target.value)} />
-                <div className="flex gap-2">
-                  <Button size="sm" onClick={doChave} disabled={ocupado !== ""}>{ocupado === "chave" && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar chave</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setChaveAberta(false)}>Cancelar</Button>
-                </div>
-              </div>
-            ) : <Button size="sm" variant="outline" onClick={() => setChaveAberta(true)}>{s?.driveModo === "conta_servico" ? "Trocar chave do Google" : "Cadastrar chave do Google"}</Button>
+          {s?.driveModo !== "conta_servico" && (
+            <p className="text-xs text-muted-foreground">A chave do Google é cadastrada em <a href="/configuracoes" className="text-primary underline">Configurações › Integrações › Google Drive</a>.</p>
           )}
         </div>
         <div className="grid gap-2 sm:grid-cols-[1fr_auto] items-end">

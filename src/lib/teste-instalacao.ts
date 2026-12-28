@@ -3,7 +3,7 @@
 // o que sobe da CAN contra o que já foi registrado para aquele veículo/modelo no menu Instalação e se a
 // câmera está online, e responde ao técnico. Aqui ficam só as regras puras (testadas).
 
-import { INFORMACOES_CAN, informacoesTexto } from "@/lib/instalacao";
+import { INFORMACOES_CAN, informacoesTexto, rotuloInformacao } from "@/lib/instalacao";
 
 export type PedidoTeste = {
   placa: string | null;
@@ -146,6 +146,59 @@ export function informacoesDosCampos(campos: string[]): string[] {
   return [...achadas].sort((a, b) => ordem(a) - ordem(b));
 }
 
+/** Informação do menu Instalação que um campo da plataforma traz (ex.: "Odômetro CAN" → hodometro), ou null. */
+export function infoDoCampo(campo: string): string | null {
+  const n = semAcento(campo).replace(/[_\s]+/g, " ");
+  return MAPA_CAN.find((x) => x.re.test(n) || x.re.test(n.replace(/ /g, "_")))?.value ?? null;
+}
+
+/** Um dado que a CAN trouxe, pronto para mostrar ("Temperatura do motor: 87 °C"). */
+export type ValorCan = { info: string | null; nome: string; valor: string; numero: number | null };
+
+const UNIDADE_CAN: Record<string, string> = {
+  hodometro: "km", horimetro: "h", rpm: "rpm", velocidade: "km/h", temperatura_motor: "°C", combustivel_nivel: "%",
+  carga_motor: "%", pedal_acelerador: "%", bateria: "V", pressao_oleo: "kPa", combustivel_consumo: "L", adblue: "%",
+};
+
+/** Nome legível do campo: o que está entre colchetes no fim ("Bloco[Odômetro]") ou o último pedaço, sem " [12]". */
+export function nomeDoCampo(campo: string): string {
+  const col = campo.match(/\[([^\]]+)\][^[]*$/);
+  if (col && !/^\d+$/.test(col[1].trim())) return col[1].trim();
+  const ultimo = campo.split(".").filter((p) => !/^(value|valor|val)$/i.test(p)).pop() ?? campo;
+  return ultimo.replace(/\s*\[\d+\]\s*$/, "").replace(/\[\]$/, "").replace(/_/g, " ").trim() || campo;
+}
+
+function textoDoValor(v: unknown, unidade: string | null): { texto: string; numero: number | null } | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "boolean") return { texto: v ? "Sim" : "Não", numero: null };
+  const n = typeof v === "number" ? v : typeof v === "string" && /^-?\d+([.,]\d+)?$/.test(v.trim()) ? Number(v.trim().replace(",", ".")) : NaN;
+  if (Number.isFinite(n)) {
+    const t = n.toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 });
+    return { texto: unidade ? `${t} ${unidade}` : t, numero: n };
+  }
+  const s = String(v).trim();
+  return s.length && s.length <= 40 ? { texto: s, numero: null } : null;
+}
+
+/** Valores da CAN para o app do técnico: reconhecidos primeiro (ordem do menu Instalação), um por informação; até 40. */
+export function valoresCan(pares: Array<[string, unknown]>): ValorCan[] {
+  const conhecidos = new Map<string, ValorCan>();
+  const outros = new Map<string, ValorCan>();
+  for (const [campo, v] of pares) {
+    const info = infoDoCampo(campo);
+    const t = textoDoValor(v, info ? UNIDADE_CAN[info] ?? null : null);
+    if (!t) continue;
+    if (info) { if (!conhecidos.has(info)) conhecidos.set(info, { info, nome: rotuloInformacao(info), valor: t.texto, numero: t.numero }); continue; }
+    const nome = nomeDoCampo(campo);
+    if (!outros.has(nome)) outros.set(nome, { info: null, nome, valor: t.texto, numero: t.numero });
+  }
+  const ordem = (v: string) => INFORMACOES_CAN.findIndex((i) => i.value === v);
+  return [
+    ...[...conhecidos.values()].sort((a, b) => ordem(a.info!) - ordem(b.info!)),
+    ...[...outros.values()].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+  ].slice(0, 40);
+}
+
 export function compararCan(esperado: string[], recebido: string[]): { ok: string[]; faltam: string[]; extras: string[] } {
   const r = new Set(recebido);
   const e = new Set(esperado);
@@ -169,6 +222,10 @@ export type LeituraRastreador = {
   can: string[] | null;
   /** Quantos campos de telemetria/CAN vieram com valor (reconhecidos ou não). */
   camposCan: number;
+  /** Valores que a CAN trouxe (app do técnico). */
+  valores?: ValorCan[];
+  /** Última posição de GPS, com a hora em `em` (app do técnico); null quando a plataforma não informa. */
+  gps?: { lat: number; lng: number; endereco: string | null; velocidade: number | null; em: string | null } | null;
 };
 
 export type LeituraCamera = { modelo: string | null; online: boolean; ultimaEm: string | null };
@@ -184,6 +241,8 @@ export type ResultadoTeste = {
   erroRastreador: string | null;
   /** A plataforma respondeu, mas não há posição recente do equipamento (ainda não atualizou). */
   semPosicao?: boolean;
+  /** A plataforma recusou o login ou a consulta: não dá para dizer que o equipamento não existe. */
+  acessoNegado?: boolean;
   /** Não deu para saber qual é o equipamento (placa fora do GSystem e sem ID informado). */
   naoIdentificado?: boolean;
   /** O que a CAN deve trazer e de onde veio essa referência. */
@@ -300,6 +359,22 @@ export function idsDoCadastro(...valores: Array<string | null | undefined>): str
     if (t && !out.some((x) => x.toUpperCase() === t.toUpperCase())) out.push(t);
   }
   return out;
+}
+
+/**
+ * Final do ID que o técnico pode digitar no lugar do número completo (J-R11/J-R12: "202608-00190-0065110" → "065110"):
+ * só dígitos, 6 ou mais. null quando o texto não serve como final.
+ */
+export function finalDoId(id: string | null | undefined): string | null {
+  const t = String(id ?? "").trim();
+  return /^\d{6,}$/.test(t) ? t : null;
+}
+
+/** Equipamento cujo ID completo (com traços) termina com o final digitado; dois ou mais IDs diferentes = repetido, sem escolher. */
+export function escolherPeloFinal<T extends { equipamento: string | null }>(linhas: T[], final: string): { achado: T | null; repetido: boolean } {
+  const certos = linhas.filter((l) => /-\d+$/.test(l.equipamento ?? "") && l.equipamento!.split("-").pop()!.endsWith(final));
+  const ids = new Set(certos.map((l) => l.equipamento));
+  return { achado: ids.size === 1 ? certos[0] : null, repetido: ids.size > 1 };
 }
 
 /** Modelos de câmera conhecidos (para achar a câmera da placa no GSystem). */

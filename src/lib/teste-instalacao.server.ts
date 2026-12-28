@@ -6,13 +6,14 @@
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
-  achatar, acharToken, dicionarioTelemetrias, ignicaoDe, maiorLista, nomearTelemetrias, ultimaPosicao,
+  achatar, acharToken, comEsquemaDoToken, dicionarioTelemetrias, ignicaoDe, maiorLista, nomearTelemetrias, ultimaPosicao, type EsquemaToken,
 } from "@/lib/systemsat";
 import {
-  ASSINATURA_TESTE, dataMovias, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
-  plataformaDoCadastro, variantesId, idsDoCadastro, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
+  ASSINATURA_TESTE, compararCan, dataMovias, infoDoCampo, valoresCan, decidirTeste, eventosMoviasDoEquipamento, ehCamera, informacoesDosCampos, montarResposta, notaSemAcesso,
+  plataformaDoCadastro, variantesId, idsDoCadastro, finalDoId, escolherPeloFinal, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
+import { gpsDoRegistro, lerData } from "@/lib/rastreio";
 
 const db: any = supabaseAdmin;
 
@@ -66,10 +67,13 @@ export async function configTesteInstalacao(): Promise<ConfigTeste> {
 
 /** A plataforma respondeu, mas não tem posição recente do equipamento. */
 class SemPosicao extends Error {}
+/** A plataforma recusou o login ou a consulta (problema de acesso, não do equipamento). */
+class AcessoNegado extends Error {}
 
 // ------------------------------------------------------------------ Systemsat
 
 let tokenSsx: { valor: string; em: number } | null = null;
+let esquemaSsx: EsquemaToken = "Bearer";
 let dicSsx: { mapa: Map<string, string>; em: number } | null = null;
 
 async function comTempo<T>(p: Promise<T>, ms: number, rotulo: string): Promise<T> {
@@ -105,8 +109,10 @@ async function loginSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Promise
     const tok = acharToken(json);
     if (tok) { tokenSsx = { valor: tok, em: Date.now() }; return tok; }
   }
-  const base = ultimo === 401 || ultimo === 403 || ultimo === 400 ? "a Systemsat recusou o login da API" : `login na Systemsat sem sucesso (HTTP ${ultimo})`;
-  throw new Error(motivo ? `${base}: ${motivo}` : base);
+  const recusou = ultimo === 401 || ultimo === 403 || ultimo === 400;
+  const base = recusou ? "a Systemsat recusou o login da API" : `login na Systemsat sem sucesso (HTTP ${ultimo})`;
+  const texto = motivo ? `${base}: ${motivo}` : base;
+  throw recusou ? new AcessoNegado(texto) : new Error(texto);
 }
 
 /** Texto do erro que a plataforma devolveu ({"Message": …}, {"error": …} ou texto curto). */
@@ -132,18 +138,21 @@ function erroYuv(status: number, texto: string): Error {
   return new Error(`a YUV respondeu com erro ${status}${motivo ? ` (${motivo})` : ""}`);
 }
 
-async function postarSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, rota: string, corpo: unknown): Promise<{ status: number; json: unknown }> {
+async function postarSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, rota: string, corpo: unknown): Promise<{ status: number; json: unknown; motivo: string }> {
   const tok = await loginSystemsat(c);
-  const r = await comTempo(fetch(`${c.url}${rota}`, {
+  const { resposta: r, esquema } = await comEsquemaDoToken(tok, esquemaSsx, (autorizacao) => comTempo(fetch(`${c.url}${rota}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+    headers: { "Content-Type": "application/json", Authorization: autorizacao },
     body: corpo === undefined ? undefined : JSON.stringify(corpo),
-  }), 20_000, "A Systemsat");
+  }), 20_000, "A Systemsat"));
+  esquemaSsx = esquema;
   if (r.status === 401) tokenSsx = null;
   const texto = await r.text();
   let json: unknown = null;
   try { json = JSON.parse(texto); } catch { json = null; }
-  return { status: r.status, json };
+  const motivo = r.status >= 400 ? motivoDaResposta(texto) : "";
+  if (r.status === 401 || r.status === 403) console.warn(`[systemsat] ${rota}: HTTP ${r.status}${motivo ? ` (${motivo})` : ""}`);
+  return { status: r.status, json, motivo };
 }
 
 async function dicionarioSystemsat(c: NonNullable<ConfigTeste["systemsat"]>): Promise<Map<string, string>> {
@@ -193,18 +202,21 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     ignicao: pos?.ignicao ?? null,
     can: pos ? informacoesDosCampos(pos.campos) : [],
     camposCan: pos?.campos.length ?? 0,
+    valores: pos ? valoresCan(pos.valores) : [],
+    gps: pos?.gps ? { ...pos.gps, em: pos.em ? new Date(pos.em).toISOString() : null } : null,
   };
 }
 
 /** Última posição da placa na lista de todas as unidades da central (mesmo login, cache curto do rastreio). */
-async function lerSystemsatPelaCentral(placa: string | null, ids: string[], statusHistorico: number | null): Promise<LeituraRastreador> {
+async function lerSystemsatPelaCentral(placa: string | null, ids: string[], statusHistorico: number | null): Promise<LeituraRastreador & { placa?: string }> {
   const { posicoesDaPlataforma } = await import("@/lib/rastreio.server");
   const { unidadeDoTeste } = await import("@/lib/rastreio");
   let posicoes;
   try { posicoes = await posicoesDaPlataforma("systemsat"); }
   catch (e) {
-    const m = e instanceof Error ? e.message : String(e);
-    throw new Error(`a Systemsat negou a consulta de posições para esse login (${statusHistorico ? `histórico HTTP ${statusHistorico}; ` : ""}${m})`);
+    if (!(e instanceof AcessoNegado)) throw e; // limite de consultas, tempo esgotado…
+    const m = e.message;
+    throw new AcessoNegado(`a Systemsat negou a consulta de posições para esse login (${statusHistorico ? `histórico HTTP ${statusHistorico}; ` : ""}${m})`);
   }
   const p = unidadeDoTeste(posicoes, placa, ids);
   if (!p) throw new Error(placa ? `a placa ${placa} não aparece na lista da central da Systemsat` : `o equipamento ${ids[0] ?? ""} não aparece na lista da central da Systemsat`);
@@ -215,6 +227,8 @@ async function lerSystemsatPelaCentral(placa: string | null, ids: string[], stat
     ignicao: p.ignicao,
     can: null,
     camposCan: 0,
+    placa: p.placa || undefined,
+    gps: p.lat !== null && p.lng !== null ? { lat: p.lat, lng: p.lng, endereco: p.endereco, velocidade: p.velocidade, em: p.ultimaPosicao ?? p.ultimaComunicacao } : null,
   };
 }
 
@@ -234,7 +248,8 @@ async function dispositivosYuv(token: string, busca: string): Promise<Dispositiv
   return lista.map((d) => {
     const plano = achatar(d);
     let ultima: string | null = null;
-    for (const [k, v] of plano) if (/last|ultim/i.test(k) && /heart|comm|posit|signal|update|gps/i.test(k) && typeof v === "string" && Date.parse(v)) { ultima = v; break; }
+    // A YUV manda a data em UTC sem o "Z"; o servidor roda no horário de Brasília, então lê com fuso explícito.
+    for (const [k, v] of plano) if (/last|ultim/i.test(k) && /heart|comm|posit|signal|update|gps/i.test(k) && typeof v === "string") { ultima = lerData(v, "Z"); if (ultima) break; }
     return {
       imei: String(d?.deviceImei ?? "").trim(),
       placa: `${String(d?.assetIdentifier ?? "")} ${String(d?.assetPrefix ?? "")}`.trim(),
@@ -290,7 +305,9 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
     if (!ultimo || em >= ultimoEm) { ultimo = i; ultimoEm = em; }
   }
   const plano = achatar(ultimo);
-  const camposCan = [...plano.keys()].filter((k) => /telemetr|\bcan\b|canbus|obd/i.test(k) && plano.get(k) !== null && plano.get(k) !== "");
+  const gps = gpsDoRegistro(ultimo);
+  // CAN da Movias: blocos de telemetria/CAN/OBD e campos com nome de dado de motor (hodômetro, RPM, temperatura…).
+  const camposCan = [...plano.keys()].filter((k) => (/telemetr|\bcan\b|canbus|obd/i.test(k) || (!!infoDoCampo(k) && !/^(dh|data|date|hora)/i.test(k))) && plano.get(k) !== null && plano.get(k) !== "");
   return {
     plataforma: "Movias",
     ultimaEm: ultimoEm ? new Date(ultimoEm).toISOString() : null,
@@ -298,6 +315,8 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
     ignicao: ignicaoDe(plano),
     can: camposCan.length ? informacoesDosCampos(camposCan) : null,
     camposCan: camposCan.length,
+    valores: valoresCan(camposCan.map((k) => [k, plano.get(k)] as [string, unknown])),
+    gps: gps ? { ...gps, em: ultimoEm ? new Date(ultimoEm).toISOString() : null } : null,
   };
 }
 
@@ -311,7 +330,20 @@ async function equipamentoNoGsystem(id: string): Promise<EquipGsystem | null> {
   const ors = vs.flatMap((x) => [`equipamento.eq.${x}`, `serie.eq.${x}`]).join(",");
   const { data } = await db.from("gsystem_equipamentos").select("serie, equipamento, raw").or(ors).limit(3);
   const r = (data ?? [])[0];
-  if (!r) return null;
+  return r ? equipDaLinha(r, id) : null;
+}
+
+/** Quando o ID não é o completo: procura pelo final do número (6+ dígitos), só se um único equipamento terminar assim. */
+async function equipamentoPeloFinal(id: string): Promise<{ equip: EquipGsystem | null; repetido: boolean }> {
+  const final = finalDoId(id);
+  if (!final) return { equip: null, repetido: false };
+  const { data } = await db.from("gsystem_equipamentos").select("serie, equipamento, raw").like("equipamento", `%-%${final}`).limit(10);
+  const { achado, repetido } = escolherPeloFinal((data ?? []) as any[], final);
+  // Sem o final digitado nos IDs: na lista da central ele poderia bater com o IMEI de outro aparelho.
+  return { equip: achado ? equipDaLinha(achado) : null, repetido };
+}
+
+function equipDaLinha(r: any, id?: string): EquipGsystem {
   return { serie: String(r.equipamento ?? r.serie ?? id), ids: idsDoCadastro(r.equipamento, r.serie, id), modelo: r.raw?.Modelo ?? null, plataforma: r.raw?.Plataforma ?? null, status: r.raw?.Status ?? null };
 }
 
@@ -361,10 +393,18 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     modeloEquipamento: null, veiculo: null, rastreador: null, erroRastreador: null, esperado: null, camera: null,
   };
   const faltaAcesso: string[] = [];
-  const [equip, veic] = await Promise.all([
+  const [exato, veic] = await Promise.all([
     p.equipamento ? equipamentoNoGsystem(p.equipamento) : Promise.resolve(null),
     p.placa ? veiculoNoGsystem(p.placa) : Promise.resolve(null),
   ]);
+  let equip = exato;
+  let finalRepetido = false;
+  if (!equip && p.equipamento) {
+    const f = await equipamentoPeloFinal(p.equipamento);
+    equip = f.equip;
+    finalRepetido = f.repetido;
+    if (equip) resultado.equipamento = equip.serie;
+  }
   resultado.veiculo = veic?.descricao ?? null;
   // Sem ID na mensagem: usa o equipamento que o GSystem tem na placa.
   let principal = equip;
@@ -384,7 +424,13 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     // Sem placa: procura pelo serial escrito no aparelho e pelo número de série do estoque na lista da central.
     if (!p.placa) {
       if (!ids.length) throw new Error("preciso da placa ou do ID do equipamento para consultar a Systemsat");
-      return lerSystemsatPelaCentral(null, ids, null);
+      const central = await lerSystemsatPelaCentral(null, ids, null);
+      // A lista da central não traz CAN: com a placa da unidade, lê o histórico (que traz).
+      if (central.placa) {
+        resultado.placa ??= central.placa;
+        try { return await lerSystemsat(cfg.systemsat, central.placa, ids); } catch { /* fica com a central */ }
+      }
+      return central;
     }
     return lerSystemsat(cfg.systemsat, p.placa, ids);
   };
@@ -399,17 +445,24 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     if (!cfg.movias) { faltaAcesso.push("o usuário e a senha da API da Movias"); throw new Error("o Gestão ainda não tem o acesso da API da Movias"); }
     return lerMovias(cfg.movias, principal?.serie ?? p.equipamento, p.placa);
   };
-  const ordem = plataforma === "yuv" ? [lerYuv, lerSsx] : plataforma === "movias" ? [lerMov] : plataforma === "systemsat" ? [lerSsx, lerYuv] : [lerSsx, lerYuv, lerMov];
+  // Final repetido e sem placa: não dá para saber qual é o aparelho, então não consulta nenhuma plataforma.
+  const ordem = finalRepetido && !principal && !p.placa ? [] : plataforma === "yuv" ? [lerYuv, lerSsx] : plataforma === "movias" ? [lerMov] : plataforma === "systemsat" ? [lerSsx, lerYuv] : [lerSsx, lerYuv, lerMov];
   const erros: string[] = [];
   for (const ler of ordem) {
     try { resultado.rastreador = await ler(); break; }
     catch (e) {
       erros.push(e instanceof Error ? e.message : String(e));
+      if (e instanceof AcessoNegado) resultado.acessoNegado = true;
       if (e instanceof SemPosicao) { resultado.semPosicao = true; if (plataforma) break; continue; }
       if (plataforma) break;
     }
   }
-  if (!resultado.rastreador) resultado.erroRastreador = erros[0] ?? "não consegui ler a plataforma";
+  if (resultado.rastreador) delete resultado.acessoNegado;
+  else {
+    resultado.erroRastreador = finalRepetido && !principal
+      ? `mais de um equipamento termina com ${p.equipamento}. Informe o número completo e teste de novo`
+      : erros[0] ?? "não consegui ler a plataforma";
+  }
   // Placa que o GSystem não conhece (instalação nova) e sem ID: não dá para dizer que está sem comunicação.
   if (!resultado.rastreador && !principal && !p.equipamento && !veic) {
     resultado.semPosicao = false;
@@ -558,7 +611,7 @@ export async function unidadesSystemsat(): Promise<Record<string, unknown>[]> {
   for (let pagina = 1; pagina <= 10; pagina++) {
     const r = await postarSystemsat(cfg.systemsat, "/Controlws/LastPosition/GetLastPositionsAllClients", { PageNumber: pagina, PageSize: 5000 });
     if (r.status === 429) throw new Error("a Systemsat limitou as consultas agora; tenta de novo em 1 minuto");
-    if (r.status === 401 || r.status === 403) throw new Error("a Systemsat negou a lista de todas as unidades (só o usuário de integração da central tem acesso)");
+    if (r.status === 401 || r.status === 403) throw new AcessoNegado("a Systemsat negou a lista de todas as unidades (só o usuário de integração da central tem acesso)" + (r.motivo ? `: ${r.motivo}` : ""));
     if (r.status >= 400) throw new Error(`a Systemsat respondeu com erro ${r.status} na lista de unidades`);
     const lista = maiorLista(r.json);
     todos.push(...lista);
@@ -612,4 +665,37 @@ export async function historicoSystemsat(placa: string, inicio: Date, fim: Date)
     }
   }
   throw new Error(`a Systemsat não devolveu o histórico da placa ${placa} (HTTP ${ultimo})`);
+}
+
+// ------------------------------------------------------------------ app do técnico (Seu Instalador)
+
+const cacheApp = new Map<string, { em: number; dados: unknown }>();
+
+/**
+ * Teste pelo app do técnico (rota /api/public/teste-equipamento): o mesmo teste do robô, com os valores da CAN
+ * (hodômetro, temperatura…) e a comparação com o que a instalação dessa placa/modelo trouxe.
+ * Guardado 45 s por equipamento/placa para o app atualizar sozinho sem estourar o limite das plataformas.
+ */
+export async function testeParaApp(p: { placa: string | null; equipamento: string | null }) {
+  const chave = `${p.placa ?? ""}|${p.equipamento ?? ""}`.toUpperCase();
+  const guardado = cacheApp.get(chave);
+  if (guardado && Date.now() - guardado.em < 45_000) return guardado.dados as Awaited<ReturnType<typeof montar>>;
+  const dados = await montar();
+  cacheApp.set(chave, { em: Date.now(), dados });
+  if (cacheApp.size > 500) cacheApp.delete(cacheApp.keys().next().value as string);
+  return dados;
+
+  async function montar() {
+    const { resultado, faltaAcesso } = await executarTeste({ placa: p.placa, equipamento: p.equipamento, retirado: null });
+    const { rotuloInformacao } = await import("@/lib/instalacao");
+    const rt = resultado.rastreador;
+    const cmp = rt?.can && resultado.esperado?.itens.length ? compararCan(resultado.esperado.itens, rt.can) : null;
+    return {
+      resultado,
+      faltaAcesso,
+      esperado: resultado.esperado ? { fonte: resultado.esperado.fonte, itens: resultado.esperado.itens.map(rotuloInformacao) } : null,
+      faltam: cmp ? cmp.faltam.map(rotuloInformacao) : [],
+      consultadoEm: new Date().toISOString(),
+    };
+  }
 }

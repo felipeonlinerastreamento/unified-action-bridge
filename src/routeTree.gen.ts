@@ -33,6 +33,7 @@ import { Route as PainelTvRouteImport } from './routes/painel-tv'
 import { Route as ReconnectRouteImport } from './routes/reconnect'
 import { Route as ConfiguradorRouteImport } from './routes/configurador'
 import { Route as InstalacaoRouteImport } from './routes/instalacao'
+import { Route as CatalogoRouteImport } from './routes/catalogo'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as RhRouteImport } from './routes/rh'
@@ -91,6 +92,7 @@ import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.emai
 import { Route as ApiPublicInstalacaoCatalogosRouteImport } from './routes/api.public.instalacao-catalogos'
 import { Route as ApiPublicInstalacaoCatalogoEnvioRouteImport } from './routes/api.public.instalacao-catalogo-envio'
 import { Route as ApiPublicInstalacaoCatalogoArquivosRouteImport } from './routes/api.public.instalacao-catalogo-arquivos'
+import { Route as ApiPublicTesteEquipamentoRouteImport } from './routes/api.public.teste-equipamento'
 import { Route as ApiPublicInstalacaoArquivoRouteImport } from './routes/api.public.instalacao-arquivo'
 import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
@@ -107,6 +109,7 @@ import { Route as GestaoEventosAdminUsersRouteImport } from './routes/gestao-eve
 import { Route as GestaoEventosEventosIndexRouteImport } from './routes/gestao-eventos.eventos.index'
 import { Route as GestaoEventosEventosIdRouteImport } from './routes/gestao-eventos.eventos.$id'
 import { Route as ApiPublicHooksAutentiqueRouteImport } from './routes/api.public.hooks.autentique'
+import { Route as ApiPublicHooksCatalogoDriveRouteImport } from './routes/api.public.hooks.catalogo-drive'
 import { Route as ApiPublicHooksContratosDiarioRouteImport } from './routes/api.public.hooks.contratos-diario'
 import { Route as ApiPublicHooksCopiarStorageNovoRouteImport } from './routes/api.public.hooks.copiar-storage-novo'
 import { Route as ApiPublicHooksFinanceiroBomcontroleRouteImport } from './routes/api.public.hooks.financeiro-bomcontrole'
@@ -244,6 +247,11 @@ const ConfiguradorRoute = ConfiguradorRouteImport.update({
 const InstalacaoRoute = InstalacaoRouteImport.update({
   id: '/instalacao',
   path: '/instalacao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CatalogoRoute = CatalogoRouteImport.update({
+  id: '/catalogo',
+  path: '/catalogo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
@@ -550,6 +558,11 @@ const ApiPublicInstalacaoCatalogoArquivosRoute = ApiPublicInstalacaoCatalogoArqu
   path: '/api/public/instalacao-catalogo-arquivos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicTesteEquipamentoRoute = ApiPublicTesteEquipamentoRouteImport.update({
+  id: '/api/public/teste-equipamento',
+  path: '/api/public/teste-equipamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicInstalacaoArquivoRoute = ApiPublicInstalacaoArquivoRouteImport.update({
   id: '/api/public/instalacao-arquivo',
   path: '/api/public/instalacao-arquivo',
@@ -639,6 +652,12 @@ const ApiPublicHooksAutentiqueRoute =
   ApiPublicHooksAutentiqueRouteImport.update({
     id: '/api/public/hooks/autentique',
     path: '/api/public/hooks/autentique',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicHooksCatalogoDriveRoute =
+  ApiPublicHooksCatalogoDriveRouteImport.update({
+    id: '/api/public/hooks/catalogo-drive',
+    path: '/api/public/hooks/catalogo-drive',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiPublicHooksContratosDiarioRoute =
@@ -772,6 +791,7 @@ export interface FileRoutesByFullPath {
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
   '/instalacao': typeof InstalacaoRoute
+  '/catalogo': typeof CatalogoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -830,6 +850,7 @@ export interface FileRoutesByFullPath {
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
   '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/teste-equipamento': typeof ApiPublicTesteEquipamentoRoute
   '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -846,6 +867,7 @@ export interface FileRoutesByFullPath {
   '/gestao-eventos/eventos/$id': typeof GestaoEventosEventosIdRoute
   '/gestao-eventos/eventos/': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
+  '/api/public/hooks/catalogo-drive': typeof ApiPublicHooksCatalogoDriveRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
   '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -886,6 +908,7 @@ export interface FileRoutesByTo {
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
   '/instalacao': typeof InstalacaoRoute
+  '/catalogo': typeof CatalogoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -944,6 +967,7 @@ export interface FileRoutesByTo {
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
   '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/teste-equipamento': typeof ApiPublicTesteEquipamentoRoute
   '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -960,6 +984,7 @@ export interface FileRoutesByTo {
   '/gestao-eventos/eventos/$id': typeof GestaoEventosEventosIdRoute
   '/gestao-eventos/eventos': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
+  '/api/public/hooks/catalogo-drive': typeof ApiPublicHooksCatalogoDriveRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
   '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -1005,6 +1030,7 @@ export interface FileRoutesById {
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
   '/instalacao': typeof InstalacaoRoute
+  '/catalogo': typeof CatalogoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -1063,6 +1089,7 @@ export interface FileRoutesById {
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
   '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/teste-equipamento': typeof ApiPublicTesteEquipamentoRoute
   '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -1079,6 +1106,7 @@ export interface FileRoutesById {
   '/gestao-eventos/eventos/$id': typeof GestaoEventosEventosIdRoute
   '/gestao-eventos/eventos/': typeof GestaoEventosEventosIndexRoute
   '/api/public/hooks/autentique': typeof ApiPublicHooksAutentiqueRoute
+  '/api/public/hooks/catalogo-drive': typeof ApiPublicHooksCatalogoDriveRoute
   '/api/public/hooks/contratos-diario': typeof ApiPublicHooksContratosDiarioRoute
   '/api/public/hooks/copiar-storage-novo': typeof ApiPublicHooksCopiarStorageNovoRoute
   '/api/public/hooks/financeiro-bomcontrole': typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -1125,6 +1153,7 @@ export interface FileRouteTypes {
     | '/reconnect'
     | '/configurador'
     | '/instalacao'
+    | '/catalogo'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1183,6 +1212,7 @@ export interface FileRouteTypes {
     | '/api/public/instalacao-catalogos'
     | '/api/public/instalacao-catalogo-envio'
     | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/teste-equipamento'
     | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1199,6 +1229,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/$id'
     | '/gestao-eventos/eventos/'
     | '/api/public/hooks/autentique'
+    | '/api/public/hooks/catalogo-drive'
     | '/api/public/hooks/contratos-diario'
     | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
@@ -1239,6 +1270,7 @@ export interface FileRouteTypes {
     | '/reconnect'
     | '/configurador'
     | '/instalacao'
+    | '/catalogo'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1297,6 +1329,7 @@ export interface FileRouteTypes {
     | '/api/public/instalacao-catalogos'
     | '/api/public/instalacao-catalogo-envio'
     | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/teste-equipamento'
     | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1313,6 +1346,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/$id'
     | '/gestao-eventos/eventos'
     | '/api/public/hooks/autentique'
+    | '/api/public/hooks/catalogo-drive'
     | '/api/public/hooks/contratos-diario'
     | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
@@ -1357,6 +1391,7 @@ export interface FileRouteTypes {
     | '/reconnect'
     | '/configurador'
     | '/instalacao'
+    | '/catalogo'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1415,6 +1450,7 @@ export interface FileRouteTypes {
     | '/api/public/instalacao-catalogos'
     | '/api/public/instalacao-catalogo-envio'
     | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/teste-equipamento'
     | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1431,6 +1467,7 @@ export interface FileRouteTypes {
     | '/gestao-eventos/eventos/$id'
     | '/gestao-eventos/eventos/'
     | '/api/public/hooks/autentique'
+    | '/api/public/hooks/catalogo-drive'
     | '/api/public/hooks/contratos-diario'
     | '/api/public/hooks/copiar-storage-novo'
     | '/api/public/hooks/financeiro-bomcontrole'
@@ -1476,6 +1513,7 @@ export interface RootRouteChildren {
   ReconnectRoute: typeof ReconnectRoute
   ConfiguradorRoute: typeof ConfiguradorRoute
   InstalacaoRoute: typeof InstalacaoRoute
+  CatalogoRoute: typeof CatalogoRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   RelatoriosRoute: typeof RelatoriosRoute
   RhRoute: typeof RhRoute
@@ -1496,10 +1534,12 @@ export interface RootRouteChildren {
   ApiPublicInstalacaoCatalogosRoute: typeof ApiPublicInstalacaoCatalogosRoute
   ApiPublicInstalacaoCatalogoEnvioRoute: typeof ApiPublicInstalacaoCatalogoEnvioRoute
   ApiPublicInstalacaoCatalogoArquivosRoute: typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  ApiPublicTesteEquipamentoRoute: typeof ApiPublicTesteEquipamentoRoute
   ApiPublicInstalacaoArquivoRoute: typeof ApiPublicInstalacaoArquivoRoute
   ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
+  ApiPublicHooksCatalogoDriveRoute: typeof ApiPublicHooksCatalogoDriveRoute
   ApiPublicHooksContratosDiarioRoute: typeof ApiPublicHooksContratosDiarioRoute
   ApiPublicHooksCopiarStorageNovoRoute: typeof ApiPublicHooksCopiarStorageNovoRoute
   ApiPublicHooksFinanceiroBomcontroleRoute: typeof ApiPublicHooksFinanceiroBomcontroleRoute
@@ -1688,6 +1728,13 @@ declare module '@tanstack/react-router' {
       path: '/instalacao'
       fullPath: '/instalacao'
       preLoaderRoute: typeof InstalacaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/catalogo': {
+      id: '/catalogo'
+      path: '/catalogo'
+      fullPath: '/catalogo'
+      preLoaderRoute: typeof CatalogoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/redefinir-senha': {
@@ -2096,6 +2143,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicInstalacaoCatalogoArquivosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/teste-equipamento': {
+      id: '/api/public/teste-equipamento'
+      path: '/api/public/teste-equipamento'
+      fullPath: '/api/public/teste-equipamento'
+      preLoaderRoute: typeof ApiPublicTesteEquipamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/instalacao-arquivo': {
       id: '/api/public/instalacao-arquivo'
       path: '/api/public/instalacao-arquivo'
@@ -2206,6 +2260,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/hooks/autentique'
       fullPath: '/api/public/hooks/autentique'
       preLoaderRoute: typeof ApiPublicHooksAutentiqueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/catalogo-drive': {
+      id: '/api/public/hooks/catalogo-drive'
+      path: '/api/public/hooks/catalogo-drive'
+      fullPath: '/api/public/hooks/catalogo-drive'
+      preLoaderRoute: typeof ApiPublicHooksCatalogoDriveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/contratos-diario': {
@@ -2503,6 +2564,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReconnectRoute: ReconnectRoute,
   ConfiguradorRoute: ConfiguradorRoute,
   InstalacaoRoute: InstalacaoRoute,
+  CatalogoRoute: CatalogoRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   RelatoriosRoute: RelatoriosRoute,
   RhRoute: RhRoute,
@@ -2524,10 +2586,12 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicInstalacaoCatalogosRoute: ApiPublicInstalacaoCatalogosRoute,
   ApiPublicInstalacaoCatalogoEnvioRoute: ApiPublicInstalacaoCatalogoEnvioRoute,
   ApiPublicInstalacaoCatalogoArquivosRoute: ApiPublicInstalacaoCatalogoArquivosRoute,
+  ApiPublicTesteEquipamentoRoute: ApiPublicTesteEquipamentoRoute,
   ApiPublicInstalacaoArquivoRoute: ApiPublicInstalacaoArquivoRoute,
   ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,
+  ApiPublicHooksCatalogoDriveRoute: ApiPublicHooksCatalogoDriveRoute,
   ApiPublicHooksContratosDiarioRoute: ApiPublicHooksContratosDiarioRoute,
   ApiPublicHooksCopiarStorageNovoRoute: ApiPublicHooksCopiarStorageNovoRoute,
   ApiPublicHooksFinanceiroBomcontroleRoute:

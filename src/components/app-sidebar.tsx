@@ -147,7 +147,7 @@ export function AppSidebar() {
   const showGamificacao = canSeeGamification({ isAdmin });
   const showReconnect = canSeeUrl("/reconnect");
   const showConfigurador = canSeeUrl("/configurador");
-  const showInstalacao = canSeeUrl("/instalacao");
+  const showInstalacao = canSeeUrl("/catalogo");
   const showOnline360 = canSeeMenu("online360");
   const showApps = showGamificacao || showOnline360 || showPainelTv || showAssistente || showAgenda || showReconnect || showConfigurador || showInstalacao;
   const isAppsActive = isApplicationPath(location.pathname);
@@ -189,7 +189,7 @@ export function AppSidebar() {
     { show: showAssistente, title: "Assistente IA", url: "/assistente-ia", icon: Bot },
     { show: showReconnect, title: "Reconnect", url: "/reconnect", icon: WifiOff },
     { show: showConfigurador, title: "Configurador", url: "/configurador", icon: MessageSquareText },
-    { show: showInstalacao, title: "Catálogo", url: "/instalacao", icon: Cable },
+    { show: showInstalacao, title: "Catálogo", url: "/catalogo", icon: Cable },
   ];
 
 

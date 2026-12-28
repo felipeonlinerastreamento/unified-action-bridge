@@ -2,6 +2,7 @@
 // POST { acao: "criar", tipo, maquina_tipo, maquina_marca, maquina_modelo, fabricante, modelo, titulo, descricao, tecnico }
 // POST { acao: "url", catalogoId, nome, tipo, tamanho }      → endereço para enviar o arquivo direto ao armazenamento (PUT)
 // POST { acao: "confirmar", catalogoId, path, nome, tipo }   → registra o anexo depois do envio
+// POST { acao: "observar", catalogoId, arquivoId, texto, tecnico } → observação do técnico em um arquivo do catálogo
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/api/public/instalacao-catalogo-envio")({
@@ -22,6 +23,7 @@ export const Route = createFileRoute("/api/public/instalacao-catalogo-envio")({
           if (!idOk(b.catalogoId)) return Response.json({ ok: false, error: "Catálogo inválido" }, { status: 400 });
           if (b.acao === "url") return Response.json({ ok: true, ...(await m.urlEnvioArquivoApp(s(b.catalogoId), s(b.nome), s(b.tipo), Number(b.tamanho))) });
           if (b.acao === "confirmar") return Response.json({ ok: true, ...(await m.confirmarArquivoApp(s(b.catalogoId), s(b.path), s(b.nome), s(b.tipo) || null, s(b.tecnico) || null)) });
+          if (b.acao === "observar") return Response.json({ ok: true, ...(await m.observarArquivoApp(s(b.catalogoId), s(b.arquivoId), b.texto, s(b.tecnico) || null)) });
           return Response.json({ ok: false, error: "Ação inválida" }, { status: 400 });
         } catch (e: any) {
           return Response.json({ ok: false, error: e?.message ?? "Falha no envio" }, { status: 400 });
