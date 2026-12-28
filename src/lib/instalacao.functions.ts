@@ -39,7 +39,7 @@ async function exigirMenuCatalogo(supabase: any) {
 }
 
 /**
- * Fotos do Google Drive para escolher como foto do catálogo (migração 0186): as imagens da pasta do catálogo
+ * Fotos do Google Drive para escolher como foto do catálogo (migração 0187): as imagens da pasta do catálogo
  * ou, com `termo`, as que têm o termo no nome em toda a pasta Catalogo. Cada uma vem com link assinado (6 h).
  */
 export const imagensDriveParaFoto = createServerFn({ method: "POST" })

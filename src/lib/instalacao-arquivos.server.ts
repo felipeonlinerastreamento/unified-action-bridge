@@ -65,7 +65,7 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
     const tipo = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "heic" || ext === "heif" ? "image/heic" : "image/jpeg";
     if (s?.signedUrl) arquivos.push({ id: `foto:${c.id}`, origem: "sistema", nome: "Foto do catálogo", tipo, tamanho: null, pasta: "", url: s.signedUrl });
   } else if (c.foto_drive_id) {
-    // Foto escolhida no Google Drive (migração 0186): abre pelo Gestão, como os outros arquivos do Drive.
+    // Foto escolhida no Google Drive (migração 0187): abre pelo Gestão, como os outros arquivos do Drive.
     arquivos.push({ id: `foto:${c.id}`, origem: "drive", nome: "Foto do catálogo", tipo: "image/jpeg", tamanho: null, pasta: "", url: linkArquivoDrive(c.foto_drive_id) });
   }
   if (c.drive_id) {

@@ -1,4 +1,4 @@
-// Foto do catálogo de instalação: enviada aqui (migração 0178) ou escolhida no Google Drive (migração 0186).
+// Foto do catálogo de instalação: enviada aqui (migração 0178) ou escolhida no Google Drive (migração 0187).
 // Miniatura por link assinado, campo de envio e janela para escolher a foto no Drive.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";

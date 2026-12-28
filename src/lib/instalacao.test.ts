@@ -248,7 +248,7 @@ describe("catálogo enviado pelo app do técnico", () => {
   });
 });
 
-describe("foto do catálogo pelo Google Drive (0186)", () => {
+describe("foto do catálogo pelo Google Drive (0187)", () => {
   test("aceita só imagem como foto do Drive", async () => {
     const { ehImagemDrive } = await import("./instalacao");
     assert.equal(ehImagemDrive("image/jpeg"), true);
