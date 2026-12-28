@@ -39,6 +39,7 @@ import { ErrorsReportTab } from "@/components/relatorios/errors-report-tab";
 import { PurchaseReportTab } from "@/components/relatorios/purchase-report-tab";
 import { JourneyIdleTab } from "@/components/relatorios/journey-idle-tab";
 import { CustosSistemaTab } from "@/components/relatorios/custos-sistema-tab";
+import { UsoOnline360Tab } from "@/components/relatorios/uso-online360-tab";
 import { useFinanceAccess } from "@/components/financeiro/use-fin";
 import { PresenceSessionsTab } from "@/components/relatorios/presence-sessions-tab";
 import { AiSummaryTab } from "@/components/relatorios/ai-summary-tab";
@@ -507,6 +508,11 @@ function RelatoriosPage() {
               {podeVerCustos && (
                 <TabsTrigger value="custos" className="gap-1 text-xs">
                   <TrendingUp className="h-3.5 w-3.5" /> Custos do sistema
+                </TabsTrigger>
+              )}
+              {podeVerCustos && (
+                <TabsTrigger value="uso-online360" className="gap-1 text-xs">
+                  <TrendingUp className="h-3.5 w-3.5" /> Uso do Online 360
                 </TabsTrigger>
               )}
               {canSeeErrors && (
@@ -979,6 +985,12 @@ function RelatoriosPage() {
             {podeVerCustos && (
               <TabsContent value="custos" className="space-y-4">
                 <CustosSistemaTab />
+              </TabsContent>
+            )}
+
+            {podeVerCustos && (
+              <TabsContent value="uso-online360" className="space-y-4">
+                <UsoOnline360Tab />
               </TabsContent>
             )}
 
