@@ -54,15 +54,17 @@ export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
 const COLUNAS: TableColumn<CatalogoLinha>[] = [
   { id: "foto", label: "Foto", value: (c) => (c.foto_path ? "Com foto" : "Sem foto") },
   { id: "tipo", label: "Tipo", value: (c) => rotuloTipo(c.tipo) },
-  { id: "fabricante", label: "Fabricante", value: (c) => c.fabricante },
+  // Fabricante e Modelo: da máquina; num catálogo só de equipamento, os do equipamento.
+  { id: "fabricante", label: "Fabricante", value: (c) => c.maquina_marca || c.fabricante },
+  { id: "maquina", label: "Modelo", value: (c) => c.maquina_modelo || (c.maquina_marca ? null : c.modelo) },
   { id: "maquina_tipo", label: "Tipo de máquina", value: (c) => c.maquina_tipo },
-  { id: "maquina", label: "Máquina", value: (c) => maquinaDoCatalogo(c) },
-  { id: "modelo", label: "Equipamento", value: (c) => c.modelo },
+  { id: "modelo", label: "Equipamento", value: (c) => c.modelo, defaultHidden: true },
+  { id: "fabricante_equipamento", label: "Fabricante do equipamento", value: (c) => c.fabricante, defaultHidden: true },
   { id: "titulo", label: "Título", value: (c) => c.titulo },
   { id: "padrao", label: "Padrão", value: (c) => (c.padrao ? "Padrão de instalação" : c.origem === "app" ? "A conferir" : "—") },
-  { id: "origem", label: "Origem", value: origemDoCatalogo },
+  { id: "origem", label: "Origem", value: origemDoCatalogo, defaultHidden: true },
   { id: "ativo", label: "Ativo", value: (c) => c.ativo, defaultHidden: true },
-  { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr },
+  { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr, defaultHidden: true },
 ];
 
 export function useCatalogosInstalacao() {
@@ -92,7 +94,7 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
   const lista = useCatalogosInstalacao();
   const [busca, setBusca] = useState("");
   const resultado = useMemo(() => buscarComSugestoes(lista.data ?? [], busca, camposBuscaCatalogo), [lista.data, busca]);
-  const tabela = useTableColumns("instalacao-catalogos", COLUNAS, resultado.exatos);
+  const tabela = useTableColumns("catalogo-colunas-v2", COLUNAS, resultado.exatos);
   const [aberto, setAberto] = useState<{ id: string | null; form: CatalogoInstalacao } | null>(null);
   const [foto, setFoto] = useState<{ arquivo: File | null; remover: boolean }>({ arquivo: null, remover: false });
   const urlFoto = useFotosCatalogo((lista.data ?? []).map((c) => c.foto_path));
@@ -273,7 +275,7 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <Label>Fabricante</Label>
+                  <Label>Fabricante do equipamento</Label>
                   <Input list="instalacao-fabricantes" value={aberto.form.fabricante ?? ""} onChange={(e) => set("fabricante", e.target.value)} placeholder="Ex.: Jmak" />
                   <datalist id="instalacao-fabricantes">{fabricantes.map((f) => <option key={f} value={f} />)}</datalist>
                 </div>
@@ -288,11 +290,11 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
                   <Input value={aberto.form.maquina_tipo ?? ""} onChange={(e) => set("maquina_tipo", e.target.value)} placeholder="Ex.: Máquina pesada" />
                 </div>
                 <div className="space-y-1">
-                  <Label>Máquina: marca</Label>
+                  <Label>Fabricante</Label>
                   <Input value={aberto.form.maquina_marca ?? ""} onChange={(e) => set("maquina_marca", e.target.value)} placeholder="Ex.: Caterpillar" />
                 </div>
                 <div className="space-y-1">
-                  <Label>Máquina: modelo</Label>
+                  <Label>Modelo</Label>
                   <Input value={aberto.form.maquina_modelo ?? ""} onChange={(e) => set("maquina_modelo", e.target.value)} placeholder="Ex.: 320" />
                 </div>
               </div>

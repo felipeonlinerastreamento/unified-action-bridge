@@ -33,6 +33,7 @@ import { Route as PainelTvRouteImport } from './routes/painel-tv'
 import { Route as ReconnectRouteImport } from './routes/reconnect'
 import { Route as ConfiguradorRouteImport } from './routes/configurador'
 import { Route as InstalacaoRouteImport } from './routes/instalacao'
+import { Route as CatalogoRouteImport } from './routes/catalogo'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as RhRouteImport } from './routes/rh'
@@ -246,6 +247,11 @@ const ConfiguradorRoute = ConfiguradorRouteImport.update({
 const InstalacaoRoute = InstalacaoRouteImport.update({
   id: '/instalacao',
   path: '/instalacao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CatalogoRoute = CatalogoRouteImport.update({
+  id: '/catalogo',
+  path: '/catalogo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
@@ -785,6 +791,7 @@ export interface FileRoutesByFullPath {
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
   '/instalacao': typeof InstalacaoRoute
+  '/catalogo': typeof CatalogoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -901,6 +908,7 @@ export interface FileRoutesByTo {
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
   '/instalacao': typeof InstalacaoRoute
+  '/catalogo': typeof CatalogoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -1022,6 +1030,7 @@ export interface FileRoutesById {
   '/reconnect': typeof ReconnectRoute
   '/configurador': typeof ConfiguradorRoute
   '/instalacao': typeof InstalacaoRoute
+  '/catalogo': typeof CatalogoRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
   '/relatorios': typeof RelatoriosRoute
   '/rh': typeof RhRoute
@@ -1144,6 +1153,7 @@ export interface FileRouteTypes {
     | '/reconnect'
     | '/configurador'
     | '/instalacao'
+    | '/catalogo'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1260,6 +1270,7 @@ export interface FileRouteTypes {
     | '/reconnect'
     | '/configurador'
     | '/instalacao'
+    | '/catalogo'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1380,6 +1391,7 @@ export interface FileRouteTypes {
     | '/reconnect'
     | '/configurador'
     | '/instalacao'
+    | '/catalogo'
     | '/redefinir-senha'
     | '/relatorios'
     | '/rh'
@@ -1501,6 +1513,7 @@ export interface RootRouteChildren {
   ReconnectRoute: typeof ReconnectRoute
   ConfiguradorRoute: typeof ConfiguradorRoute
   InstalacaoRoute: typeof InstalacaoRoute
+  CatalogoRoute: typeof CatalogoRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   RelatoriosRoute: typeof RelatoriosRoute
   RhRoute: typeof RhRoute
@@ -1715,6 +1728,13 @@ declare module '@tanstack/react-router' {
       path: '/instalacao'
       fullPath: '/instalacao'
       preLoaderRoute: typeof InstalacaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/catalogo': {
+      id: '/catalogo'
+      path: '/catalogo'
+      fullPath: '/catalogo'
+      preLoaderRoute: typeof CatalogoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/redefinir-senha': {
@@ -2544,6 +2564,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReconnectRoute: ReconnectRoute,
   ConfiguradorRoute: ConfiguradorRoute,
   InstalacaoRoute: InstalacaoRoute,
+  CatalogoRoute: CatalogoRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   RelatoriosRoute: RelatoriosRoute,
   RhRoute: RhRoute,
