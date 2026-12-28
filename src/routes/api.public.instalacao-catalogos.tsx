@@ -14,7 +14,7 @@ export const Route = createFileRoute("/api/public/instalacao-catalogos")({
         try {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const { data, error } = await (supabaseAdmin as any).from("instalacao_catalogos")
-            .select("id, tipo, maquina_tipo, maquina_marca, maquina_modelo, fabricante, modelo, titulo, descricao, link, updated_at")
+            .select("id, tipo, maquina_tipo, maquina_marca, maquina_modelo, fabricante, modelo, titulo, descricao, link, updated_at, padrao, origem, enviado_por")
             .eq("ativo", true).order("titulo", { ascending: true }).limit(5000);
           if (error) throw error;
           return Response.json({ ok: true, catalogos: data ?? [] }, { headers: { "Cache-Control": "private, max-age=60" } });

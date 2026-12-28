@@ -21,7 +21,7 @@ export const Route = createFileRoute("/api/public/instalacao-catalogo-envio")({
           if (b.acao === "criar") return Response.json({ ok: true, ...(await m.criarCatalogoDoApp(b)) });
           if (!idOk(b.catalogoId)) return Response.json({ ok: false, error: "Catálogo inválido" }, { status: 400 });
           if (b.acao === "url") return Response.json({ ok: true, ...(await m.urlEnvioArquivoApp(s(b.catalogoId), s(b.nome), s(b.tipo), Number(b.tamanho))) });
-          if (b.acao === "confirmar") return Response.json({ ok: true, ...(await m.confirmarArquivoApp(s(b.catalogoId), s(b.path), s(b.nome), s(b.tipo) || null)) });
+          if (b.acao === "confirmar") return Response.json({ ok: true, ...(await m.confirmarArquivoApp(s(b.catalogoId), s(b.path), s(b.nome), s(b.tipo) || null, s(b.tecnico) || null)) });
           return Response.json({ ok: false, error: "Ação inválida" }, { status: 400 });
         } catch (e: any) {
           return Response.json({ ok: false, error: e?.message ?? "Falha no envio" }, { status: 400 });

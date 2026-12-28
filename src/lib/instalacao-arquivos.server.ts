@@ -76,10 +76,10 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
       avisoDrive = e instanceof Error ? e.message : String(e);
     }
   }
-  const { data: anexos } = await db.from("instalacao_anexos").select("id, nome, path, tamanho, tipo").eq("catalogo_id", catalogoId).order("created_at");
+  const { data: anexos } = await db.from("instalacao_anexos").select("id, nome, path, tamanho, tipo, enviado_por").eq("catalogo_id", catalogoId).order("created_at");
   for (const a of (anexos ?? []) as any[]) {
     const { data: s } = await db.storage.from(BUCKET).createSignedUrl(a.path, VALIDADE_S);
-    if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: "", url: s.signedUrl });
+    if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: a.enviado_por ? `Enviado por ${a.enviado_por}` : "", url: s.signedUrl });
   }
   return { arquivos, avisoDrive };
 }
@@ -87,16 +87,21 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
 // ---------------------------------------------------------------- Envio pelo app do técnico
 
 /** Cria o catálogo enviado pelo app do técnico (ativo, origem app). */
-export async function criarCatalogoDoApp(b: Record<string, unknown>): Promise<{ id: string }> {
-  const { catalogoDoApp } = await import("@/lib/instalacao");
+export async function criarCatalogoDoApp(b: Record<string, unknown>): Promise<{ id: string; existente: boolean; titulo: string }> {
+  const { catalogoDoApp, catalogoExistente } = await import("@/lib/instalacao");
   const r = catalogoDoApp(b);
   if (r.erro || !r.catalogo) throw new Error(r.erro ?? "Dados inválidos.");
   const enviadoPor = typeof b.tecnico === "string" ? b.tecnico.trim().slice(0, 120) || null : null;
   const db = await adminDb();
+  // Mesmo tipo, marca e modelo: as fotos e vídeos entram no catálogo que já existe (não cria outro).
+  const { data: lista } = await db.from("instalacao_catalogos")
+    .select("id, tipo, maquina_marca, maquina_modelo, fabricante, modelo, ativo, padrao, titulo").eq("tipo", r.catalogo.tipo).eq("ativo", true).limit(5000);
+  const igual = catalogoExistente((lista ?? []) as any[], r.catalogo) as any;
+  if (igual) return { id: igual.id, existente: true, titulo: igual.titulo };
   const { data, error } = await db.from("instalacao_catalogos")
     .insert({ ...r.catalogo, origem: "app", enviado_por: enviadoPor, created_by: null }).select("id").single();
   if (error) throw new Error(error.message);
-  return { id: data.id };
+  return { id: data.id, existente: false, titulo: r.catalogo.titulo };
 }
 
 /** Endereço para o app enviar uma foto/vídeo direto ao armazenamento (o arquivo não passa pelo servidor). */
@@ -114,7 +119,7 @@ export async function urlEnvioArquivoApp(catalogoId: string, nome: string, tipo:
 }
 
 /** Depois do envio: confere que o arquivo está no armazenamento, na pasta do catálogo, e registra o anexo. */
-export async function confirmarArquivoApp(catalogoId: string, path: string, nome: string, tipo: string | null): Promise<{ id: string }> {
+export async function confirmarArquivoApp(catalogoId: string, path: string, nome: string, tipo: string | null, enviadoPor: string | null = null): Promise<{ id: string }> {
   if (!path.startsWith(`catalogos/${catalogoId}/`) || path.includes("..")) throw new Error("Caminho inválido.");
   const db = await adminDb();
   const pasta = path.slice(0, path.lastIndexOf("/"));
@@ -124,7 +129,7 @@ export async function confirmarArquivoApp(catalogoId: string, path: string, nome
   if (!achado) throw new Error("O arquivo não chegou. Envie de novo.");
   const tamanho = Number(achado.metadata?.size) || null;
   const { data, error } = await db.from("instalacao_anexos")
-    .insert({ catalogo_id: catalogoId, nome: (nome || arquivo).slice(0, 200), path, tamanho, tipo: tipo || achado.metadata?.mimetype || null, created_by: null })
+    .insert({ catalogo_id: catalogoId, nome: (nome || arquivo).slice(0, 200), path, tamanho, tipo: tipo || achado.metadata?.mimetype || null, created_by: null, enviado_por: enviadoPor?.slice(0, 120) || null })
     .select("id").single();
   if (error) throw new Error(error.message);
   return { id: data.id };
