@@ -1,0 +1,131 @@
+// Arquivos dos catálogos (Aplicações › Catálogo): os da pasta do Google Drive e os anexados no sistema.
+// Os do Drive abrem pelo próprio Gestão (conta de serviço), com um link assinado que vale 6 h; assim abrem para
+// quem não tem acesso à pasta no Drive (equipe e app do técnico). O link só é gerado para arquivo que está
+// dentro da pasta do catálogo.
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { DOMINIO_PUBLICO } from "@/lib/public-url";
+
+const BUCKET = "instalacao";
+const VALIDADE_S = 6 * 3600;
+
+export type ArquivoCatalogo = {
+  id: string;
+  origem: "drive" | "sistema";
+  nome: string;
+  tipo: string | null;
+  tamanho: number | null;
+  pasta: string;
+  url: string;
+};
+
+async function adminDb(): Promise<any> {
+  return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
+}
+
+function segredo(): string {
+  const s = process.env.INSTALACAO_LINK_SEGREDO || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!s) throw new Error("Servidor sem segredo para assinar os links dos arquivos.");
+  return s;
+}
+
+function assinatura(fileId: string, expira: number): string {
+  return createHmac("sha256", segredo()).update(`instalacao-drive:${fileId}:${expira}`).digest("hex").slice(0, 40);
+}
+
+export function linkArquivoDrive(fileId: string, agora = Date.now()): string {
+  const e = Math.floor(agora / 1000) + VALIDADE_S;
+  return `${DOMINIO_PUBLICO}/api/public/instalacao-arquivo?f=${encodeURIComponent(fileId)}&e=${e}&t=${assinatura(fileId, e)}`;
+}
+
+export function linkConfere(fileId: string, expira: string | null, t: string | null, agora = Date.now()): boolean {
+  const e = Number(expira);
+  if (!fileId || !t || !Number.isFinite(e) || e * 1000 < agora) return false;
+  const esperado = Buffer.from(assinatura(fileId, e));
+  const veio = Buffer.from(t);
+  return esperado.length === veio.length && timingSafeEqual(esperado, veio);
+}
+
+const cacheDrive = new Map<string, { em: number; arquivos: Omit<ArquivoCatalogo, "url">[] }>();
+
+/** Arquivos de um catálogo: da pasta do Drive (até 2 níveis de subpasta, guardado 5 min) e os anexos do sistema. */
+export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos: ArquivoCatalogo[]; avisoDrive: string | null }> {
+  const db = await adminDb();
+  const { data: c, error } = await db.from("instalacao_catalogos").select("id, drive_id").eq("id", catalogoId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!c) throw new Error("Catálogo não encontrado.");
+  const arquivos: ArquivoCatalogo[] = [];
+  let avisoDrive: string | null = null;
+  if (c.drive_id) {
+    try {
+      let lista = cacheDrive.get(c.drive_id);
+      if (!lista || Date.now() - lista.em > 5 * 60_000) {
+        const { listarArquivosArvore } = await import("@/lib/google-drive-leitura.server");
+        const brutos = await listarArquivosArvore(c.drive_id, 2, 300);
+        lista = {
+          em: Date.now(),
+          arquivos: brutos.map((f) => ({
+            id: f.id, origem: "drive" as const, nome: f.name,
+            tipo: f.mimeType.startsWith("application/vnd.google-apps.") ? "application/pdf" : f.mimeType,
+            tamanho: f.size ? Number(f.size) : null, pasta: f.pasta,
+          })),
+        };
+        cacheDrive.set(c.drive_id, lista);
+      }
+      for (const f of lista.arquivos) arquivos.push({ ...f, url: linkArquivoDrive(f.id) });
+    } catch (e) {
+      avisoDrive = e instanceof Error ? e.message : String(e);
+    }
+  }
+  const { data: anexos } = await db.from("instalacao_anexos").select("id, nome, path, tamanho, tipo").eq("catalogo_id", catalogoId).order("created_at");
+  for (const a of (anexos ?? []) as any[]) {
+    const { data: s } = await db.storage.from(BUCKET).createSignedUrl(a.path, VALIDADE_S);
+    if (s?.signedUrl) arquivos.push({ id: a.id, origem: "sistema", nome: a.nome, tipo: a.tipo, tamanho: a.tamanho, pasta: "", url: s.signedUrl });
+  }
+  return { arquivos, avisoDrive };
+}
+
+// ---------------------------------------------------------------- Envio pelo app do técnico
+
+/** Cria o catálogo enviado pelo app do técnico (ativo, origem app). */
+export async function criarCatalogoDoApp(b: Record<string, unknown>): Promise<{ id: string }> {
+  const { catalogoDoApp } = await import("@/lib/instalacao");
+  const r = catalogoDoApp(b);
+  if (r.erro || !r.catalogo) throw new Error(r.erro ?? "Dados inválidos.");
+  const enviadoPor = typeof b.tecnico === "string" ? b.tecnico.trim().slice(0, 120) || null : null;
+  const db = await adminDb();
+  const { data, error } = await db.from("instalacao_catalogos")
+    .insert({ ...r.catalogo, origem: "app", enviado_por: enviadoPor, created_by: null }).select("id").single();
+  if (error) throw new Error(error.message);
+  return { id: data.id };
+}
+
+/** Endereço para o app enviar uma foto/vídeo direto ao armazenamento (o arquivo não passa pelo servidor). */
+export async function urlEnvioArquivoApp(catalogoId: string, nome: string, tipo: string, tamanho: number): Promise<{ path: string; url: string; token: string }> {
+  const { erroArquivoApp, caminhoAnexo } = await import("@/lib/instalacao");
+  const erro = erroArquivoApp(tipo, tamanho);
+  if (erro) throw new Error(erro);
+  const db = await adminDb();
+  const { data: c } = await db.from("instalacao_catalogos").select("id").eq("id", catalogoId).maybeSingle();
+  if (!c) throw new Error("Catálogo não encontrado.");
+  const path = caminhoAnexo("catalogos", catalogoId, nome || "arquivo");
+  const { data, error } = await db.storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error || !data) throw new Error(error?.message ?? "Não foi possível preparar o envio.");
+  return { path, url: data.signedUrl, token: data.token };
+}
+
+/** Depois do envio: confere que o arquivo está no armazenamento, na pasta do catálogo, e registra o anexo. */
+export async function confirmarArquivoApp(catalogoId: string, path: string, nome: string, tipo: string | null): Promise<{ id: string }> {
+  if (!path.startsWith(`catalogos/${catalogoId}/`) || path.includes("..")) throw new Error("Caminho inválido.");
+  const db = await adminDb();
+  const pasta = path.slice(0, path.lastIndexOf("/"));
+  const arquivo = path.slice(path.lastIndexOf("/") + 1);
+  const { data: lista } = await db.storage.from(BUCKET).list(pasta, { search: arquivo, limit: 5 });
+  const achado = (lista ?? []).find((f: any) => f.name === arquivo);
+  if (!achado) throw new Error("O arquivo não chegou. Envie de novo.");
+  const tamanho = Number(achado.metadata?.size) || null;
+  const { data, error } = await db.from("instalacao_anexos")
+    .insert({ catalogo_id: catalogoId, nome: (nome || arquivo).slice(0, 200), path, tamanho, tipo: tipo || achado.metadata?.mimetype || null, created_by: null })
+    .select("id").single();
+  if (error) throw new Error(error.message);
+  return { id: data.id };
+}

@@ -1,7 +1,7 @@
 import { describe, it as test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
-  alternarInformacao, caminhoAnexo, catalogosDoEquipamento, descricaoMaquina, hojeSaoPaulo, informacoesTexto,
+  alternarInformacao, caminhoAnexo, catalogoDoApp, catalogosDoEquipamento, erroArquivoApp, descricaoMaquina, hojeSaoPaulo, informacoesTexto,
   limparTextos, resumoCan, rotuloTipo, tamanhoTexto, validarCatalogo, validarRegistro, type RegistroInstalacao,
 } from "./instalacao";
 
@@ -190,5 +190,27 @@ describe("Instalação — catálogos do Google Drive", () => {
     const r2 = buscarComSugestoes(itens, "Caterpillar 315", (i) => ({ marca: i.marca, modelo: i.modelo }));
     assert.equal(r2.sugestoes[0].item.modelo, "313");
     assert.equal(r2.sugestoes[0].item.marca, "CAT");
+  });
+});
+
+describe("catálogo enviado pelo app do técnico", () => {
+  test("aceita foto, vídeo e PDF de até 100 MB", () => {
+    assert.equal(erroArquivoApp("image/jpeg", 1000), null);
+    assert.equal(erroArquivoApp("video/mp4", 50 * 1024 * 1024), null);
+    assert.equal(erroArquivoApp("application/pdf", 10), null);
+    assert.match(erroArquivoApp("application/zip", 10) ?? "", /foto, vídeo ou PDF/);
+    assert.match(erroArquivoApp("video/mp4", 101 * 1024 * 1024) ?? "", /100 MB/);
+    assert.match(erroArquivoApp("image/png", 0) ?? "", /vazio/);
+  });
+  test("monta o título pela máquina e exige máquina ou equipamento", () => {
+    const r = catalogoDoApp({ tipo: "veiculo", maquina_marca: " Caterpillar ", maquina_modelo: "320", descricao: "CAN atrás do painel" });
+    assert.equal(r.erro, null);
+    assert.equal(r.catalogo?.titulo, "Caterpillar 320");
+    assert.equal(r.catalogo?.maquina_marca, "Caterpillar");
+    assert.equal(r.catalogo?.ativo, true);
+    const e = catalogoDoApp({ tipo: "xx", fabricante: "Jmak", modelo: "J-R12" });
+    assert.equal(e.catalogo?.tipo, "veiculo");
+    assert.equal(e.catalogo?.titulo, "Jmak J-R12");
+    assert.match(catalogoDoApp({ tipo: "camera" }).erro ?? "", /Informe/);
   });
 });

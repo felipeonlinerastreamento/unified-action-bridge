@@ -10,7 +10,7 @@ import { CatalogosTab } from "@/components/instalacao/catalogos-tab";
 // Aplicações › Instalação (migração 0163): catálogos de instalação e registro das instalações com o ponto CAN.
 // Acesso pelo menu "instalacao" (o banco confere o mesmo com menu_liberado).
 export const Route = createFileRoute("/instalacao")({
-  head: () => ({ meta: [{ title: "Instalação | Gestão Online" }] }),
+  head: () => ({ meta: [{ title: "Catálogo | Gestão Online" }] }),
   component: InstalacaoPage,
 });
 
@@ -27,12 +27,12 @@ function InstalacaoPage() {
       {permLoading && !gestor ? null : !liberado ? (
         <div className="py-16 text-center space-y-2">
           <Lock className="h-8 w-8 mx-auto text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">O menu Instalação não está liberado para o seu setor. Peça a um gestor.</p>
+          <p className="text-sm text-muted-foreground">O menu Catálogo não está liberado para o seu setor. Peça a um gestor.</p>
         </div>
       ) : (
         <div className="space-y-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Instalação</h1>
+            <h1 className="text-2xl font-bold text-foreground">Catálogo</h1>
             <p className="text-sm text-muted-foreground">Catálogos de instalação dos equipamentos e o ponto CAN de cada máquina já instalada.</p>
           </div>
           <Tabs defaultValue="instalacoes">

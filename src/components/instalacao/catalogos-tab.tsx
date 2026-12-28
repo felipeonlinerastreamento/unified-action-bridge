@@ -1,4 +1,4 @@
-// Aplicações › Instalação › Catálogos: manual de instalação de cada equipamento (rastreador, câmera…).
+// Aplicações › Catálogo › Catálogos: manual de instalação de cada equipamento (rastreador, câmera…).
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
@@ -23,11 +23,15 @@ import type { TableColumn } from "@/lib/table-columns";
 import { buscarComSugestoes, caminhoFotoCatalogo, limparTextos, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CamposBusca, type CatalogoInstalacao } from "@/lib/instalacao";
 import { CampoBusca, SugestoesProximas } from "./busca-instalacao";
 import { AnexosInstalacao } from "./anexos-instalacao";
+import { ArquivosDoDrive } from "./arquivos-catalogo";
 import { CampoFotoCatalogo, MiniaturaFoto, useFotosCatalogo } from "./foto-catalogo";
 
 const db = supabase as any;
 
-export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string; foto_path?: string | null; drive_id?: string | null; drive_caminho?: string | null };
+export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string; foto_path?: string | null; drive_id?: string | null; drive_caminho?: string | null; origem?: string | null; enviado_por?: string | null };
+
+const origemDoCatalogo = (c: CatalogoLinha) =>
+  c.origem === "app" ? `App do técnico${c.enviado_por ? ` (${c.enviado_por})` : ""}` : c.drive_id ? "Google Drive" : "Cadastrado aqui";
 
 /** Nome curto do catálogo: a máquina, ou o equipamento, mais o título quando diferente. */
 export function nomeDoCatalogo(c: CatalogoInstalacao): string {
@@ -55,7 +59,7 @@ const COLUNAS: TableColumn<CatalogoLinha>[] = [
   { id: "maquina", label: "Máquina", value: (c) => maquinaDoCatalogo(c) },
   { id: "modelo", label: "Equipamento", value: (c) => c.modelo },
   { id: "titulo", label: "Título", value: (c) => c.titulo },
-  { id: "origem", label: "Origem", value: (c) => (c.drive_id ? "Google Drive" : "Cadastrado aqui") },
+  { id: "origem", label: "Origem", value: origemDoCatalogo },
   { id: "ativo", label: "Ativo", value: (c) => c.ativo, defaultHidden: true },
   { id: "atualizado", label: "Atualizado em", value: (c) => diaIso(c.updated_at), kind: "date", optionLabel: diaBr },
 ];
@@ -213,7 +217,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                 ))}
                 <TableCell onClick={(e) => e.stopPropagation()}>
                   <div className="flex justify-end gap-1">
-                    {c.link && <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir link" onClick={() => window.open(c.link!, "_blank", "noopener")}><ExternalLink className="h-3.5 w-3.5" /></Button>}
+                    {c.link && !c.drive_id && <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir link" onClick={() => window.open(c.link!, "_blank", "noopener")}><ExternalLink className="h-3.5 w-3.5" /></Button>}
                     <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir / editar" onClick={() => abrir({ id: c.id, form: camposCatalogo(c) })}><Pencil className="h-3.5 w-3.5" /></Button>
                     {(podeExcluirTudo || c.created_by === user?.id) && (
                       <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" title="Excluir" disabled={excluir.isPending}
@@ -232,7 +236,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
       <Dialog open={!!aberto} onOpenChange={(o) => { if (!o) abrir(null); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" /> {aberto?.id ? "Catálogo de instalação" : "Novo catálogo de instalação"}</DialogTitle>
+            <DialogTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" /> {aberto?.id ? "Catálogo" : "Novo catálogo"}</DialogTitle>
             <DialogDescription>Como instalar o equipamento: onde ligar, cores dos fios, cuidados. Anexe o manual em PDF e fotos.</DialogDescription>
           </DialogHeader>
           {aberto && (
@@ -290,6 +294,9 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                 <CampoFotoCatalogo urlAtual={urlFoto(fotoAtual)} arquivo={foto.arquivo} remover={foto.remover}
                   onArquivo={(f) => setFoto((x) => ({ ...x, arquivo: f }))} onRemover={(v) => setFoto((x) => ({ ...x, remover: v }))} />
               </div>
+              {aberto.id && (lista.data ?? []).find((x: CatalogoLinha) => x.id === aberto.id)?.drive_id && (
+                <div className="border-t pt-3"><ArquivosDoDrive catalogoId={aberto.id} linkPasta={aberto.form.link} /></div>
+              )}
               {aberto.id ? (
                 <div className="border-t pt-3"><AnexosInstalacao dono="catalogos" id={aberto.id} podeExcluirTudo={podeExcluirTudo} /></div>
               ) : (

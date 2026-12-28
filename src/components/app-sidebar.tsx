@@ -189,7 +189,7 @@ export function AppSidebar() {
     { show: showAssistente, title: "Assistente IA", url: "/assistente-ia", icon: Bot },
     { show: showReconnect, title: "Reconnect", url: "/reconnect", icon: WifiOff },
     { show: showConfigurador, title: "Configurador", url: "/configurador", icon: MessageSquareText },
-    { show: showInstalacao, title: "Instalação", url: "/instalacao", icon: Cable },
+    { show: showInstalacao, title: "Catálogo", url: "/instalacao", icon: Cable },
   ];
 
 

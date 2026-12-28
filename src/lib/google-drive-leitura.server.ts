@@ -129,6 +129,52 @@ export async function listarArquivosPasta(pastaId: string, limite = 200): Promis
   return out.slice(0, limite);
 }
 
+/** Arquivos da pasta e das subpastas até `profundidade` níveis abaixo (pasta = caminho relativo, "" na própria). */
+export async function listarArquivosArvore(pastaId: string, profundidade = 2, limite = 300): Promise<(ArquivoDrive & { pasta: string; size?: string })[]> {
+  const out: (ArquivoDrive & { pasta: string; size?: string })[] = [];
+  const fila: { id: string; caminho: string; nivel: number }[] = [{ id: pastaId, caminho: "", nivel: 0 }];
+  while (fila.length && out.length < limite) {
+    const atual = fila.shift()!;
+    let pagina: string | undefined;
+    do {
+      const params = new URLSearchParams({
+        q: `'${atual.id.replace(/'/g, "\\'")}' in parents and trashed = false`,
+        fields: "nextPageToken, files(id,name,mimeType,size,modifiedTime)",
+        pageSize: "200", orderBy: "name", includeItemsFromAllDrives: "true", supportsAllDrives: "true",
+      });
+      if (pagina) params.set("pageToken", pagina);
+      const res = await driveFetch(`/drive/v3/files?${params}`);
+      if (!res.ok) await erroDrive(res, "listar arquivos");
+      const j: any = await res.json();
+      for (const f of (j?.files ?? []) as any[]) {
+        if (f.mimeType === "application/vnd.google-apps.folder") {
+          if (atual.nivel < profundidade) fila.push({ id: f.id, caminho: atual.caminho ? `${atual.caminho} / ${f.name}` : f.name, nivel: atual.nivel + 1 });
+        } else out.push({ ...f, pasta: atual.caminho });
+      }
+      pagina = j?.nextPageToken;
+    } while (pagina && out.length < limite);
+  }
+  return out.slice(0, limite);
+}
+
+/** Arquivo do Drive pela conta de serviço: o conteúdo (Docs/Planilhas/Apresentações viram PDF) e os dados para servir. */
+export async function baixarArquivoDrive(id: string): Promise<{ corpo: ReadableStream<Uint8Array> | null; tipo: string; nome: string; tamanho: string | null }> {
+  const meta = await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,size&supportsAllDrives=true`);
+  if (!meta.ok) await erroDrive(meta, "abrir arquivo");
+  const m: any = await meta.json();
+  const nativo = String(m.mimeType ?? "").startsWith("application/vnd.google-apps.");
+  const res = nativo
+    ? await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}/export?mimeType=application/pdf`)
+    : await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`);
+  if (!res.ok) await erroDrive(res, "baixar arquivo");
+  return {
+    corpo: res.body,
+    tipo: nativo ? "application/pdf" : (res.headers.get("content-type") || m.mimeType || "application/octet-stream"),
+    nome: nativo ? `${m.name}.pdf` : String(m.name ?? "arquivo"),
+    tamanho: nativo ? null : res.headers.get("content-length"),
+  };
+}
+
 /** Todas as subpastas (em qualquer nível) de uma pasta, com o pai de cada uma. */
 export async function listarSubpastas(raizId: string, limite = 3000): Promise<{ id: string; parentId: string | null; nome: string }[]> {
   const out: { id: string; parentId: string | null; nome: string }[] = [];

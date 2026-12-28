@@ -356,3 +356,33 @@ export function arvorePastas(pastas: PastaDrive[], raizId: string): { id: string
   }
   return out;
 }
+
+// ---------------------------------------------------------------- Arquivos e envio pelo app do técnico (0182)
+
+/** Tamanho máximo de foto/vídeo enviado pelo app do técnico. */
+export const TAMANHO_MAXIMO_APP = 100 * 1024 * 1024;
+
+/** Foto, vídeo ou PDF de até 100 MB; devolve o erro em texto ou null. */
+export function erroArquivoApp(tipo: string | null | undefined, tamanho: number | null | undefined): string | null {
+  const t = String(tipo ?? "").toLowerCase();
+  if (!/^(image|video)\//.test(t) && t !== "application/pdf") return "Envie foto, vídeo ou PDF.";
+  if (!tamanho || tamanho <= 0) return "Arquivo vazio.";
+  if (tamanho > TAMANHO_MAXIMO_APP) return "O arquivo passa de 100 MB.";
+  return null;
+}
+
+/** Catálogo enviado pelo app do técnico: campos limpos e o erro, se houver. */
+export function catalogoDoApp(b: Record<string, unknown>): { erro: string | null; catalogo: CatalogoInstalacao | null } {
+  const txt = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "") || null;
+  const tipo = TIPOS_CATALOGO.some((t) => t.value === b.tipo) ? (b.tipo as TipoCatalogo) : "veiculo";
+  const c: CatalogoInstalacao = {
+    tipo,
+    maquina_tipo: txt(b.maquina_tipo, 80), maquina_marca: txt(b.maquina_marca, 80), maquina_modelo: txt(b.maquina_modelo, 80),
+    fabricante: txt(b.fabricante, 80), modelo: txt(b.modelo, 80),
+    titulo: txt(b.titulo) ?? "",
+    descricao: txt(b.descricao, 8000), link: null, ativo: true,
+  };
+  if (!c.titulo) c.titulo = [c.maquina_marca, c.maquina_modelo].filter(Boolean).join(" ") || [c.fabricante, c.modelo].filter(Boolean).join(" ");
+  if (!c.titulo) return { erro: "Informe a máquina (marca e modelo) ou o equipamento.", catalogo: null };
+  return { erro: null, catalogo: c };
+}

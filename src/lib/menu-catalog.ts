@@ -23,7 +23,7 @@ export const MENU_CATALOG: MenuEntry[] = [
   { slug: "contratos", label: "Contratos", category: "main" },
   { slug: "reconnect", label: "Reconnect", category: "main" },
   { slug: "configurador", label: "Configurador (SMS aos rastreadores)", category: "main" },
-  { slug: "instalacao", label: "Instalação (catálogos e ponto CAN)", category: "main" },
+  { slug: "instalacao", label: "Catálogo (instalação e ponto CAN)", category: "main" },
   { slug: "gestao-eventos", label: "Gestão de eventos", category: "main" },
   { slug: "relatorios", label: "Relatórios", category: "main" },
   { slug: "atendimentos", label: "Atendimentos", category: "main" },
