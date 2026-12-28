@@ -27,6 +27,7 @@ import {
 } from "@/lib/finance-auditoria";
 import { conferirMedicaoFn, importarBaseCustosFn } from "@/lib/finance-auditoria.functions";
 import { fin } from "./use-fin";
+import { Conclusoes } from "./auditoria-conclusoes";
 
 type Medicao = { id: string; fornecedor_id: string; competencia: string; periodo_inicio: string; periodo_fim: string; valor_nota: number | null; valor_itens: number; arquivo_nome: string | null; base_cadastro: "historico" | "atual"; resumo: ResumoConferencia & { periodo_presumido?: boolean }; created_at: string };
 type Item = { id: string; identificador: string; servico: string | null; valor: number; dias: number | null; resultado: Resultado; motivo: string | null; cadastro: { cliente?: string | null; modelo?: string | null; status?: string | null; alvo?: string | null } | null; tratativa: keyof typeof TRATATIVA; tratativa_obs: string | null };
@@ -40,7 +41,7 @@ async function lerPlanilha(f: File): Promise<{ nome: string; matriz: unknown[][]
   const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
   return wb.SheetNames.map((nome: string) => ({ nome, matriz: XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, raw: true, defval: null }) }));
 }
-async function todas(tabela: string, filtro: (q: any) => any): Promise<any[]> {
+export async function todas(tabela: string, filtro: (q: any) => any): Promise<any[]> {
   const out: any[] = [];
   for (let de = 0; ; de += 1000) {
     const { data, error } = await filtro(fin.from(tabela).select("*")).range(de, de + 999);
@@ -51,7 +52,7 @@ async function todas(tabela: string, filtro: (q: any) => any): Promise<any[]> {
 }
 
 /** Tabela padrão: filtro em cada coluna, colunas à escolha, Excel e páginas de 50/100/Todos. */
-function Tabela<T extends { id: string }>({ chave, colunas, linhas, celulas = {}, vazio, acoes }: {
+export function Tabela<T extends { id: string }>({ chave, colunas, linhas, celulas = {}, vazio, acoes }: {
   chave: string; colunas: TableColumn<T>[]; linhas: T[]; celulas?: Record<string, (l: T) => React.ReactNode>; vazio: string; acoes?: (l: T) => React.ReactNode;
 }) {
   const t = useTableColumns(chave, colunas, linhas);
@@ -94,7 +95,7 @@ export function AuditoriaTab() {
   const [base, setBase] = useState(false);
   const [conferir, setConferir] = useState<FornecedorAuditado | "novo" | null>(null);
   const [aberta, setAberta] = useState<Medicao | null>(null);
-  const atualizar = () => { qc.invalidateQueries({ queryKey: ["fin-auditoria"] }); qc.invalidateQueries({ queryKey: ["fin-fornecedores"] }); };
+  const atualizar = () => { qc.invalidateQueries({ queryKey: ["fin-auditoria"] }); qc.invalidateQueries({ queryKey: ["fin-auditoria-conclusoes"] }); qc.invalidateQueries({ queryKey: ["fin-fornecedores"] }); };
   const mes = mesAnterior();
 
   const { fornecedores = [], tarifas = [], medicoes = [] } = q.data ?? {};
@@ -145,8 +146,9 @@ export function AuditoriaTab() {
         <Button variant="outline" onClick={() => setBase(true)}><FileSpreadsheet className="mr-1 h-4 w-4" />Importar base de custos</Button>
         <Button onClick={() => setConferir("novo")} disabled={!auditados.length}><Upload className="mr-1 h-4 w-4" />Conferir medição</Button>
       </div>
-      <Tabs defaultValue="pendencias">
-        <TabsList><TabsTrigger value="pendencias">Pendências{pendencias.length > 0 && <Badge variant="destructive" className="ml-1 h-5 px-1.5">{pendencias.length}</Badge>}</TabsTrigger><TabsTrigger value="conferencias">Conferências</TabsTrigger><TabsTrigger value="fornecedores">Fornecedores e preços</TabsTrigger></TabsList>
+      <Tabs defaultValue="conclusoes">
+        <TabsList><TabsTrigger value="conclusoes">Conclusões</TabsTrigger><TabsTrigger value="pendencias">Pendências{pendencias.length > 0 && <Badge variant="destructive" className="ml-1 h-5 px-1.5">{pendencias.length}</Badge>}</TabsTrigger><TabsTrigger value="conferencias">Conferências</TabsTrigger><TabsTrigger value="fornecedores">Fornecedores e preços</TabsTrigger></TabsList>
+        <TabsContent value="conclusoes" className="mt-3"><Conclusoes /></TabsContent>
         <TabsContent value="pendencias" className="mt-3">
           <Tabela chave="fin-auditoria-pendencias" colunas={colP} linhas={pendencias} vazio={auditados.length ? "Nenhuma pendência." : "Comece importando a base de custos."}
             acoes={(l) => <><Button size="sm" variant="outline" onClick={() => (l.chave.startsWith("medicao-") ? setConferir(l.f) : setEditar(l.f))}>{l.chave.startsWith("medicao-") ? "Conferir" : "Informar"}</Button><Button size="sm" variant="ghost" onClick={() => dispensar(l)}>Não se aplica</Button></>} />

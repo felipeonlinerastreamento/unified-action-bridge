@@ -36,3 +36,11 @@ export const conferirMedicaoFn = createServerFn({ method: "POST" })
     const { conferirMedicao } = await import("@/lib/finance-auditoria.server");
     return conferirMedicao(data, userId);
   });
+
+export const conclusoesAuditoriaFn = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertFinance((context as any).supabase);
+    const { conclusoesAuditoria } = await import("@/lib/finance-auditoria.server");
+    return conclusoesAuditoria();
+  });
