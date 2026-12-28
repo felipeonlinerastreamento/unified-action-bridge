@@ -1,7 +1,7 @@
 /**
  * Leitura do Google Drive fora do Lovable: conta de serviço Google (JSON da chave em
  * GOOGLE_SERVICE_ACCOUNT_JSON no ambiente ou em integracoes_segredos, salva por admin em
- * CRM › Pós-venda › Reuniões). A pasta precisa estar compartilhada com o e-mail da conta de serviço.
+ * Configurações › Integrações › Google Drive). A pasta precisa estar compartilhada com o e-mail da conta de serviço.
  * Sem conta de serviço, usa o connector-gateway do Lovable (google-drive.server.ts), se configurado.
  */
 const CHAVE = "GOOGLE_SERVICE_ACCOUNT_JSON";
@@ -26,9 +26,14 @@ async function adminDb(): Promise<any> {
   return (await import("@/integrations/supabase/client.server")).supabaseAdmin;
 }
 
+/** Tira o que o copiar/colar costuma trazer junto: BOM, espaços e aspas tipográficas. */
+export function limparJsonColado(json: string): string {
+  return String(json || "").replace(/^\uFEFF/, "").replace(/[\u201C\u201D]/g, '"').trim();
+}
+
 export function lerContaServico(json: string): ContaServico | null {
   try {
-    const j = JSON.parse(String(json || "").trim());
+    const j = JSON.parse(limparJsonColado(json));
     if (j && typeof j.client_email === "string" && typeof j.private_key === "string" && j.private_key.includes("PRIVATE KEY")) {
       return { client_email: j.client_email, private_key: j.private_key, token_uri: j.token_uri };
     }
@@ -95,7 +100,7 @@ async function driveFetch(caminho: string): Promise<Response> {
   }
   const lk = process.env.LOVABLE_API_KEY, dk = process.env.GOOGLE_DRIVE_API_KEY;
   if (lk && dk) return fetch(`${GATEWAY}${caminho}`, { headers: { Authorization: `Bearer ${lk}`, "X-Connection-Api-Key": dk } });
-  throw new Error("Google Drive não configurado: cadastre a chave da conta de serviço Google em CRM › Pós-venda › Reuniões.");
+  throw new Error("Google Drive não configurado: cadastre a chave da conta de serviço Google em Configurações › Integrações › Google Drive.");
 }
 
 async function erroDrive(res: Response, oque: string): Promise<never> {
@@ -237,10 +242,12 @@ export async function salvarContaServico(json: string, userId: string): Promise<
     return { email: null };
   }
   const conta = lerContaServico(json);
-  if (!conta) throw new Error("Esse não parece o arquivo JSON da chave da conta de serviço (faltam client_email/private_key).");
-  const { error } = await db.from("integracoes_segredos").upsert({ chave: CHAVE, valor: json.trim(), updated_by: userId, updated_at: new Date().toISOString() });
+  if (!conta) throw new Error("Esse não parece o arquivo JSON da chave da conta de serviço: ele deve começar com {\"type\": \"service_account\" e ter client_email e private_key.");
+  // Confere com o Google antes de gravar, para não ficar salva uma chave que não funciona.
+  token = null;
+  await tokenContaServico(conta);
+  const { error } = await db.from("integracoes_segredos").upsert({ chave: CHAVE, valor: limparJsonColado(json), updated_by: userId, updated_at: new Date().toISOString() });
   if (error) throw new Error(`Não foi possível salvar: ${error.message}`);
   limparCacheDriveLeitura();
-  await tokenContaServico(conta); // confere na hora se o Google aceita
   return { email: conta.client_email };
 }

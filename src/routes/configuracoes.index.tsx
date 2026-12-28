@@ -3,6 +3,7 @@ import { AutentiqueIntegracao } from "@/components/configuracoes/autentique-inte
 import { BomControleIntegracao } from "@/components/configuracoes/bomcontrole-integracao";
 import { NceIntegracao } from "@/components/configuracoes/nce-integracao";
 import { KoreIntegracao } from "@/components/configuracoes/kore-integracao";
+import { GoogleDriveIntegracao } from "@/components/configuracoes/google-drive-integracao";
 import { TesteInstalacaoIntegracao } from "@/components/configuracoes/teste-instalacao-integracao";
 import { EmailFinanceiroIntegracao } from "@/components/configuracoes/email-financeiro-integracao";
 import { useState, useEffect, useMemo } from "react";
@@ -116,6 +117,7 @@ function ConfiguracoesIndexPage() {
         </div>
         <GsystemConnectionTest />
         <GsystemForceSync />
+        <GoogleDriveIntegracao />
         <AutentiqueIntegracao />
         <EmailFinanceiroIntegracao />
         <BomControleIntegracao />

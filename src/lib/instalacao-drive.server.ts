@@ -9,7 +9,7 @@ export async function sincronizarCatalogosDoDrive(): Promise<{ ok: true; novos: 
   const { modoDriveLeitura, listarSubpastas } = await import("@/lib/google-drive-leitura.server");
   const modo = await modoDriveLeitura();
   if (modo.modo === "nenhum") {
-    return { ok: false as const, motivo: "A leitura do Google Drive não está configurada. Um admin cadastra a conta de serviço Google em CRM › Pós-venda › Reuniões e compartilha a pasta Catalogo com o e-mail dela." };
+    return { ok: false as const, motivo: "A leitura do Google Drive não está configurada. Um admin cadastra a conta de serviço Google em Configurações › Integrações › Google Drive e compartilha a pasta Catalogo com o e-mail dela." };
   }
   const pastas = await listarSubpastas(DRIVE_PASTA_CATALOGO);
   const db = await adminDb();

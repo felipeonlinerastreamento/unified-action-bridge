@@ -7,7 +7,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 /**
  * Lê a pasta Catalogo do Drive e cria os catálogos das pastas novas (Tipo / Marca / Modelo).
  * Os que já existem só têm caminho e link atualizados; o que foi editado na tela fica como está.
- * Precisa da conta de serviço Google (CRM › Pós-venda › Reuniões) com acesso à pasta.
+ * Precisa da conta de serviço Google (Configurações › Integrações › Google Drive) com acesso à pasta.
  */
 export const sincronizarCatalogosDrive = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
