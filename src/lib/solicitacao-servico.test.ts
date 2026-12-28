@@ -84,3 +84,31 @@ test("checklist com tipo do Seu Instalador e padrão do cliente", () => {
   expect(t).toContain("• Tipo de serviço (Seu Instalador): Instalação câmera");
   expect(t).toContain("   - JC450 — gravar 1 h\n   - Simples");
 });
+
+import { normalizarPlacas, separarPlacas, temItensLaboratorio } from "./solicitacao-servico";
+
+describe("várias placas e data de liberação", () => {
+  test("separa placas por ; , ou quebra de linha, sem repetir", () => {
+    expect(separarPlacas("abc-1d23; DEF4G56 ;ghi7j89, abc1d23\nJKL1234")).toEqual(["ABC1D23", "DEF4G56", "GHI7J89", "JKL1234"]);
+    expect(separarPlacas("")).toEqual([]);
+  });
+  test("a primeira vira a principal e o resto vai para as extras", () => {
+    const n = normalizarPlacas({ ...base, placa: "ABC1D23; DEF4G56", placasExtras: ["GHI7J89; DEF4G56"] });
+    expect(n.placa).toBe("ABC1D23");
+    expect(n.placasExtras).toEqual(["DEF4G56", "GHI7J89"]);
+    expect(todasPlacas({ placa: "ABC1D23;DEF4G56" })).toEqual(["ABC1D23", "DEF4G56"]);
+  });
+  test("placas separadas por ; passam na validação e uma inválida aparece", () => {
+    expect(validarSolicitacao("instalacao", { ...base, placa: "ABC1D23; DEF4G56" })).toEqual([]);
+    expect(validarSolicitacao("instalacao", { ...base, placa: "ABC1D23; XX12" })).toEqual(["placa válida (XX12)"]);
+  });
+  test("com itens para o Laboratório a data de liberação é obrigatória e vai no checklist", () => {
+    const itens = [{ itemId: null, itemName: "J16 4G", quantity: 1 }];
+    expect(temItensLaboratorio("instalacao", { itensLaboratorio: itens })).toBe(true);
+    expect(temItensLaboratorio("retirada", { itensLaboratorio: itens })).toBe(false);
+    expect(validarSolicitacao("instalacao", { ...base, itensLaboratorio: itens })).toEqual(["data de liberação do Laboratório"]);
+    const d = { ...base, itensLaboratorio: itens, dataLiberacao: "2026-12-30" };
+    expect(validarSolicitacao("instalacao", d)).toEqual([]);
+    expect(textoChecklist("instalacao", d)).toContain("• Data de liberação no Laboratório: 30/12/2026");
+  });
+});

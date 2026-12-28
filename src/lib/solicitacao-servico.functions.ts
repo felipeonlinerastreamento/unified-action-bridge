@@ -7,7 +7,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { normalizarItens, servicoUsaLaboratorio } from "./laboratorio-itens";
-import { NOMES_SOLICITACAO, todasPlacas, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
+import { NOMES_SOLICITACAO, normalizarPlacas, todasPlacas, coordenadasDoTexto, linkDeMapa, linkGoogleMaps, textoChecklist, validarSolicitacao, type DadosSolicitacao, type TipoSolicitacao } from "./solicitacao-servico";
 
 export const SETOR_AGENDAMENTO = "Agendamento";
 export const MENSAGEM_ACEITE = "Só um momento, por favor, que estamos montando sua programação e já te retorno.";
@@ -16,7 +16,7 @@ const dadosSchema = z.object({
   endereco: z.string().max(500).default(""),
   contatoNome: z.string().max(200).default(""),
   contatoTelefone: z.string().max(40).default(""),
-  placa: z.string().max(12).default(""),
+  placa: z.string().max(300).default(""),
   placasExtras: z.array(z.string().max(12)).max(30).optional(),
   servicoSiId: z.string().max(60).optional(),
   servicoSiNome: z.string().max(200).optional(),
@@ -30,6 +30,7 @@ const dadosSchema = z.object({
     quantity: z.number().int().min(1).max(99),
   })).max(20).optional(),
   retornoPrevisto: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dataLiberacao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   procedimentos: z.array(z.object({
     item: z.string().max(100),
     situacao: z.enum(["feito", "nao_foi_possivel", ""]),
@@ -38,7 +39,6 @@ const dadosSchema = z.object({
   tentativaRecuperacao: z.string().max(300).optional(),
 });
 
-const placaLimpa = (p: string) => p.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 async function sussurro(admin: any, chatId: string | null, texto: string, userId: string | null) {
   if (!chatId) return;
@@ -78,9 +78,7 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
     const admin = supabaseAdmin as any;
     const sb = context.supabase as any;
     const tipo = data.tipo as TipoSolicitacao;
-    const principal = placaLimpa(data.dados.placa);
-    const extras = [...new Set((data.dados.placasExtras ?? []).map(placaLimpa).filter((p) => p && p !== principal))];
-    const dados = { ...data.dados, placa: principal, placasExtras: extras.length ? extras : undefined } as DadosSolicitacao;
+    const dados = normalizarPlacas(data.dados as DadosSolicitacao);
     const faltam = validarSolicitacao(tipo, dados);
     if (faltam.length) throw new Error(`Preencha: ${faltam.join(", ")}.`);
     const nomeServico = NOMES_SOLICITACAO[tipo];
@@ -143,7 +141,14 @@ export const registrarSolicitacaoServico = createServerFn({ method: "POST" })
         itensLab.map((i) => ({ ticket_id: ticket.id, item_id: i.itemId, item_name: i.itemName, quantity: i.quantity, status: "pendente" })),
       );
       if (ie) console.error("[solicitacao] itens do laboratório:", ie.message);
+      // Data em que o Laboratório deve liberar: ordena a fila e a urgência do Laboratório.
+      if (dados.dataLiberacao) {
+        await admin.from("service_tickets").update({ liberacao_date: dados.dataLiberacao }).eq("id", ticket.id);
+        await admin.from("ticket_comments").insert({ ticket_id: ticket.id, user_id: context.userId, comment_type: "status_change",
+          content: `Data de liberação no Laboratório: ${dados.dataLiberacao.split("-").reverse().join("/")} (informada na solicitação de serviço).` });
+      }
     }
+    if (tipo === "retirada" && dados.retornoPrevisto) await admin.from("service_tickets").update({ retorno_previsto: dados.retornoPrevisto }).eq("id", ticket.id);
     await admin.from("solicitacoes_servico").insert({
       chat_id: data.chatId, ticket_id: ticket.id, term_id: termo.id, tipo, dados, setor_origem: setorOrigem, criado_por: context.userId,
     });

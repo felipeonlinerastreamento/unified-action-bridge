@@ -22,6 +22,7 @@ import {
 } from "@/lib/technical-terms";
 import { useTechnicalTermTypes } from "@/hooks/use-technical-term-types";
 import { useLiberacaoCatalog } from "@/hooks/use-liberacao-equipamento";
+import { separarPlacas } from "@/lib/solicitacao-servico";
 import { useDisponibilidade } from "@/components/estoque/disponibilidade-tab";
 import { disponibilidadeDoItem, pedeRetornoPrevisto, servicoUsaLaboratorio, textoDisponibilidade, type ItemPedido } from "@/lib/laboratorio-itens";
 
@@ -74,6 +75,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
   const [novoItem, setNovoItem] = useState("");
   const [novaQtd, setNovaQtd] = useState(1);
   const [retorno, setRetorno] = useState("");
+  const [dataLiberacao, setDataLiberacao] = useState("");
   const comChamado = !!ticket?.id;
   const { data: catalogo = [] } = useLiberacaoCatalog(open && comChamado);
   const { data: estoque = [] } = useDisponibilidade(open && comChamado);
@@ -146,6 +148,11 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
     if (needsEquipment && !equipmentId.trim()) return toast.error("Informe o ID do equipamento");
     if (!sendWhatsapp && !sendEmail) return toast.error("Escolha WhatsApp e/ou e-mail");
     if (comChamado && pedeRetornoPrevisto(type) && !retorno) return toast.error("Informe a data prevista de retorno ao Laboratório");
+    const comItensLab = comChamado && servicoUsaLaboratorio(type) && itens.length > 0;
+    if (comItensLab && !/^\d{4}-\d{2}-\d{2}$/.test(dataLiberacao)) return toast.error("Informe a data de liberação no Laboratório");
+    const placasTermo = separarPlacas(plate);
+    const invalidas = placasTermo.filter((p) => !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p));
+    if (invalidas.length) return toast.error(`Placa inválida: ${invalidas.join(", ")} (use AAA1111 ou AAA1A11, separadas por ;)`);
     setSending(true);
     try {
       const r = await create({
@@ -155,7 +162,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
           ticketId: ticket?.id ?? null,
           companyId,
           clientName: clientName.trim(),
-          plate: plate.trim(),
+          plate: placasTermo.join(", "),
           equipmentId: equipmentId.trim(),
           address: address.trim(),
           responsibleName: respName.trim(),
@@ -165,6 +172,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
           checklist,
           itensLaboratorio: comChamado && servicoUsaLaboratorio(type) ? itens : [],
           retornoPrevisto: comChamado && pedeRetornoPrevisto(type) && retorno ? retorno : null,
+          dataLiberacao: comItensLab ? dataLiberacao : null,
           sendWhatsapp,
           sendEmail,
         },
@@ -251,7 +259,7 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
                   </div>
                 )}
               </div>
-              <div className="space-y-1.5"><Label>Placa</Label><Input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} maxLength={10} placeholder="ABC1D23" /></div>
+              <div className="space-y-1.5"><Label>Placa</Label><Input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())} maxLength={300} placeholder="ABC1D23; DEF4G56" /><p className="text-xs text-muted-foreground">Mais de uma placa? Separe por ponto e vírgula ( ; ).</p></div>
               <div className="space-y-1.5">
                 <Label>ID do equipamento {needsEquipment && "*"}</Label>
                 <Input value={equipmentId} onChange={(e) => setEquipmentId(e.target.value)} maxLength={100} />
@@ -306,6 +314,12 @@ export function TechnicalTermDialog({ open, onOpenChange, allowedTypes: allowedP
                     setNovaQtd(1);
                   }}><Plus className="h-4 w-4 mr-1" /> Adicionar</Button>
                 </div>
+                {itens.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <Label htmlFor="termo-data-liberacao">Data de liberação no Laboratório *</Label>
+                    <Input id="termo-data-liberacao" type="date" value={dataLiberacao} onChange={(e) => setDataLiberacao(e.target.value)} className="w-48" />
+                  </div>
+                )}
                 {pedeRetornoPrevisto(type) && (
                   <div className="space-y-1.5 pt-1">
                     <Label>Data prevista de retorno ao Laboratório *</Label>

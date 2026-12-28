@@ -40,6 +40,8 @@ export type DadosSolicitacao = {
   itensLaboratorio?: { itemId: string | null; itemName: string; quantity: number }[];
   /** Retirada: data prevista de retorno do equipamento ao Laboratório (AAAA-MM-DD). */
   retornoPrevisto?: string;
+  /** Data em que o Laboratório deve liberar os itens (AAAA-MM-DD); vira a data de liberação do chamado. */
+  dataLiberacao?: string;
 };
 
 /** Tipo de serviço de um termo cadastrado: o padrão dele ou, sem padrão, pelo nome (Instalação Externas → instalação). */
@@ -78,9 +80,11 @@ export function validarSolicitacao(tipo: TipoSolicitacao, d: DadosSolicitacao): 
   if (String(d.contatoNome ?? "").trim().length < 2) faltam.push("nome do contato responsável");
   const tel = digitos(d.contatoTelefone);
   if (tel.length < 10 || tel.length > 13) faltam.push("telefone do contato responsável com DDD");
-  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(limparPlaca(d.placa))) faltam.push("placa válida");
-  const invalidas = (d.placasExtras ?? []).map(limparPlaca).filter((p) => !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p));
+  const n = normalizarPlacas(d);
+  if (!/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(n.placa)) faltam.push("placa válida");
+  const invalidas = (n.placasExtras ?? []).filter((p) => !/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(p));
   if (invalidas.length) faltam.push(`placa válida (${invalidas.join(", ")})`);
+  if (temItensLaboratorio(tipo, d) && !/^\d{4}-\d{2}-\d{2}$/.test(String(d.dataLiberacao ?? ""))) faltam.push("data de liberação do Laboratório");
   if (precisaEquipamento(tipo)) {
     if (!String(d.equipamentoId ?? "").trim()) faltam.push("ID do equipamento");
     if (String(d.localOcultacao ?? "").trim().length < 3) faltam.push("local de ocultação");
@@ -112,6 +116,7 @@ export function textoChecklist(tipo: TipoSolicitacao, d: DadosSolicitacao): stri
   }
   const itens = (d.itensLaboratorio ?? []).filter((i) => String(i.itemName ?? "").trim() && i.quantity > 0);
   if (itens.length) linhas.push(`• Itens para o Laboratório: ${itens.map((i) => `${i.quantity}x ${String(i.itemName).trim()}`).join(", ")}`);
+  if (itens.length && /^\d{4}-\d{2}-\d{2}$/.test(String(d.dataLiberacao ?? ""))) linhas.push(`• Data de liberação no Laboratório: ${String(d.dataLiberacao).split("-").reverse().join("/")}`);
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(d.retornoPrevisto ?? ""))) linhas.push(`• Retorno previsto ao Laboratório: ${String(d.retornoPrevisto).split("-").reverse().join("/")}`);
   return linhas.join("\n");
 }
@@ -155,7 +160,25 @@ export const linkGoogleMaps = (p: { lat: number; lng: number }) => `https://www.
 
 const limparPlaca = (p: unknown) => String(p ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 
+/** Separa várias placas digitadas juntas ("ABC1D23; DEF4G56", também vírgula ou quebra de linha), limpas e sem repetir. */
+export function separarPlacas(texto: unknown): string[] {
+  return [...new Set(String(texto ?? "").split(/[;,\n]+/).map(limparPlaca).filter(Boolean))];
+}
+
+/** Placa principal = a primeira; as outras (do campo principal com ";" e das extras) vão para placasExtras. */
+export function normalizarPlacas<T extends Pick<DadosSolicitacao, "placa" | "placasExtras">>(d: T): T {
+  const todas = [...new Set([...separarPlacas(d.placa), ...(d.placasExtras ?? []).flatMap(separarPlacas)])];
+  const [placa = "", ...extras] = todas;
+  return { ...d, placa, placasExtras: extras.length ? extras : undefined };
+}
+
 /** Placa principal e as extras, limpas e sem repetir. */
 export function todasPlacas(d: Pick<DadosSolicitacao, "placa" | "placasExtras">): string[] {
-  return [...new Set([d.placa, ...(d.placasExtras ?? [])].map(limparPlaca).filter(Boolean))];
+  const n = normalizarPlacas(d);
+  return [n.placa, ...(n.placasExtras ?? [])].filter(Boolean);
+}
+
+/** O serviço passa pelo Laboratório com itens (aí a data de liberação é obrigatória). */
+export function temItensLaboratorio(tipo: TipoSolicitacao, d: Pick<DadosSolicitacao, "itensLaboratorio">): boolean {
+  return (tipo === "instalacao" || tipo === "manutencao") && (d.itensLaboratorio ?? []).some((i) => String(i.itemName ?? "").trim() && i.quantity > 0);
 }
