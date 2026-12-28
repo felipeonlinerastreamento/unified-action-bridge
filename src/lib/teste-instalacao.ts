@@ -184,6 +184,8 @@ export type ResultadoTeste = {
   erroRastreador: string | null;
   /** A plataforma respondeu, mas não há posição recente do equipamento (ainda não atualizou). */
   semPosicao?: boolean;
+  /** Não deu para saber qual é o equipamento (placa fora do GSystem e sem ID informado). */
+  naoIdentificado?: boolean;
   /** O que a CAN deve trazer e de onde veio essa referência. */
   esperado: { itens: string[]; fonte: string } | null;
   /** null = não há câmera cadastrada/encontrada para a placa. */

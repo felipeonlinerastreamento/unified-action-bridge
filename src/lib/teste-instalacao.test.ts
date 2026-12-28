@@ -128,6 +128,11 @@ describe("montarResposta", () => {
     expect(t).toContain("LED");
     expect(t).not.toContain("Rastreador:");
   });
+  test("placa fora do GSystem e sem ID: pede o ID em vez de dizer sem comunicação", () => {
+    const t = montarResposta({ ...base, rastreador: null, semPosicao: false, naoIdentificado: true, erroRastreador: "não achei a placa PYV1940 no GSystem, então não sei qual é o equipamento. Informe o ID do equipamento e teste de novo" }, AGORA);
+    expect(t).toContain("Informe o ID do equipamento");
+    expect(t).not.toContain("A posição ainda não atualizou");
+  });
   test("sem leitura do rastreador", () => {
     const t = montarResposta({ ...base, rastreador: null, erroRastreador: "não achei o equipamento na YUV" }, AGORA);
     expect(t).toContain("⚠️ Rastreador: não achei o equipamento na YUV");

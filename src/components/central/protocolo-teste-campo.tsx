@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Textarea } from "@/components/ui/textarea";
 import { CheckCircle2 } from "lucide-react";
 import { protocoloExato } from "@/lib/technical-service-cycle";
-import { searchTechProtocols } from "@/lib/technical-terms.functions";
+import { motivoProtocoloForaDaBusca, searchTechProtocols } from "@/lib/technical-terms.functions";
 import { techStageLabel } from "@/lib/technical-service-cycle";
 
 export type ProtocoloTeste = { id: string; protocol_number: string | number; plate?: string | null };
@@ -34,6 +34,13 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange, isAdmin = 
     queryKey: ["tech-protocol-search", q],
     enabled: !protocolo && q.trim().length >= 2,
     queryFn: () => buscar({ data: { q } }),
+  });
+  const numero = /^#?\s*\d+$/.test(q.trim()) ? Number(q.replace(/\D/g, "")) : null;
+  const explicar = useServerFn(motivoProtocoloForaDaBusca);
+  const { data: fora } = useQuery({
+    queryKey: ["tech-protocol-motivo", numero],
+    enabled: !protocolo && !isFetching && !error && numero != null && numero > 0 && (lista as any[]).length === 0,
+    queryFn: () => explicar({ data: { numero: numero! } }),
   });
   // Digitou o número exato do protocolo: já seleciona (antes era preciso clicar na lista e,
   // sem o clique, o Continuar dizia "Informe o protocolo" mesmo com ele aparecendo).
@@ -90,7 +97,7 @@ export function ProtocoloTesteCampo({ protocolo, resultado, onChange, isAdmin = 
       {!protocolo && q.trim().length >= 2 && (
         <div className="max-h-40 overflow-auto rounded border bg-background text-xs">
           {error && <p className="px-2 py-1 text-destructive">Erro na busca: {(error as Error).message}</p>}
-          {!error && lista.length === 0 && <p className="px-2 py-1 text-muted-foreground">{isFetching ? "Buscando…" : "Nenhum protocolo de serviço técnico aberto encontrado."}</p>}
+          {!error && lista.length === 0 && <p className="px-2 py-1 text-muted-foreground">{isFetching ? "Buscando…" : fora?.motivo ?? "Nenhum protocolo de serviço técnico aberto encontrado."}</p>}
           {lista.map((r: any) => (
             <button key={r.id} type="button" className="block w-full px-2 py-1 text-left hover:bg-muted"
               onClick={() => onChange({ id: r.id, protocol_number: r.protocol_number, plate: r.plate }, resultado)}>

@@ -698,6 +698,17 @@ export const searchTechProtocols = createServerFn({ method: "POST" })
     return (rows || []) as any[];
   });
 
+/** Número digitado que não aparece na busca: diz por quê (já finalizado, não é serviço técnico ou não existe). */
+export const motivoProtocoloForaDaBusca = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ numero: z.number().int().positive() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: p } = await context.supabase.from("service_tickets")
+      .select("protocol_number, plate, status, tech_stage, closed_at").eq("protocol_number", data.numero).maybeSingle();
+    const { motivoProtocoloForaDaBusca: motivo } = await import("./technical-service-cycle");
+    return { motivo: motivo(data.numero, p as any) };
+  });
+
 /** Registra o resultado do teste e, se "Serviço concluído", finaliza o protocolo original. */
 export const recordTechTestResult = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
