@@ -17,6 +17,7 @@ import {
   importarBomControleFn, integracaoBomControle, iniciarBomControleFundoFn, pararBomControleFundoFn, registrarImportacaoBomControleFn, salvarChaveBomControleFn,
 } from "@/lib/finance.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 type Totais = {
   resumo: Record<string, LinhaResumo>;
   lidos: number; novos: number; atualizados: number; ignoradosGsystem: number; clientesGsystem: number; ignoradosOutros: number;
@@ -129,7 +130,7 @@ function Cartao() {
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex flex-wrap items-center gap-2">
-          Bom Controle — importação do financeiro
+          Bom Controle — importação do financeiro<DescricaoTela chave="config.integracao.bomcontrole" padrao="Importa os lançamentos do Bom Controle para o Financeiro do Gestão." />
           <Badge variant={situacao.cor === "destructive" ? "destructive" : "outline"} className={situacao.cor === "ok" ? "bg-emerald-600 hover:bg-emerald-600 text-white border-transparent" : ""}>
             {q.isLoading && <Loader2 className="h-3 w-3 mr-1 animate-spin" />}{situacao.texto}
           </Badge>

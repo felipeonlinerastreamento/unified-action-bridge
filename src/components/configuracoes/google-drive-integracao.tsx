@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/use-auth";
 import { salvarChaveGoogleDrive, statusGoogleDrive, testarGoogleDrive } from "@/lib/google-drive.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 /** Configurações › Integrações: conta de serviço Google usada para ler o Drive (catálogos e reuniões do tl;dv). */
 export function GoogleDriveIntegracao() {
   const { hasRole } = useAuth();
@@ -59,7 +60,7 @@ function Cartao() {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base flex items-center gap-2"><KeyRound className="h-4 w-4" /> Google Drive</CardTitle>
+        <CardTitle className="text-base flex items-center gap-2"><KeyRound className="h-4 w-4" /> Google Drive<DescricaoTela chave="config.integracao.google-drive" padrao="Chave da conta de serviço Google que lê o Drive: catálogos (pasta Catalogo) e reuniões do tl;dv. Compartilhe as pastas com o e-mail da conta como Leitor." /></CardTitle>
         <CardDescription>Conta de serviço Google que o sistema usa para ler o Drive: catálogos de instalação (pasta Catalogo) e reuniões do tl;dv.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">

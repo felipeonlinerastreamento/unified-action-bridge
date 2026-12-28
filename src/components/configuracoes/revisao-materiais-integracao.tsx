@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/hooks/use-auth";
 import { integracaoRevisao, salvarChaveRevisaoFn } from "@/lib/revisao-materiais.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 type Qual = "chatgpt" | "muse" | "manus";
 type St = { configurado: boolean; modelo: string; origem: "ambiente" | "integracoes" | null; conectado: boolean; erro: string | null };
 
@@ -63,7 +64,7 @@ function Cartao({ admin }: { admin: boolean }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          Revisão de materiais (ChatGPT, Muse e Manus)
+          Revisão de materiais (ChatGPT, Muse e Manus)<DescricaoTela chave="config.integracao.revisao-materiais" padrao="Chaves das IAs usadas para revisar materiais." />
           {q.isLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : s && <Badge variant={conectadas === 4 ? "default" : "outline"}>{conectadas} de 4 conectadas</Badge>}
         </CardTitle>
         <CardDescription>

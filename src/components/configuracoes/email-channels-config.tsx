@@ -17,6 +17,7 @@ import {
   triggerEmailPoll,
 } from "@/lib/email-channels.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 interface ChannelForm {
   id?: string;
   name: string;
@@ -117,7 +118,7 @@ export function EmailChannelsConfig() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Mail className="h-5 w-5" /> E-mail Office 365 → Atendimentos automáticos
+          <Mail className="h-5 w-5" /> E-mail Office 365 → Atendimentos automáticos<DescricaoTela chave="config.integracao.email-office365" padrao="Caixas de e-mail do Office 365 que viram atendimentos automáticos." />
         </CardTitle>
         <CardDescription>
           A cada novo e-mail recebido na caixa configurada, um atendimento é aberto automaticamente na fila.

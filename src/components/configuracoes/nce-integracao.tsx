@@ -16,6 +16,7 @@ import { Chip1nceDialog } from "@/components/chips/chip-1nce-dialog";
 import { integracao1nce, salvarConfig1nce, salvarCredenciais1nce, sincronizar1nceAgora } from "@/lib/nce.functions";
 import { FORMAS_PAGAMENTO, ROTULO_PAGAMENTO, type FormaPagamento } from "@/lib/nce";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 const dh = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "nunca");
 
 /** Configurações › Integrações: credenciais da API da 1NCE, sincronização dos chips e alertas. */
@@ -85,7 +86,7 @@ function Cartao({ admin }: { admin: boolean }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          Chips 1NCE
+          Chips 1NCE<DescricaoTela chave="config.integracao.1nce" padrao="Consulta os chips da operadora 1NCE (conexão, consumo) para o Estoque › Chips." />
           {q.isLoading ? <Loader2 className="h-4 w-4 animate-spin" />
             : s?.configurado && !s?.erro ? <Badge className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />Conectado</Badge>
             : s?.configurado ? <Badge variant="destructive" className="gap-1"><XCircle className="h-3.5 w-3.5" />Erro</Badge>

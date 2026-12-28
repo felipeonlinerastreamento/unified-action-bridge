@@ -26,6 +26,7 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useAbrirAnexo } from "./lancamentos-tab";
 import { TIPO_EVIDENCIA, useFornecedores } from "./fornecedores-tab";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 const dh = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "—");
 
 export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
@@ -213,7 +214,7 @@ export function EmailFinanceiroCard() {
 
   return (
     <Card>
-      <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Mail className="h-4 w-4" />E-mail do financeiro
+      <CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><Mail className="h-4 w-4" />E-mail do financeiro<DescricaoTela chave="config.integracao.email-financeiro" padrao="Caixa de e-mail do financeiro: boletos e notas que chegam por e-mail entram para aprovação no Financeiro." />
         {conexao.isLoading ? <Badge variant="outline" className="text-[10px]">verificando…</Badge>
           : conexao.data?.connected ? <Badge className="bg-emerald-600 text-white text-[10px]">Microsoft 365 conectado</Badge>
           : <Badge variant="destructive" className="text-[10px]">E-mail não configurado</Badge>}

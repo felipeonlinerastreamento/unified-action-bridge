@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { importarAutentique, integracaoAutentique, salvarConfigAutentique, sincronizarPendentesAutentiqueFn } from "@/lib/contratos.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 const dh = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "nenhum ainda");
 
 /** Configurações › Integrações: chave, situação da conta Autentique, webhook e importação dos contratos existentes. */
@@ -111,7 +112,7 @@ export function AutentiqueIntegracao() {
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base flex flex-wrap items-center gap-2">
-          Autentique — assinatura de contratos
+          Autentique — assinatura de contratos<DescricaoTela chave="config.integracao.autentique" padrao="Envio dos contratos para assinatura digital pelo Autentique (menu Contratos). Mostra a conta ligada e se a chave está funcionando." />
           <Badge variant={situacao.cor === "destructive" ? "destructive" : "outline"} className={situacao.cor === "ok" ? "bg-emerald-600 hover:bg-emerald-600 text-white border-transparent" : ""}>
             {q.isLoading && <Loader2 className="h-3 w-3 mr-1 animate-spin" />}{situacao.texto}
           </Badge>

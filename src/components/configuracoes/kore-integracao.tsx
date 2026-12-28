@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ChipKoreDialog } from "@/components/chips/chip-kore-dialog";
 import { integracaoKore, salvarConfigKore, salvarCredenciaisKore, sincronizarKoreAgora } from "@/lib/kore.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 const dh = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "nunca");
 
 /** Configurações › Integrações: acesso à API GSIM da Kore (Saitro), sincronização dos chips e alertas. */
@@ -84,7 +85,7 @@ function Cartao({ admin }: { admin: boolean }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          Chips Kore (Saitro)
+          Chips Kore (Saitro)<DescricaoTela chave="config.integracao.kore" padrao="Consulta os chips Kore pela API GSIM da Saitro para o Estoque › Chips." />
           {q.isLoading ? <Loader2 className="h-4 w-4 animate-spin" />
             : s?.configurado && !s?.erro ? <Badge className="gap-1"><CheckCircle2 className="h-3.5 w-3.5" />Conectado</Badge>
             : s?.configurado ? <Badge variant="destructive" className="gap-1"><XCircle className="h-3.5 w-3.5" />Erro</Badge>
