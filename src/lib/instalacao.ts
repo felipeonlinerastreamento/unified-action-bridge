@@ -425,6 +425,17 @@ export function erroArquivoApp(tipo: string | null | undefined, tamanho: number 
   return null;
 }
 
+/** Tamanho máximo da observação de um arquivo (0183). */
+export const TAMANHO_MAXIMO_OBSERVACAO = 2000;
+
+/** Observação de um arquivo do catálogo: texto limpo e o erro, se houver. */
+export function textoObservacao(v: unknown): { erro: string | null; texto: string } {
+  const texto = typeof v === "string" ? v.trim() : "";
+  if (!texto) return { erro: "Escreva a observação.", texto: "" };
+  if (texto.length > TAMANHO_MAXIMO_OBSERVACAO) return { erro: `A observação passa de ${TAMANHO_MAXIMO_OBSERVACAO} letras.`, texto };
+  return { erro: null, texto };
+}
+
 /** Catálogo enviado pelo app do técnico: campos limpos e o erro, se houver. */
 /** Chave do catálogo: marca (com apelidos) + modelo sem espaço/pontuação; vazia sem os dois. */
 export function chaveCatalogo(c: Pick<CatalogoInstalacao, "tipo" | "maquina_marca" | "maquina_modelo" | "fabricante" | "modelo">): string {

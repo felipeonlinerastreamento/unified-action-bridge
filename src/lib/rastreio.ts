@@ -132,6 +132,17 @@ function lerAtivo(v: unknown): boolean {
   return !/inativ|desativ|disabled|inactive|blocked|cancel/.test(s) && s !== "false" && s !== "0";
 }
 
+export type GpsRegistro = { lat: number; lng: number; endereco: string | null; velocidade: number | null };
+
+/** Coordenadas do registro bruto; null quando a plataforma não informa. 0,0 é devolvido como veio (rastreador sem sinal de GPS). */
+export function gpsDoRegistro(raw: unknown): GpsRegistro | null {
+  const lat = lerNumero(pegar(raw, CAMPOS.lat));
+  const lng = lerNumero(pegar(raw, CAMPOS.lng));
+  if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const endereco = pegar(raw, CAMPOS.endereco);
+  return { lat, lng, endereco: typeof endereco === "string" ? endereco.trim() || null : null, velocidade: lerNumero(pegar(raw, CAMPOS.velocidade)) };
+}
+
 /** Converte um registro bruto de uma plataforma em posição padronizada. */
 export function normalizarPosicao(plataforma: Plataforma, raw: unknown): PosicaoRastreio {
   const txt = (v: unknown) => (v === undefined || v === null ? "" : typeof v === "object" ? "" : String(v).trim());

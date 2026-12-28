@@ -6,6 +6,7 @@ import { Download, ExternalLink, FileText, FolderOpen, Image as ImageIcon, Loade
 import { Button } from "@/components/ui/button";
 import { arquivosCatalogo } from "@/lib/instalacao.functions";
 import { tamanhoTexto } from "@/lib/instalacao";
+import { ObservacoesArquivo } from "./observacoes-arquivo";
 
 function Icone({ tipo }: { tipo: string | null }) {
   if (tipo?.startsWith("image/")) return <ImageIcon className="h-4 w-4 text-muted-foreground shrink-0" />;
@@ -13,7 +14,7 @@ function Icone({ tipo }: { tipo: string | null }) {
   return <FileText className="h-4 w-4 text-muted-foreground shrink-0" />;
 }
 
-export function ArquivosDoDrive({ catalogoId, linkPasta }: { catalogoId: string; linkPasta?: string | null }) {
+export function ArquivosDoDrive({ catalogoId, linkPasta, podeExcluirTudo }: { catalogoId: string; linkPasta?: string | null; podeExcluirTudo: boolean }) {
   const ler = useServerFn(arquivosCatalogo);
   const q = useQuery({ queryKey: ["instalacao-arquivos-drive", catalogoId], queryFn: () => ler({ data: { catalogoId } }), staleTime: 5 * 60_000 });
   const doDrive = (q.data?.arquivos ?? []).filter((a) => a.origem === "drive");
@@ -30,7 +31,8 @@ export function ArquivosDoDrive({ catalogoId, linkPasta }: { catalogoId: string;
         : (
           <ul className="divide-y rounded-md border">
             {doDrive.map((a) => (
-              <li key={a.id} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+              <li key={a.id} className="px-2 py-1.5 text-sm">
+                <div className="flex items-center gap-2">
                 <Icone tipo={a.tipo} />
                 <span className="flex-1 min-w-0">
                   <span className="block truncate" title={a.nome}>{a.nome}</span>
@@ -38,6 +40,8 @@ export function ArquivosDoDrive({ catalogoId, linkPasta }: { catalogoId: string;
                 </span>
                 <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir" onClick={() => window.open(a.url, "_blank", "noopener")}><ExternalLink className="h-3.5 w-3.5" /></Button>
                 <Button size="icon" variant="ghost" className="h-7 w-7" title="Baixar" onClick={() => window.open(`${a.url}&baixar=1`, "_blank", "noopener")}><Download className="h-3.5 w-3.5" /></Button>
+                </div>
+                <ObservacoesArquivo catalogoId={catalogoId} arquivoId={a.id} arquivoNome={a.nome} podeExcluirTudo={podeExcluirTudo} />
               </li>
             ))}
           </ul>

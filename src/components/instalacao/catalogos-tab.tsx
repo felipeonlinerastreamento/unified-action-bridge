@@ -313,7 +313,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   onArquivo={(f) => setFoto((x) => ({ ...x, arquivo: f }))} onRemover={(v) => setFoto((x) => ({ ...x, remover: v }))} />
               </div>
               {aberto.id && (lista.data ?? []).find((x: CatalogoLinha) => x.id === aberto.id)?.drive_id && (
-                <div className="border-t pt-3"><ArquivosDoDrive catalogoId={aberto.id} linkPasta={aberto.form.link} /></div>
+                <div className="border-t pt-3"><ArquivosDoDrive catalogoId={aberto.id} linkPasta={aberto.form.link} podeExcluirTudo={podeExcluirTudo} /></div>
               )}
               {aberto.id ? (
                 <div className="border-t pt-3"><AnexosInstalacao dono="catalogos" id={aberto.id} podeExcluirTudo={podeExcluirTudo} /></div>

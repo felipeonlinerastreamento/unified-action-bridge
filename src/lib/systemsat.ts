@@ -2,6 +2,8 @@
 // cliente do Online 360. O formato varia entre contas (lista dentro de objeto, telemetria pelo número),
 // por isso a leitura procura os campos pelo nome.
 
+import { gpsDoRegistro, type GpsRegistro } from "./rastreio";
+
 /** Procura o token na resposta do login (texto puro ou campo com "token" no nome). */
 export function acharToken(v: unknown): string | undefined {
   if (typeof v === "string") {
@@ -150,7 +152,7 @@ export function camposTelemetria(plano: Map<string, unknown>): string[] {
   return nomes;
 }
 
-export type PosicaoSystemsat = { em: number | null; ignicao: boolean | null; campos: string[] };
+export type PosicaoSystemsat = { em: number | null; ignicao: boolean | null; campos: string[]; valores: Array<[string, unknown]>; gps: GpsRegistro | null };
 
 /** A posição mais recente da lista, com ignição e campos de CAN. */
 export function ultimaPosicao(registros: Record<string, unknown>[]): PosicaoSystemsat | null {
@@ -159,7 +161,8 @@ export function ultimaPosicao(registros: Record<string, unknown>[]): PosicaoSyst
     const plano = achatar(r);
     const em = dataDe(plano) ?? null;
     if (melhor && (em ?? 0) < (melhor.em ?? 0)) continue;
-    melhor = { em, ignicao: ignicaoDe(plano), campos: camposTelemetria(plano) };
+    const campos = camposTelemetria(plano);
+    melhor = { em, ignicao: ignicaoDe(plano), campos, valores: campos.map((k) => [k, plano.get(k)] as [string, unknown]), gps: gpsDoRegistro(r) };
   }
   return melhor;
 }

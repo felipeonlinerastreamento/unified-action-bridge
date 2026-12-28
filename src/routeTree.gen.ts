@@ -91,6 +91,7 @@ import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.emai
 import { Route as ApiPublicInstalacaoCatalogosRouteImport } from './routes/api.public.instalacao-catalogos'
 import { Route as ApiPublicInstalacaoCatalogoEnvioRouteImport } from './routes/api.public.instalacao-catalogo-envio'
 import { Route as ApiPublicInstalacaoCatalogoArquivosRouteImport } from './routes/api.public.instalacao-catalogo-arquivos'
+import { Route as ApiPublicTesteEquipamentoRouteImport } from './routes/api.public.teste-equipamento'
 import { Route as ApiPublicInstalacaoArquivoRouteImport } from './routes/api.public.instalacao-arquivo'
 import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
@@ -550,6 +551,11 @@ const ApiPublicInstalacaoCatalogoArquivosRoute = ApiPublicInstalacaoCatalogoArqu
   path: '/api/public/instalacao-catalogo-arquivos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicTesteEquipamentoRoute = ApiPublicTesteEquipamentoRouteImport.update({
+  id: '/api/public/teste-equipamento',
+  path: '/api/public/teste-equipamento',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicInstalacaoArquivoRoute = ApiPublicInstalacaoArquivoRouteImport.update({
   id: '/api/public/instalacao-arquivo',
   path: '/api/public/instalacao-arquivo',
@@ -830,6 +836,7 @@ export interface FileRoutesByFullPath {
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
   '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/teste-equipamento': typeof ApiPublicTesteEquipamentoRoute
   '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -944,6 +951,7 @@ export interface FileRoutesByTo {
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
   '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/teste-equipamento': typeof ApiPublicTesteEquipamentoRoute
   '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -1063,6 +1071,7 @@ export interface FileRoutesById {
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
   '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/teste-equipamento': typeof ApiPublicTesteEquipamentoRoute
   '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
@@ -1183,6 +1192,7 @@ export interface FileRouteTypes {
     | '/api/public/instalacao-catalogos'
     | '/api/public/instalacao-catalogo-envio'
     | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/teste-equipamento'
     | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1297,6 +1307,7 @@ export interface FileRouteTypes {
     | '/api/public/instalacao-catalogos'
     | '/api/public/instalacao-catalogo-envio'
     | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/teste-equipamento'
     | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1415,6 +1426,7 @@ export interface FileRouteTypes {
     | '/api/public/instalacao-catalogos'
     | '/api/public/instalacao-catalogo-envio'
     | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/teste-equipamento'
     | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
@@ -1496,6 +1508,7 @@ export interface RootRouteChildren {
   ApiPublicInstalacaoCatalogosRoute: typeof ApiPublicInstalacaoCatalogosRoute
   ApiPublicInstalacaoCatalogoEnvioRoute: typeof ApiPublicInstalacaoCatalogoEnvioRoute
   ApiPublicInstalacaoCatalogoArquivosRoute: typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  ApiPublicTesteEquipamentoRoute: typeof ApiPublicTesteEquipamentoRoute
   ApiPublicInstalacaoArquivoRoute: typeof ApiPublicInstalacaoArquivoRoute
   ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
@@ -2096,6 +2109,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicInstalacaoCatalogoArquivosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/teste-equipamento': {
+      id: '/api/public/teste-equipamento'
+      path: '/api/public/teste-equipamento'
+      fullPath: '/api/public/teste-equipamento'
+      preLoaderRoute: typeof ApiPublicTesteEquipamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/instalacao-arquivo': {
       id: '/api/public/instalacao-arquivo'
       path: '/api/public/instalacao-arquivo'
@@ -2524,6 +2544,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicInstalacaoCatalogosRoute: ApiPublicInstalacaoCatalogosRoute,
   ApiPublicInstalacaoCatalogoEnvioRoute: ApiPublicInstalacaoCatalogoEnvioRoute,
   ApiPublicInstalacaoCatalogoArquivosRoute: ApiPublicInstalacaoCatalogoArquivosRoute,
+  ApiPublicTesteEquipamentoRoute: ApiPublicTesteEquipamentoRoute,
   ApiPublicInstalacaoArquivoRoute: ApiPublicInstalacaoArquivoRoute,
   ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
