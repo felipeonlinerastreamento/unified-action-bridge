@@ -88,6 +88,7 @@ import { Route as ApiPublicChatIdleScannerRouteImport } from './routes/api.publi
 import { Route as ApiPublicCrmDailyRouteImport } from './routes/api.public.crm-daily'
 import { Route as ApiPublicSeuInstaladorConversaFinalizadaRouteImport } from './routes/api.public.seu-instalador-conversa-finalizada'
 import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.email-poll'
+import { Route as ApiPublicInstalacaoCatalogosRouteImport } from './routes/api.public.instalacao-catalogos'
 import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
 import { Route as GestaoEventosAdminApisRouteImport } from './routes/gestao-eventos.admin.apis'
@@ -531,6 +532,11 @@ const ApiPublicEmailPollRoute = ApiPublicEmailPollRouteImport.update({
   path: '/api/public/email-poll',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicInstalacaoCatalogosRoute = ApiPublicInstalacaoCatalogosRouteImport.update({
+  id: '/api/public/instalacao-catalogos',
+  path: '/api/public/instalacao-catalogos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiAssistantRoute = ApiAiAssistantRouteImport.update({
   id: '/api/ai-assistant',
   path: '/api/ai-assistant',
@@ -803,6 +809,7 @@ export interface FileRoutesByFullPath {
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
+  '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
@@ -913,6 +920,7 @@ export interface FileRoutesByTo {
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
+  '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
@@ -1028,6 +1036,7 @@ export interface FileRoutesById {
   '/api/public/crm-daily': typeof ApiPublicCrmDailyRoute
   '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
+  '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
@@ -1144,6 +1153,7 @@ export interface FileRouteTypes {
     | '/api/public/crm-daily'
     | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
+    | '/api/public/instalacao-catalogos'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
@@ -1254,6 +1264,7 @@ export interface FileRouteTypes {
     | '/api/public/crm-daily'
     | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
+    | '/api/public/instalacao-catalogos'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
@@ -1368,6 +1379,7 @@ export interface FileRouteTypes {
     | '/api/public/crm-daily'
     | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
+    | '/api/public/instalacao-catalogos'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
@@ -1445,6 +1457,7 @@ export interface RootRouteChildren {
   ApiPublicCrmDailyRoute: typeof ApiPublicCrmDailyRoute
   ApiPublicSeuInstaladorConversaFinalizadaRoute: typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   ApiPublicEmailPollRoute: typeof ApiPublicEmailPollRoute
+  ApiPublicInstalacaoCatalogosRoute: typeof ApiPublicInstalacaoCatalogosRoute
   ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
@@ -2023,6 +2036,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicEmailPollRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/instalacao-catalogos': {
+      id: '/api/public/instalacao-catalogos'
+      path: '/api/public/instalacao-catalogos'
+      fullPath: '/api/public/instalacao-catalogos'
+      preLoaderRoute: typeof ApiPublicInstalacaoCatalogosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai-assistant': {
       id: '/api/ai-assistant'
       path: '/api/ai-assistant'
@@ -2441,6 +2461,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicCrmDailyRoute: ApiPublicCrmDailyRoute,
   ApiPublicSeuInstaladorConversaFinalizadaRoute: ApiPublicSeuInstaladorConversaFinalizadaRoute,
   ApiPublicEmailPollRoute: ApiPublicEmailPollRoute,
+  ApiPublicInstalacaoCatalogosRoute: ApiPublicInstalacaoCatalogosRoute,
   ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,
