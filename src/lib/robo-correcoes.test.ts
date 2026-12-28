@@ -364,9 +364,10 @@ describe("23/12: taxa acima de 30 km fica com o Agendamento", () => {
   });
 });
 
-describe("23/12: nota fiscal vai direto para o Financeiro", () => {
-  test("prompt não manda avisar o cliente", () => {
+describe("23/12 (28/12): nota fiscal — o robô envia; sem nota, vai direto para o Financeiro", () => {
+  test("prompt manda enviar pelo GSystem e, sem nota, não avisa o cliente", () => {
     const t = pAg({ padraoEscrita: "", instrucoes: "", cliente: { empresaId: "x", nome: "Empresa", cnpj: "1", contato: null }, nomeContato: null, exemplos: [], orientacao: null, agora: new Date() } as any);
+    expect(t).toContain("enviar_nota_fiscal");
     expect(t).toContain("Não responda nada ao cliente sobre a nota");
     expect(t).not.toContain("o financeiro vai enviar a nota por aqui");
   });
