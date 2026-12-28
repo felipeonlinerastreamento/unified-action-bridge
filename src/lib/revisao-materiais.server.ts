@@ -247,23 +247,39 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
 
 // ------------------------------------------------------------------ teste das chaves
 
-/** Confere uma chave sem gastar análise: lista de modelos (OpenAI/OpenRouter) ou de tarefas (Manus). */
-export async function testarChave(qual: "chatgpt" | "muse" | "manus"): Promise<{ ok: boolean; erro: string | null }> {
+/**
+ * Confere uma chave sem gastar análise: lista de modelos (OpenAI/OpenRouter/Anthropic) ou de tarefas (Manus).
+ * Só 401/403 contam como chave recusada; outro erro do serviço vem com o motivo.
+ */
+export async function testarChave(qual: Provedor): Promise<{ ok: boolean; erro: string | null }> {
   const cfg = await configRevisao();
+  const ler = async (res: Response) => {
+    if (res.ok) return { ok: true, erro: null };
+    const j: any = await res.json().catch(() => ({}));
+    const m = j?.error?.message || j?.message || "";
+    if (res.status === 401 || res.status === 403) return { ok: false, erro: `chave recusada${m ? ` (${m})` : ""}` };
+    return { ok: false, erro: `o serviço respondeu ${res.status}${m ? ` (${m})` : ""}` };
+  };
   try {
+    if (qual === "claude") {
+      const chave = String(process.env.ANTHROPIC_API_KEY ?? "").trim();
+      if (!chave) return cfg.claude ? { ok: true, erro: null } : { ok: false, erro: "sem chave da Anthropic no servidor" };
+      return ler(await comTempo("https://api.anthropic.com/v1/models?limit=1", { headers: { "x-api-key": chave, "anthropic-version": "2023-06-01" } }, 20_000));
+    }
     if (qual === "manus") {
       if (!cfg.manus) return { ok: false, erro: "sem chave" };
-      await manusGet(cfg.manus.chave, "task.list?limit=1");
-      return { ok: true, erro: null };
+      const res = await comTempo(`${MANUS}/task.list?limit=1`, { headers: { "x-manus-api-key": cfg.manus.chave } }, 20_000);
+      // 400 = a chave passou e só o pedido de lista foi recusado: conta como conectado.
+      if (res.status === 400) return { ok: true, erro: null };
+      return ler(res);
     }
     const c = qual === "chatgpt" ? cfg.openai : cfg.muse;
     if (!c) return { ok: false, erro: "sem chave" };
     const url = qual === "chatgpt" ? "https://api.openai.com/v1/models" : "https://openrouter.ai/api/v1/key";
-    const res = await comTempo(url, { headers: { Authorization: `Bearer ${c.chave}` } }, 20_000);
-    if (res.ok) return { ok: true, erro: null };
-    const j: any = await res.json().catch(() => ({}));
-    return { ok: false, erro: j?.error?.message || `recusou (HTTP ${res.status})` };
+    return ler(await comTempo(url, { headers: { Authorization: `Bearer ${c.chave}` } }, 20_000));
   } catch (e) {
-    return { ok: false, erro: erroDe(e, qual) };
+    return { ok: false, erro: erroDe(e, NOME[qual]) };
   }
 }
+
+const NOME: Record<Provedor, string> = { claude: "a Anthropic", chatgpt: "a OpenAI", muse: "a OpenRouter", manus: "o Manus" };

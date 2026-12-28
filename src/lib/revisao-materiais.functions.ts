@@ -81,13 +81,18 @@ export const integracaoRevisao = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { supabase, userId } = context as any;
     if (!(await papel(supabase, userId)).gestor) throw new Error("Só administradores e gestores.");
-    const { configRevisao, MODELO_OPENAI_PADRAO, MODELO_MUSE_PADRAO, PERFIL_MANUS_PADRAO } = await import("@/lib/revisao-materiais.server");
+    const { configRevisao, testarChave, MODELO_OPENAI_PADRAO, MODELO_MUSE_PADRAO, PERFIL_MANUS_PADRAO } = await import("@/lib/revisao-materiais.server");
     const c = await configRevisao();
+    // Testa cada chave salva ao mesmo tempo (listas leves, não gastam análise).
+    const teste = (q: "claude" | "chatgpt" | "muse" | "manus", tem: boolean) => (tem ? testarChave(q) : Promise.resolve({ ok: false, erro: null }));
+    const [tc, to, tm, tma] = await Promise.all([teste("claude", c.claude), teste("chatgpt", !!c.openai), teste("muse", !!c.muse), teste("manus", !!c.manus)]);
+    const testadoEm = new Date().toISOString();
     return {
-      claude: c.claude,
-      chatgpt: c.openai ? { configurado: true, modelo: c.openai.modelo, origem: c.openai.origem } : { configurado: false, modelo: MODELO_OPENAI_PADRAO, origem: null },
-      muse: c.muse ? { configurado: true, modelo: c.muse.modelo, origem: c.muse.origem } : { configurado: false, modelo: MODELO_MUSE_PADRAO, origem: null },
-      manus: c.manus ? { configurado: true, modelo: c.manus.perfil, origem: c.manus.origem } : { configurado: false, modelo: PERFIL_MANUS_PADRAO, origem: null },
+      testadoEm,
+      claude: { configurado: c.claude, modelo: "Claude (chave do sistema)", origem: c.claude ? "ambiente" : null, conectado: c.claude && tc.ok, erro: tc.erro },
+      chatgpt: c.openai ? { configurado: true, modelo: c.openai.modelo, origem: c.openai.origem, conectado: to.ok, erro: to.erro } : { configurado: false, modelo: MODELO_OPENAI_PADRAO, origem: null, conectado: false, erro: null },
+      muse: c.muse ? { configurado: true, modelo: c.muse.modelo, origem: c.muse.origem, conectado: tm.ok, erro: tm.erro } : { configurado: false, modelo: MODELO_MUSE_PADRAO, origem: null, conectado: false, erro: null },
+      manus: c.manus ? { configurado: true, modelo: c.manus.perfil, origem: c.manus.origem, conectado: tma.ok, erro: tma.erro } : { configurado: false, modelo: PERFIL_MANUS_PADRAO, origem: null, conectado: false, erro: null },
     };
   });
 
