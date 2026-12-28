@@ -18,13 +18,14 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
-import { buscarComSugestoes, limparTextos, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CamposBusca, type CatalogoInstalacao } from "@/lib/instalacao";
+import { buscarComSugestoes, caminhoFotoCatalogo, limparTextos, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CamposBusca, type CatalogoInstalacao } from "@/lib/instalacao";
 import { CampoBusca, SugestoesProximas } from "./busca-instalacao";
 import { AnexosInstalacao } from "./anexos-instalacao";
+import { CampoFotoCatalogo, MiniaturaFoto, useFotosCatalogo } from "./foto-catalogo";
 
 const db = supabase as any;
 
-export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string };
+export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string; foto_path?: string | null };
 
 const diaIso = (v?: string | null) => (v ? new Date(v).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) : null);
 const diaBr = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(k) ? k.split("-").reverse().join("/") : k);
@@ -39,6 +40,7 @@ export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
 });
 
 const COLUNAS: TableColumn<CatalogoLinha>[] = [
+  { id: "foto", label: "Foto", value: (c) => (c.foto_path ? "Com foto" : "Sem foto") },
   { id: "tipo", label: "Tipo", value: (c) => rotuloTipo(c.tipo) },
   { id: "fabricante", label: "Fabricante", value: (c) => c.fabricante },
   { id: "maquina", label: "Máquina", value: (c) => maquinaDoCatalogo(c) },
@@ -77,6 +79,27 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
   const resultado = useMemo(() => buscarComSugestoes(lista.data ?? [], busca, camposBuscaCatalogo), [lista.data, busca]);
   const tabela = useTableColumns("instalacao-catalogos", COLUNAS, resultado.exatos);
   const [aberto, setAberto] = useState<{ id: string | null; form: CatalogoInstalacao } | null>(null);
+  const [foto, setFoto] = useState<{ arquivo: File | null; remover: boolean }>({ arquivo: null, remover: false });
+  const urlFoto = useFotosCatalogo((lista.data ?? []).map((c) => c.foto_path));
+  const fotoAtual = aberto?.id ? (lista.data ?? []).find((c) => c.id === aberto.id)?.foto_path ?? null : null;
+  const abrir = (a: { id: string | null; form: CatalogoInstalacao } | null) => { setFoto({ arquivo: null, remover: false }); setAberto(a); };
+
+  /** Envia a foto escolhida (ou tira a atual) depois de o catálogo estar salvo. */
+  const salvarFoto = async (id: string) => {
+    if (!foto.arquivo && !foto.remover) return;
+    const antiga = (lista.data ?? []).find((c) => c.id === id)?.foto_path ?? null;
+    let nova: string | null = null;
+    if (foto.arquivo) {
+      nova = caminhoFotoCatalogo(id, foto.arquivo.name);
+      const up = await supabase.storage.from("instalacao").upload(nova, foto.arquivo, { contentType: foto.arquivo.type || undefined });
+      if (up.error) throw new Error(`Catálogo salvo, mas a foto não foi enviada: ${up.error.message}`);
+    }
+    const { error } = await db.from("instalacao_catalogos").update({ foto_path: nova }).eq("id", id);
+    if (error) { if (nova) await supabase.storage.from("instalacao").remove([nova]); throw new Error(`Catálogo salvo, mas a foto não foi gravada: ${error.message}`); }
+    if (antiga && antiga !== nova) await supabase.storage.from("instalacao").remove([antiga]);
+    setFoto({ arquivo: null, remover: false });
+    qc.invalidateQueries({ queryKey: ["instalacao-fotos"] });
+  };
 
   const salvar = useMutation({
     mutationFn: async () => {
@@ -84,14 +107,17 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
       const erros = validarCatalogo(aberto.form);
       if (erros.length) throw new Error(erros.join(" "));
       const linha = limparTextos({ ...aberto.form });
-      if (aberto.id) {
-        const { error } = await db.from("instalacao_catalogos").update(linha).eq("id", aberto.id);
+      let id = aberto.id;
+      if (id) {
+        const { error } = await db.from("instalacao_catalogos").update(linha).eq("id", id);
         if (error) throw error;
-        return aberto.id;
+      } else {
+        const { data, error } = await db.from("instalacao_catalogos").insert(linha).select("id").single();
+        if (error) throw error;
+        id = data.id as string;
       }
-      const { data, error } = await db.from("instalacao_catalogos").insert(linha).select("id").single();
-      if (error) throw error;
-      return data.id as string;
+      await salvarFoto(id!);
+      return id;
     },
     onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ["instalacao-catalogos"] });
@@ -103,7 +129,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
         setAberto(null);
       }
     },
-    onError: (e: any) => toast.error(e?.message ?? "Falha ao salvar."),
+    onError: (e: any) => { toast.error(e?.message ?? "Falha ao salvar."); qc.invalidateQueries({ queryKey: ["instalacao-catalogos"] }); },
   });
 
   const excluir = useMutation({
@@ -124,13 +150,13 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">Manuais de instalação por equipamento: passo a passo, ligações, PDF e fotos.</p>
-        <Button size="sm" onClick={() => setAberto({ id: null, form: { ...NOVO } })}><Plus className="h-4 w-4 mr-1" /> Novo catálogo</Button>
+        <Button size="sm" onClick={() => abrir({ id: null, form: { ...NOVO } })}><Plus className="h-4 w-4 mr-1" /> Novo catálogo</Button>
       </div>
       <CampoBusca valor={busca} onChange={setBusca} placeholder="Buscar máquina ou equipamento (ex.: Caterpillar 320, J-R12)" />
       {busca.trim() && resultado.exatos.length === 0 && !lista.isLoading && (
         <SugestoesProximas consulta={busca} sugestoes={resultado.sugestoes} nome="catálogo"
-          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo} detalhe={(c) => c.titulo}
-          onAbrir={(c) => setAberto({ id: c.id, form: camposCatalogo(c) })} />
+          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo} detalhe={(c) => c.titulo} foto={(c) => urlFoto(c.foto_path)}
+          onAbrir={(c) => abrir({ id: c.id, form: camposCatalogo(c) })} />
       )}
       <TableToolbar state={tabela} fileName="instalacao-catalogos" count={linhas.length} />
       <div className="rounded-md border max-h-[65vh] overflow-auto">
@@ -149,10 +175,11 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
             ) : linhas.length === 0 ? (
               <TableRow><TableCell colSpan={tabela.visibleColumns.length + 1} className="text-sm text-muted-foreground">Nenhum catálogo ainda. Clique em "Novo catálogo" para cadastrar o primeiro (ex.: J-R12).</TableCell></TableRow>
             ) : linhas.map((c) => (
-              <TableRow key={c.id} className="cursor-pointer" onClick={() => setAberto({ id: c.id, form: camposCatalogo(c) })}>
+              <TableRow key={c.id} className="cursor-pointer" onClick={() => abrir({ id: c.id, form: camposCatalogo(c) })}>
                 {tabela.visibleColumns.map((col) => (
                   <TableCell key={col.id}>
-                    {col.id === "ativo" ? (c.ativo ? <Badge variant="outline">Ativo</Badge> : <Badge variant="secondary">Inativo</Badge>)
+                    {col.id === "foto" ? <MiniaturaFoto url={urlFoto(c.foto_path)} titulo={c.titulo} />
+                      : col.id === "ativo" ? (c.ativo ? <Badge variant="outline">Ativo</Badge> : <Badge variant="secondary">Inativo</Badge>)
                       : col.id === "atualizado" ? diaBr(diaIso(c.updated_at) ?? "")
                       : col.id === "titulo" ? <span className="font-medium">{c.titulo}</span>
                       : String(col.value(c) ?? "")}
@@ -161,7 +188,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                 <TableCell onClick={(e) => e.stopPropagation()}>
                   <div className="flex justify-end gap-1">
                     {c.link && <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir link" onClick={() => window.open(c.link!, "_blank", "noopener")}><ExternalLink className="h-3.5 w-3.5" /></Button>}
-                    <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir / editar" onClick={() => setAberto({ id: c.id, form: camposCatalogo(c) })}><Pencil className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir / editar" onClick={() => abrir({ id: c.id, form: camposCatalogo(c) })}><Pencil className="h-3.5 w-3.5" /></Button>
                     {(podeExcluirTudo || c.created_by === user?.id) && (
                       <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" title="Excluir" disabled={excluir.isPending}
                         onClick={() => { if (confirm(`Excluir o catálogo "${c.titulo}" e os arquivos dele? As instalações ligadas a ele continuam, sem o vínculo.`)) excluir.mutate(c); }}>
@@ -176,7 +203,7 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
         </Table>
       </div>
 
-      <Dialog open={!!aberto} onOpenChange={(o) => { if (!o) setAberto(null); }}>
+      <Dialog open={!!aberto} onOpenChange={(o) => { if (!o) abrir(null); }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2"><BookOpen className="h-5 w-5" /> {aberto?.id ? "Catálogo de instalação" : "Novo catálogo de instalação"}</DialogTitle>
@@ -227,6 +254,11 @@ export function CatalogosTab({ podeExcluirTudo }: { podeExcluirTudo: boolean }) 
                   <Input value={aberto.form.link ?? ""} onChange={(e) => set("link", e.target.value)} placeholder="https://..." />
                 </div>
                 <label className="flex items-center gap-2 text-sm pb-2"><Switch checked={aberto.form.ativo} onCheckedChange={(v) => set("ativo", v)} /> Ativo</label>
+              </div>
+              <div className="space-y-1">
+                <Label>Foto (aparece na lista e na busca)</Label>
+                <CampoFotoCatalogo urlAtual={urlFoto(fotoAtual)} arquivo={foto.arquivo} remover={foto.remover}
+                  onArquivo={(f) => setFoto((x) => ({ ...x, arquivo: f }))} onRemover={(v) => setFoto((x) => ({ ...x, remover: v }))} />
               </div>
               {aberto.id ? (
                 <div className="border-t pt-3"><AnexosInstalacao dono="catalogos" id={aberto.id} podeExcluirTudo={podeExcluirTudo} /></div>

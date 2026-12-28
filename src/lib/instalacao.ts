@@ -245,3 +245,21 @@ export function buscarComSugestoes<T>(itens: T[], consulta: string, campos: (t: 
   pontuadas.sort((a, b) => b.pontos - a.pontos);
   return { exatos: [], sugestoes: pontuadas.slice(0, max) };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Foto do catálogo (migração 0178).
+
+export const TAMANHO_MAXIMO_FOTO = 15 * 1024 * 1024;
+
+/** Erro da foto escolhida, ou null se pode enviar. */
+export function erroFotoCatalogo(arquivo: { type: string; size: number; name: string }): string | null {
+  const imagem = (arquivo.type || "").startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(arquivo.name);
+  if (!imagem) return "Escolha uma imagem (JPG, PNG ou WEBP).";
+  if (arquivo.size > TAMANHO_MAXIMO_FOTO) return "A foto passa de 15 MB.";
+  return null;
+}
+
+/** Caminho da foto do catálogo no bucket "instalacao" (catalogos/<id>/foto-...). */
+export function caminhoFotoCatalogo(id: string, nomeArquivo: string, agora = Date.now()): string {
+  return caminhoAnexo("catalogos", id, `foto-${nomeArquivo}`, agora);
+}

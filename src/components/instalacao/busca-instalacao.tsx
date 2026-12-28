@@ -3,6 +3,7 @@ import { Lightbulb, Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import type { Sugestao } from "@/lib/instalacao";
+import { MiniaturaFoto } from "./foto-catalogo";
 
 export function CampoBusca({ valor, onChange, placeholder }: { valor: string; onChange: (v: string) => void; placeholder: string }) {
   return (
@@ -18,13 +19,15 @@ export function CampoBusca({ valor, onChange, placeholder }: { valor: string; on
   );
 }
 
-export function SugestoesProximas<T>({ consulta, sugestoes, rotulo, detalhe, onAbrir, nome }: {
+export function SugestoesProximas<T>({ consulta, sugestoes, rotulo, detalhe, onAbrir, nome, foto }: {
   consulta: string;
   sugestoes: Sugestao<T>[];
   rotulo: (t: T) => string;
   detalhe?: (t: T) => string;
   onAbrir: (t: T) => void;
   nome: string;
+  /** Link da foto do item, quando houver (catálogos). */
+  foto?: (t: T) => string | null;
 }) {
   if (!consulta.trim()) return null;
   return (
@@ -41,7 +44,8 @@ export function SugestoesProximas<T>({ consulta, sugestoes, rotulo, detalhe, onA
             <li key={i}>
               <button type="button" onClick={() => onAbrir(s.item)}
                 className="w-full text-left rounded border bg-background px-2 py-1.5 text-sm hover:bg-muted flex items-center justify-between gap-2">
-                <span className="truncate"><span className="font-medium">{rotulo(s.item)}</span>{detalhe ? <span className="text-muted-foreground"> · {detalhe(s.item)}</span> : null}</span>
+                {foto && <MiniaturaFoto url={foto(s.item)} tamanho={36} />}
+                <span className="truncate flex-1"><span className="font-medium">{rotulo(s.item)}</span>{detalhe ? <span className="text-muted-foreground"> · {detalhe(s.item)}</span> : null}</span>
                 <span className="text-xs text-muted-foreground whitespace-nowrap">{s.motivo}</span>
               </button>
             </li>
