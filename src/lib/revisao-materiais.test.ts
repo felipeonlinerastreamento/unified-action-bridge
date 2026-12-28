@@ -181,3 +181,29 @@ describe("vídeo", () => {
     expect(notaVideo({ duracao: 30, recebeVideo: false, doAnexo: true })).toContain("O anexo desta mensagem é um vídeo de 0:30");
   });
 });
+
+import { blocoSala, pedidoSala } from "./revisao-materiais";
+
+describe("salas", () => {
+  test("bloco da sala com e sem descrição", () => {
+    expect(blocoSala({ nome: "Campanha Natal", descricao: "Tom festivo; público frotistas" })).toContain("siga em tudo");
+    expect(blocoSala({ nome: "X", descricao: "" })).toBe("Sala (projeto): X.");
+  });
+  test("pedido da sala leva descrição, conversa, memória e revisões", () => {
+    const t = pedidoSala({
+      provedor: "muse", sala: { nome: "Feira 2027", descricao: "Estande da Fenatran" }, conversa: "Banner principal",
+      participantes: ["claude", "muse"], pendencias: [{ texto: "Logo maior", status: "pendente" }], temAnexoNovo: true,
+      revisoes: [{ titulo: "Folheto", nota: 8, problemas: 2 }],
+    });
+    expect(t).toContain('conversa "Banner principal"');
+    expect(t).toContain("Estande da Fenatran");
+    expect(t).toContain("outras IAs (Claude)");
+    expect(t).toContain("- Logo maior");
+    expect(t).toContain('"Folheto" (nota 8, 2 problema(s))');
+    expect(t).toContain("anexou um arquivo");
+  });
+  test("revisão e conversa dentro de sala seguem a descrição", () => {
+    expect(pedidoRevisao({ titulo: "a", verificacoes: [], sala: { nome: "S1", descricao: "Só azul" } })).toContain("Só azul");
+    expect(pedidoConversa({ provedor: "claude", titulo: "a", participantes: ["claude"], pendencias: [], temAnexoNovo: false, sala: { nome: "S1", descricao: "Só azul" } })).toContain("Sala (projeto): S1");
+  });
+});
