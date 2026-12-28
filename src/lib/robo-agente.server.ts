@@ -86,6 +86,14 @@ import {
   ROBO_NOME,
   ROBO_USUARIO_ID,
 } from "@/lib/robo-agente";
+import {
+  ASSUNTOS_SIMPLES,
+  ESPERA_SIMPLES_MS,
+  lerAssuntosSimples,
+  podeResponderSimples,
+  textoSimples,
+  type AssuntoSimples,
+} from "@/lib/robo-simples";
 import { loadZapiChannel, zapiSendText } from "@/lib/zapi.server";
 import { chaveEmpresa } from "@/lib/reconnect";
 import {
@@ -137,6 +145,8 @@ export type ConfigAgente = {
   robo_volta_operador_minutos?: number | null;
   /** O robô puxa a conversa quando o cliente liga e recebe o aviso de que o número não aceita ligações. */
   robo_atende_ligacao?: boolean;
+  /** Assuntos simples que o robô responde mesmo sem estar habilitado na conversa (Online; vazio = desligado). */
+  robo_simples_assuntos?: string[] | null;
   /** Minutos sem resposta do cliente a uma pergunta do robô para ele cobrar uma vez (0 = desligado). */
   follow_up_minutes?: number | null;
   start_hour?: string | null;
@@ -923,6 +933,59 @@ async function registrar(chat: any, ultimaDoCliente: string, outcome: string, ex
   });
 }
 
+/** Texto da resposta simples: o cumprimento que já está no ar ou a resposta aprovada no cadastro da Online. */
+async function textoDoAssuntoSimples(assunto: AssuntoSimples, chatId: string, mensagens: MensagemConversa[], estado: EstadoAgente): Promise<string> {
+  const doCliente = mensagens.filter((m) => !m.from_me).map((m) => String(m.text ?? "")).join("\n");
+  const cumprimento = respostaAoCumprimento({ semente: chatId, nome: nomeApresentado(doCliente), perguntouComoEsta: perguntouComoEsta(doCliente) });
+  if (assunto === "cumprimento") return jaCumprimentou(estado, mensagens) ? "" : cumprimento;
+  const regra = ASSUNTOS_SIMPLES.find((a) => a.key === assunto)?.regra;
+  if (!regra) return "";
+  const { data } = await db.from("bot_auto_reply_rules").select("reply_text")
+    .eq("name", regra).eq("is_enabled", true).eq("empresa", nomeDaEmpresa(null)).limit(1).maybeSingle();
+  const saudar = !jaCumprimentou(estado, mensagens) && mensagens.some((m) => !m.from_me && comecaComCumprimento(m.text));
+  return textoSimples(String(data?.reply_text ?? ""), saudar ? (/^(Bom dia|Boa tarde|Boa noite)/.exec(cumprimento)?.[0] ?? null) : null);
+}
+
+/**
+ * Resposta simples com o robô desligado na conversa. Devolve true quando cuidou da rodada (respondeu ou
+ * está esperando o cliente terminar de escrever). Sem assunto ligado, fora do horário ou na dúvida, devolve
+ * false e a escuta segue só simulando. Nunca liga o robô na conversa: a mensagem seguinte passa pelas mesmas regras.
+ */
+async function responderSimples(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], estado: EstadoAgente, textoCliente: string): Promise<boolean> {
+  const ligados = lerAssuntosSimples(cfg.robo_simples_assuntos);
+  if (!ligados.length) return false;
+  const { isWithinBotWindow } = await import("@/lib/bot-auto-reply.server");
+  if (!isWithinBotWindow(cfg as any)) return false;
+  if (!podeResponderSimples({ mensagens, estado, ligados })) return false;
+  // Técnicos, fornecedores, equipe, Comercial e conversa em que o atendente desligou o robô.
+  if (motivoParaNaoRetomar({ ...chat, status: null }, await contatosQueNaoSaoClientes(), estado, mensagens[0]?.created_at ?? null)) return false;
+  const ultimaEm = [...mensagens].reverse().find((m) => !m.from_me)?.created_at ?? null;
+  if (ultimaEm && estado.esperou_texto_de !== ultimaEm) {
+    await gravarEstado(chat.id, { ...estado, esperou_texto_de: ultimaEm });
+    await agendarAgente(chat.id, cfg, ESPERA_SIMPLES_MS);
+    return true;
+  }
+  // Lê de novo logo antes de falar: um atendente pode ter respondido ou desligado o robô neste instante.
+  const { agente: agora, chat: atual } = await lerEstado(chat.id);
+  if (!atual || atual.robo_ativo === true) return false;
+  const frescas = mensagensDoAtendimentoAtual(await mensagensDaConversa(chat.id), atual.closed_at ? new Date(atual.closed_at).toISOString() : null);
+  const assunto = podeResponderSimples({ mensagens: frescas, estado: agora, ligados });
+  if (!assunto) return false;
+  const texto = await textoDoAssuntoSimples(assunto, chat.id, frescas, agora);
+  if (!texto) return false;
+  const em = new Date().toISOString();
+  const inicio = frescas[0]?.created_at ?? em;
+  const anteriores = agora.simples_em && agora.simples_em >= inicio ? agora.simples ?? [] : [];
+  // Marca antes de enviar: se o envio falhar, a equipe atende e o cliente não recebe duas vezes.
+  await gravarEstado(chat.id, {
+    ...agora, simples: [...anteriores, assunto], simples_em: em,
+    ...(comecaComCumprimento(texto) ? { cumprimentou_em: em } : {}),
+  });
+  await enviarAoCliente(chat, texto);
+  await registrar(chat, textoCliente, "sent", { detected_intent: `Resposta simples: ${ASSUNTOS_SIMPLES.find((a) => a.key === assunto)?.nome}`, reply_text: texto });
+  return true;
+}
+
 /** Uma rodada do robô na conversa. */
 export async function processarAgente(chatId: string): Promise<void> {
   if (emAndamento.has(chatId)) return;
@@ -1030,6 +1093,9 @@ export async function processarAgente(chatId: string): Promise<void> {
       }
       return;
     }
+
+    // Robô desligado na conversa: só as respostas simples ligadas em Configurações › Robô (28/12).
+    if (escuta && await responderSimples(cfg, chat, mensagens, limpo, textoCliente)) return;
 
     // Cliente só cumprimentou ou só mandou foto/arquivo sem explicar: espera o texto antes de responder
     // (quem manda "bom dia" e fotos costuma explicar logo depois). Uma espera por mensagem do cliente.

@@ -7,7 +7,7 @@ import { join } from "node:path";
  * montagem e derrubava o robô em silêncio (24/12: `nomeDaEmpresa` sem import, o robô entrava na
  * conversa e não falava). Aqui cada função chamada precisa estar importada ou declarada no arquivo.
  */
-const MODULOS = ["bot-aprendizado", "robo-agente", "robo-agendamento", "bot-auto-reply.server", "zapi.server", "ia.server"];
+const MODULOS = ["bot-aprendizado", "robo-agente", "robo-simples", "robo-agendamento", "bot-auto-reply.server", "zapi.server", "ia.server"];
 
 function semTextosNemComentarios(fonte: string): string {
   return fonte.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:])\/\/[^\n]*/g, "$1 ");
