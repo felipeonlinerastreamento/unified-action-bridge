@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
 import { integracaoTesteInstalacao, salvarCredenciaisTesteInstalacao } from "@/lib/teste-instalacao.functions";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 type Status = { configurado: boolean; ok: boolean | null; erro: string | null };
 
 function Selo({ s }: { s?: Status }) {
@@ -57,7 +58,7 @@ function Cartao({ admin }: { admin: boolean }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          Teste de instalação pelo robô
+          Teste de instalação pelo robô<DescricaoTela chave="config.integracao.teste-instalacao" padrao="Logins das plataformas (Systemsat, Movias, YUV) que o teste de instalação usa no WhatsApp e no app do técnico para ler o equipamento e a CAN." />
           {q.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
         </CardTitle>
         <CardDescription>

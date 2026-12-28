@@ -185,7 +185,7 @@ function GsystemConnectionTest() {
         <div className="flex items-center gap-3">
           {statusIcon}
           <div>
-            <CardTitle className="text-base">Integração GSystem API</CardTitle>
+            <CardTitle className="text-base flex items-center gap-2">Integração GSystem API<DescricaoTela chave="config.integracao.gsystem" padrao="Ligação com a API do GSystem: clientes, veículos, equipamentos e contratos vêm de lá. O teste mostra se o login está funcionando." /></CardTitle>
             <p className="text-sm text-muted-foreground mt-0.5">
               {statusLabel}
               {result?.success && result?.workingField && (
@@ -335,7 +335,7 @@ function GsystemForceSync() {
         <div className="flex items-center gap-3">
           {statusIcon}
           <div>
-            <CardTitle className="text-base">Sincronização GSystem</CardTitle>
+            <CardTitle className="text-base flex items-center gap-2">Sincronização GSystem<DescricaoTela chave="config.integracao.gsystem-sync" padrao="Quando foi a última cópia dos dados do GSystem para o Gestão e o botão para forçar uma nova." /></CardTitle>
             <p className="text-sm text-muted-foreground mt-0.5">
               {statusLabel}
               {statusState.lastRunAt && (
@@ -424,7 +424,7 @@ function ChannelsConfig() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-base">Canais GSystem</CardTitle>
+        <CardTitle className="text-base flex items-center gap-2">Canais GSystem<DescricaoTela chave="config.integracao.canais-gsystem" padrao="Canais de atendimento do GSystem ligados à Central do Gestão." /></CardTitle>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
             <Button size="sm"><Plus className="h-4 w-4 mr-1" /> Adicionar Canal</Button>
