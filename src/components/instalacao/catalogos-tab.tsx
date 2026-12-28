@@ -47,7 +47,7 @@ const maquinaDoCatalogo = (c: CatalogoInstalacao) => [c.maquina_marca, c.maquina
 /** O que a busca olha num catálogo: a máquina (ou o fabricante) e o equipamento, título e tipo. */
 export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
   marca: c.maquina_marca || c.fabricante,
-  modelo: c.maquina_modelo,
+  modelo: c.maquina_modelo || (c.maquina_marca ? null : c.modelo),
   outros: [c.maquina_marca ? c.fabricante : null, c.modelo, c.titulo, rotuloTipo(c.tipo), c.maquina_tipo],
 });
 
