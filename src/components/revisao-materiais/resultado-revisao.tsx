@@ -26,9 +26,11 @@ export type RevisaoLinha = {
   arquivo_mime: string; ia_path: string; created_by: string | null; autor_nome: string | null; created_at: string;
   revisao_materiais_respostas: RespostaLinha[];
   revisao_materiais_pendencias?: { status: string }[];
+  sala_id?: string | null;
+  revisao_salas?: { nome: string } | null;
 };
 
-export const SELECT_REVISAO = "*, revisao_materiais_respostas(id, provedor, modelo, status, resultado, texto, erro, custo_usd, creditos, externo_url, iniciado_em, concluido_em), revisao_materiais_pendencias(status)";
+export const SELECT_REVISAO = "*, revisao_materiais_respostas(id, provedor, modelo, status, resultado, texto, erro, custo_usd, creditos, externo_url, iniciado_em, concluido_em), revisao_materiais_pendencias(status), revisao_salas(nome)";
 
 const COR_GRAV: Record<Gravidade, string> = {
   alta: "bg-red-50 text-red-800 border-red-200",
@@ -86,11 +88,11 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
   const apontamentos = useMemo(() => juntarApontamentos(respostas.filter((r) => r.status === "concluido").map((r) => ({ provedor: r.provedor, resultado: r.lido }))), [respostas]);
   const juntos = apontamentos.filter((a) => a.provedores.length > 1);
   const media = notaMedia(respostas.map((r) => r.lido));
-  const pend = usePendencias(id);
+  const pend = usePendencias(id ? { revisao_id: id } : null);
   const jaPendente = (t: string) => (pend.data ?? []).some((p) => p.texto.trim() === t.trim());
   const pendente = async (texto: string, origem: string, categoria: string) => {
     if (!id || jaPendente(texto)) return;
-    if (await marcarPendente(id, texto, origem, categoria)) pend.refetch();
+    if (await marcarPendente({ revisao_id: id }, texto, origem, categoria)) pend.refetch();
   };
   const [refazendo, setRefazendo] = useState<string | null>(null);
   const [apagando, setApagando] = useState(false);
@@ -136,7 +138,7 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
             {media != null && <Badge variant="outline">Nota média {media.toLocaleString("pt-BR")}</Badge>}
           </DialogTitle>
           <DialogDescription>
-            {rev ? <>Enviada por {rev.autor_nome || "—"} em {dataHora(rev.created_at)} · Conferido: {VERIFICACOES.filter((v) => rev.verificacoes?.includes(v.id)).map((v) => v.rotulo).join(", ") || "tudo"}{rev.contexto ? ` · ${rev.contexto}` : ""}</> : "Carregando…"}
+            {rev ? <>{rev.revisao_salas?.nome ? <>Sala {rev.revisao_salas.nome} · </> : null}Enviada por {rev.autor_nome || "—"} em {dataHora(rev.created_at)} · Conferido: {VERIFICACOES.filter((v) => rev.verificacoes?.includes(v.id)).map((v) => v.rotulo).join(", ") || "tudo"}{rev.contexto ? ` · ${rev.contexto}` : ""}</> : "Carregando…"}
           </DialogDescription>
         </DialogHeader>
 
@@ -202,7 +204,7 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
               })}
             </div>
 
-            <ConversaRevisao revisaoId={rev.id} disponiveis={disponiveis} participantes={rev.provedores ?? []} pendencias={pend.data ?? []} aoMudarPendencias={() => pend.refetch()} />
+            <ConversaRevisao alvo={{ tipo: "revisao", id: rev.id }} disponiveis={disponiveis} participantes={rev.provedores ?? []} pendencias={pend.data ?? []} aoMudarPendencias={() => pend.refetch()} />
 
             <div className="flex justify-end">
               <Button size="sm" variant="ghost" className="text-destructive" onClick={apagar} disabled={apagando}>

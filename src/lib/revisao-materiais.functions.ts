@@ -153,3 +153,28 @@ export const salvarChaveRevisaoFn = createServerFn({ method: "POST" })
     if (data.apagar) return { ok: true, erro: null };
     return testarChave(data.qual);
   });
+
+/** Salas: a tela grava a mensagem na conversa da sala e pede aqui que as IAs escolhidas respondam. */
+export const responderSalaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ conversaId: z.string().uuid(), mensagemId: z.string().uuid(), provedores: z.array(provedor).min(1).max(4) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertMenu(supabase);
+    const { data: msg } = await supabase.from("revisao_materiais_mensagens").select("id, created_by").eq("id", data.mensagemId).eq("conversa_id", data.conversaId).maybeSingle();
+    if (!msg || msg.created_by !== userId) throw new Error("Mensagem não encontrada.");
+    const { responderSala } = await import("@/lib/revisao-materiais.server");
+    return responderSala(data.conversaId, data.mensagemId, data.provedores as any);
+  });
+
+/** Confere no Manus as respostas de uma conversa de sala (a tela chama enquanto alguma está chegando). */
+export const atualizarSalaFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ conversaId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context as any;
+    await assertMenu(supabase);
+    const { atualizarSalaManus } = await import("@/lib/revisao-materiais.server");
+    await atualizarSalaManus(data.conversaId);
+    return { ok: true };
+  });

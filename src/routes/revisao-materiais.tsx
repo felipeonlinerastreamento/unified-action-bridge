@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { History, Loader2, Lock, ScanEye, Send, Settings2, Upload } from "lucide-react";
+import { FolderKanban, History, Loader2, Lock, ScanEye, Send, Settings2, Upload } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SalasRevisao, useSalas } from "@/components/revisao-materiais/salas";
 import { AppLayout } from "@/components/app-layout";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
@@ -61,6 +63,7 @@ function RevisaoPage() {
 function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] }) {
   const [aba, setAba] = useState("nova");
   const [aberta, setAberta] = useState<string | null>(null);
+  const [salaNova, setSalaNova] = useState<string | null>(null);
   return (
     <div className="space-y-4">
       <div>
@@ -70,10 +73,14 @@ function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] 
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList>
           <TabsTrigger value="nova"><Upload className="h-4 w-4 mr-1" />Nova revisão</TabsTrigger>
+          <TabsTrigger value="salas"><FolderKanban className="h-4 w-4 mr-1" />Salas</TabsTrigger>
           <TabsTrigger value="historico"><History className="h-4 w-4 mr-1" />Histórico</TabsTrigger>
           <TabsTrigger value="regras"><Settings2 className="h-4 w-4 mr-1" />Regras da marca</TabsTrigger>
         </TabsList>
-        <TabsContent value="nova" className="mt-4"><NovaRevisao disponiveis={disponiveis} gestor={gestor} aoCriar={(id) => setAberta(id)} /></TabsContent>
+        <TabsContent value="nova" className="mt-4"><NovaRevisao disponiveis={disponiveis} gestor={gestor} salaInicial={salaNova} aoCriar={(id) => setAberta(id)} /></TabsContent>
+        <TabsContent value="salas" className="mt-4">
+          <SalasRevisao disponiveis={disponiveis} gestor={gestor} aoAbrirRevisao={setAberta} aoNovaRevisao={(id) => { setSalaNova(id); setAba("nova"); }} />
+        </TabsContent>
         <TabsContent value="historico" className="mt-4"><Historico aoAbrir={setAberta} /></TabsContent>
         <TabsContent value="regras" className="mt-4"><Regras gestor={gestor} /></TabsContent>
       </Tabs>
@@ -82,7 +89,10 @@ function Tela({ gestor, disponiveis }: { gestor: boolean; disponiveis: string[] 
   );
 }
 
-function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; gestor: boolean; aoCriar: (id: string) => void }) {
+function NovaRevisao({ disponiveis, gestor, salaInicial, aoCriar }: { disponiveis: string[]; gestor: boolean; salaInicial: string | null; aoCriar: (id: string) => void }) {
+  const salas = useSalas();
+  const [sala, setSala] = useState<string>(salaInicial ?? "nenhuma");
+  useEffect(() => { if (salaInicial) setSala(salaInicial); }, [salaInicial]);
   const qc = useQueryClient();
   const iniciar = useServerFn(iniciarRevisaoFn);
   const [arquivo, setArquivo] = useState<File | null>(null);
@@ -132,6 +142,7 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
         id, titulo: titulo.trim(), contexto: contexto.trim() || null, verificacoes: verif, provedores: ias,
         arquivo_path: original, arquivo_nome: arquivo.name, arquivo_mime: arquivo.type || (ehVideo(arquivo) ? "video/mp4" : "application/octet-stream"), ia_path: iaPath, ia_mime: copia.mime,
         video_duracao: copia.duracao ?? null,
+        sala_id: sala !== "nenhuma" ? sala : null,
       });
       if (error) throw new Error(error.message);
       const r: any = await iniciar({ data: { revisaoId: id, provedores: ias as Provedor[] } });
@@ -139,6 +150,7 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
       toast.success("Enviado. As respostas chegam em instantes (o Manus leva alguns minutos).");
       setArquivo(null); setTitulo(""); setContexto("");
       qc.invalidateQueries({ queryKey: ["revisao-materiais-lista"] });
+      qc.invalidateQueries({ queryKey: ["revisao-materiais-sala"] });
       aoCriar(id);
     } catch (e: any) {
       if (enviados.length) await db.storage.from(BUCKET).remove(enviados).catch(() => undefined);
@@ -165,6 +177,17 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
         <div className="grid gap-3 sm:grid-cols-2">
           <div><Label>Nome da peça</Label><Input value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={200} placeholder="Ex.: Post Instagram — promoção de dezembro" /></div>
           <div><Label>Para que serve (opcional)</Label><Input value={contexto} onChange={(e) => setContexto(e.target.value)} maxLength={500} placeholder="Ex.: folheto impresso A5 para feira" /></div>
+          <div className="sm:col-span-2">
+            <Label>Sala (opcional)</Label>
+            <Select value={sala} onValueChange={setSala}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="nenhuma">Sem sala</SelectItem>
+                {(salas.data ?? []).filter((s) => !s.arquivada || s.id === sala).map((s) => <SelectItem key={s.id} value={s.id}>{s.nome}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Numa sala, as IAs seguem também a descrição dela, e a revisão aparece na aba Salas.</p>
+          </div>
         </div>
         <div>
           <Label>O que conferir</Label>
@@ -203,7 +226,7 @@ function NovaRevisao({ disponiveis, gestor, aoCriar }: { disponiveis: string[]; 
 }
 
 type LinhaHist = {
-  id: string; data: string; criada: string; titulo: string; autor: string; ias: string; verificacoes: string;
+  id: string; data: string; criada: string; titulo: string; sala: string; autor: string; ias: string; verificacoes: string;
   nota: number | null; problemas: number; pendentes: number; situacao: string;
 };
 const diaIso = (v: string) => new Date(v).toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -213,6 +236,7 @@ const dataHora = (v: string) => new Date(v).toLocaleString("pt-BR", { timeZone: 
 const COLUNAS: TableColumn<LinhaHist>[] = [
   { id: "data", label: "Data", value: (r) => r.data, kind: "date", optionLabel: diaBr },
   { id: "titulo", label: "Peça", value: (r) => r.titulo },
+  { id: "sala", label: "Sala", value: (r) => r.sala },
   { id: "autor", label: "Enviada por", value: (r) => r.autor },
   { id: "ias", label: "IAs", value: (r) => r.ias },
   { id: "verificacoes", label: "Conferido", value: (r) => r.verificacoes, defaultHidden: true },
@@ -226,7 +250,7 @@ function linhaHistorico(r: RevisaoLinha): LinhaHist {
   const resp = respostasLidas(r);
   const sits = resp.map((x) => situacaoResposta(x));
   return {
-    id: r.id, data: diaIso(r.created_at), criada: r.created_at, titulo: r.titulo, autor: r.autor_nome || "—",
+    id: r.id, data: diaIso(r.created_at), criada: r.created_at, titulo: r.titulo, sala: r.revisao_salas?.nome ?? "—", autor: r.autor_nome || "—",
     ias: resp.map((x) => NOME_PROVEDOR[x.provedor]).join(", "),
     verificacoes: VERIFICACOES.filter((v) => r.verificacoes?.includes(v.id)).map((v) => v.rotulo).join(", "),
     nota: notaMedia(resp.map((x) => x.lido)),

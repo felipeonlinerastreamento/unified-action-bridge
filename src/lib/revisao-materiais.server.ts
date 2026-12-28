@@ -10,8 +10,8 @@ import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 import {
-  ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaVideo, pedidoConversa, pedidoRevisao, respostaManusDesde, textoDaConversa, transcricaoConversa,
-  type MensagemConversa, type PendenciaConversa, type Provedor,
+  ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoSala, pedidoRevisao, respostaManusDesde, textoDaConversa, transcricaoConversa,
+  type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
 
 const db: any = supabaseAdmin;
@@ -19,6 +19,7 @@ const BUCKET = "revisao-materiais";
 const RECURSO = "revisao_materiais";
 const RECURSO_CONVERSA = "revisao_materiais_conversa";
 const RECURSO_MANUS = "revisao_materiais_manus";
+const RECURSO_SALA = "revisao_materiais_sala";
 
 export const CHAVES_REVISAO = ["OPENAI_API_KEY", "OPENAI_MODELO", "OPENROUTER_API_KEY", "MUSE_MODELO", "MANUS_API_KEY", "MANUS_PERFIL"] as const;
 export const MODELO_OPENAI_PADRAO = "gpt-5";
@@ -209,6 +210,13 @@ export async function atualizarManus(revisaoId: string): Promise<void> {
   }
 }
 
+/** Nome e descrição da sala (projeto) a que a revisão pertence, para irem no pedido. */
+async function salaDe(salaId: string | null | undefined): Promise<SalaContexto | null> {
+  if (!salaId) return null;
+  const { data } = await db.from("revisao_salas").select("nome, descricao").eq("id", salaId).maybeSingle();
+  return data ? { nome: data.nome, descricao: data.descricao } : null;
+}
+
 // ------------------------------------------------------------------ revisão
 
 async function lerArquivo(path: string, mime: string, nome: string): Promise<Arquivo> {
@@ -252,7 +260,8 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
     { onConflict: "revisao_id,provedor" },
   );
   const { data: conf } = await db.from("revisao_materiais_config").select("regras_marca, dados_corretos").eq("id", 1).maybeSingle();
-  const pedido = pedidoRevisao({ titulo: rev.titulo, contexto: rev.contexto, verificacoes: rev.verificacoes ?? [], regrasMarca: conf?.regras_marca, dadosCorretos: conf?.dados_corretos });
+  const sala = await salaDe(rev.sala_id);
+  const pedido = pedidoRevisao({ titulo: rev.titulo, contexto: rev.contexto, verificacoes: rev.verificacoes ?? [], regrasMarca: conf?.regras_marca, dadosCorretos: conf?.dados_corretos, sala });
 
   void (async () => {
     let arq: Arquivo;
@@ -311,6 +320,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
   const semChave = pedidas.filter((p) => !disponiveis.includes(p));
   if (!iniciadas.length) return { iniciadas, semChave };
 
+  const salaRev = await salaDe(rev.sala_id);
   const [{ data: mensagens }, { data: pendencias }, { data: respostas }] = await Promise.all([
     db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, status, created_at").eq("revisao_id", revisaoId).lte("created_at", msg.created_at).order("created_at"),
     db.from("revisao_materiais_pendencias").select("texto, status, categoria, conferido_nome").eq("revisao_id", revisaoId).order("created_at"),
@@ -336,7 +346,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
     const anexo = msg.anexo_ia_path ? arquivos.slice(1) : [];
     await Promise.allSettled(iniciadas.map(async (p) => {
       const analise = ((respostas ?? []) as any[]).find((r) => r.provedor === p);
-      const instrucoes = pedidoConversa({ provedor: p, titulo: rev.titulo, participantes, minhaAnalise: analise?.resultado ? lerResultado(analise.resultado) : null, pendencias: pend, temAnexoNovo: !!anexo.length });
+      const instrucoes = pedidoConversa({ provedor: p, titulo: rev.titulo, participantes, minhaAnalise: analise?.resultado ? lerResultado(analise.resultado) : null, pendencias: pend, temAnexoNovo: !!anexo.length, sala: salaRev });
       // Vídeo na peça ou no anexo: Muse e Manus recebem o vídeo do anexo; todos recebem as folhas de quadros.
       const recebeVideo = p === "muse" || p === "manus";
       const notas = [
@@ -396,10 +406,14 @@ async function gravarMensagem(id: string | undefined, s: Saida, manus = false) {
 
 /** Confere no Manus as respostas da conversa que ainda estão chegando. */
 export async function atualizarConversaManus(revisaoId: string): Promise<void> {
+  await conferirRespostasManus({ coluna: "revisao_id", valor: revisaoId });
+}
+
+async function conferirRespostasManus(dono: { coluna: "revisao_id" | "conversa_id"; valor: string }): Promise<void> {
   const cfg = await configRevisao();
   if (!cfg.manus) return;
   const { data: linhas } = await db.from("revisao_materiais_mensagens").select("id, externo_id, created_at")
-    .eq("revisao_id", revisaoId).eq("autor", "manus").eq("status", "rodando").not("externo_id", "is", null);
+    .eq(dono.coluna, dono.valor).eq("autor", "manus").eq("status", "rodando").not("externo_id", "is", null);
   for (const l of (linhas ?? []) as { id: string; externo_id: string; created_at: string }[]) {
     try {
       const id = encodeURIComponent(l.externo_id);
@@ -407,7 +421,7 @@ export async function atualizarConversaManus(revisaoId: string): Promise<void> {
       const r = respostaManusDesde(msgs?.messages ?? [], Date.parse(l.created_at), det?.task?.status);
       if (r.situacao === "rodando") continue;
       const creditos = Number.isFinite(Number(det?.task?.credit_usage)) ? Number(det.task.credit_usage) : null;
-      usoManus(cfg.manus.perfil, creditos, { revisao_id: revisaoId, etapa: "conversa" });
+      usoManus(cfg.manus.perfil, creditos, { [dono.coluna]: dono.valor, etapa: dono.coluna === "conversa_id" ? "sala" : "conversa" });
       await db.from("revisao_materiais_mensagens").update({
         status: r.situacao, texto: r.texto ? textoDaConversa(r.texto).slice(0, 20000) : null, erro: r.erro, concluido_em: new Date().toISOString(),
       }).eq("id", l.id);
@@ -415,6 +429,84 @@ export async function atualizarConversaManus(revisaoId: string): Promise<void> {
       console.error("[revisao] conversa manus", erroDe(e, "o Manus"));
     }
   }
+}
+
+// ------------------------------------------------------------------ salas (conversas paralelas)
+
+/**
+ * Responde a uma mensagem numa conversa de sala: cada IA recebe a descrição da sala, a memória (pendências) da sala,
+ * as revisões feitas nela, a conversa até aqui e o anexo desta mensagem. O Manus usa uma tarefa por conversa
+ * (guardada em revisao_salas_conversas.manus_task_id) e é conferido por atualizarSalaManus.
+ */
+export async function responderSala(conversaId: string, mensagemId: string, pedidas: Provedor[]): Promise<{ iniciadas: Provedor[]; semChave: Provedor[] }> {
+  const [{ data: conv }, { data: msg }] = await Promise.all([
+    db.from("revisao_salas_conversas").select("*, revisao_salas(nome, descricao)").eq("id", conversaId).maybeSingle(),
+    db.from("revisao_materiais_mensagens").select("*").eq("id", mensagemId).eq("conversa_id", conversaId).maybeSingle(),
+  ]);
+  if (!conv || !msg || msg.autor !== "pessoa") throw new Error("Mensagem não encontrada.");
+  const sala: SalaContexto = { nome: conv.revisao_salas?.nome ?? "Sala", descricao: conv.revisao_salas?.descricao ?? "" };
+  const cfg = await configRevisao();
+  const disponiveis = provedoresDisponiveis(cfg);
+  const iniciadas = pedidas.filter((p) => disponiveis.includes(p));
+  const semChave = pedidas.filter((p) => !disponiveis.includes(p));
+  if (!iniciadas.length) return { iniciadas, semChave };
+
+  const [{ data: mensagens }, { data: pendencias }, { data: revisoes }] = await Promise.all([
+    db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, status, created_at").eq("conversa_id", conversaId).lte("created_at", msg.created_at).order("created_at"),
+    db.from("revisao_materiais_pendencias").select("texto, status, categoria, conferido_nome").eq("sala_id", conv.sala_id).order("created_at"),
+    db.from("revisao_materiais").select("titulo, created_at, revisao_materiais_respostas(resultado, status)").eq("sala_id", conv.sala_id).order("created_at", { ascending: false }).limit(10),
+  ]);
+  const { data: criadas } = await db.from("revisao_materiais_mensagens").insert(
+    iniciadas.map((autor) => ({ conversa_id: conversaId, autor, status: "rodando", responde_a: mensagemId })),
+  ).select("id, autor");
+  const linha = new Map<string, { id: string }>(((criadas ?? []) as any[]).map((c) => [c.autor, c]));
+  const participantes = [...new Set([...(((mensagens ?? []) as any[]).map((m) => m.autor).filter((a: string) => a !== "pessoa")), ...iniciadas])] as Provedor[];
+  const transcricao = transcricaoConversa((mensagens ?? []) as MensagemConversa[]).slice(-MAX_TRANSCRICAO);
+  const pend = (pendencias ?? []) as PendenciaConversa[];
+  const resumoRevisoes = ((revisoes ?? []) as any[]).map((r) => {
+    const lidos = (r.revisao_materiais_respostas ?? []).map((x: any) => (x.resultado ? lerResultado(x.resultado) : null));
+    return { titulo: r.titulo, nota: notaMedia(lidos), problemas: lidos.reduce((t: number, x: any) => t + (x?.problemas.length ?? 0), 0) };
+  });
+
+  void (async () => {
+    const arquivos: Arquivo[] = [];
+    try {
+      if (msg.anexo_ia_path) arquivos.push(await lerArquivo(msg.anexo_ia_path, msg.anexo_ia_mime || msg.anexo_mime, msg.anexo_nome || "anexo"));
+    } catch (e) {
+      for (const p of iniciadas) await gravarMensagem(linha.get(p)?.id, { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, "o anexo") });
+      return;
+    }
+    const video = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
+    await Promise.allSettled(iniciadas.map(async (p) => {
+      const recebeVideo = p === "muse" || p === "manus";
+      const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes });
+      const nota = video ? `\n${notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true })}` : "";
+      const pedido = `${instr}${nota}\n\nConversa até agora:\n${transcricao}`;
+      let s: Saida;
+      try {
+        s = p === "claude" ? await chamarClaude(pedido, arquivos, false, RECURSO_SALA)
+          : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_SALA }, pedido, arquivos)
+          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos)
+          : await (async () => {
+            const extras = video ? [await videoParaManus(cfg.manus!.chave, video, msg.anexo_nome || "video.mp4")].filter(Boolean) : [];
+            if (conv.manus_task_id) return mensagemManus(cfg.manus!.chave, conv.manus_task_id, pedido, arquivos, extras);
+            const r = await criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, `${sala.nome} — ${conv.titulo}`, pedido, arquivos, false, extras);
+            if (r.ok && r.externoId) await db.from("revisao_salas_conversas").update({ manus_task_id: r.externoId }).eq("id", conversaId);
+            return r;
+          })();
+      } catch (e) {
+        s = { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, p) };
+      }
+      await gravarMensagem(linha.get(p)?.id, s, p === "manus");
+    }));
+  })().catch((e) => console.error("[revisao] sala", e));
+
+  return { iniciadas, semChave };
+}
+
+/** Confere no Manus as respostas que ainda estão chegando numa conversa de sala. */
+export async function atualizarSalaManus(conversaId: string): Promise<void> {
+  await conferirRespostasManus({ coluna: "conversa_id", valor: conversaId });
 }
 
 // ------------------------------------------------------------------ teste das chaves

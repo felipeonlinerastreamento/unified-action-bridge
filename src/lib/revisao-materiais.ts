@@ -64,6 +64,7 @@ export function pedidoRevisao(p: {
   verificacoes: string[];
   regrasMarca?: string | null;
   dadosCorretos?: string | null;
+  sala?: SalaContexto | null;
 }): string {
   const escolhidas = VERIFICACOES.filter((v) => p.verificacoes.includes(v.id));
   const lista = (escolhidas.length ? escolhidas : VERIFICACOES).map((v) => `- ${v.rotulo}: ${v.pedido}.`).join("\n");
@@ -75,7 +76,7 @@ Confira a peça anexada ("${p.titulo.trim()}") com atenção, como um revisor an
 ${contexto ? `\nPara que serve a peça: ${contexto}\n` : ""}
 Confira:
 ${lista}
-${dados ? `\nDados corretos da empresa (o que estiver diferente disto na peça é erro de informação):\n${dados}\n` : ""}${marca ? `\nRegras da marca:\n${marca}\n` : ""}
+${p.sala ? `\n${blocoSala(p.sala)}\n` : ""}${dados ? `\nDados corretos da empresa (o que estiver diferente disto na peça é erro de informação):\n${dados}\n` : ""}${marca ? `\nRegras da marca:\n${marca}\n` : ""}
 Aponte só problemas reais e visíveis na peça; não invente. Diga onde está cada um (ex.: "título", "rodapé", "segunda página") e como corrigir. Se estiver tudo certo, devolva problemas vazio.
 Escreva em português do Brasil.
 
@@ -334,6 +335,7 @@ export function pedidoConversa(p: {
   minhaAnalise?: ResultadoRevisao | null;
   pendencias: PendenciaConversa[];
   temAnexoNovo: boolean;
+  sala?: SalaContexto | null;
 }): string {
   const outros = p.participantes.filter((x) => x !== p.provedor).map((x) => NOME_PROVEDOR[x]);
   const a = p.minhaAnalise;
@@ -343,7 +345,7 @@ export function pedidoConversa(p: {
   const pend = textoPendencias(p.pendencias);
   return `Você é ${NOME_PROVEDOR[p.provedor]} e participa de uma conversa com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""} sobre a peça "${p.titulo.trim()}" (anexa).
 ${minha}
-${pend ? `\n${pend}\n` : ""}
+${p.sala ? `\n${blocoSala(p.sala)}\n` : ""}${pend ? `\n${pend}\n` : ""}
 Como responder:
 - Responda à última mensagem da equipe, em português do Brasil, de forma curta e direta (até uns 8 parágrafos curtos ou uma lista).
 - Pode concordar ou discordar das outras IAs pelo nome, sempre com base no que aparece na peça. Não invente.
@@ -396,4 +398,37 @@ export function notaVideo(p: { duracao: number | null | undefined; recebeVideo: 
   return p.recebeVideo
     ? `${qual}${dur}: você recebe o vídeo e uma folha com ${QUADROS_VIDEO} quadros em ordem (com o tempo de cada um). Confira também o que só aparece em movimento (legendas que somem rápido, transições, áudio se conseguir ouvir) e diga o tempo de cada problema.`
     : `${qual}${dur}: você recebe uma folha com ${QUADROS_VIDEO} quadros tirados em ordem (o tempo de cada um está marcado no quadro). Confira o que aparece nos quadros, diga o tempo de cada problema e avise que não viu o vídeo inteiro.`;
+}
+
+// ------------------------------------------------------------------ salas (projetos)
+
+export type SalaContexto = { nome: string; descricao?: string | null };
+
+/** Bloco da sala no pedido: o nome e a descrição que todas as IAs seguem. */
+export function blocoSala(s: SalaContexto): string {
+  const d = String(s.descricao ?? "").trim();
+  return `Sala (projeto): ${s.nome.trim()}.${d ? `\nDescrição e orientações da sala (siga em tudo o que responder):\n${d}` : ""}`;
+}
+
+/** Instruções para uma IA responder numa conversa de sala (sem arte fixa: só o que a equipe anexar). */
+export function pedidoSala(p: {
+  provedor: Provedor;
+  sala: SalaContexto;
+  conversa: string;
+  participantes: Provedor[];
+  pendencias: PendenciaConversa[];
+  temAnexoNovo: boolean;
+  revisoes?: { titulo: string; nota: number | null; problemas: number }[];
+}): string {
+  const outros = p.participantes.filter((x) => x !== p.provedor).map((x) => NOME_PROVEDOR[x]);
+  const pend = textoPendencias(p.pendencias);
+  const revs = (p.revisoes ?? []).slice(0, 10);
+  return `Você é ${NOME_PROVEDOR[p.provedor]} e participa da conversa "${p.conversa.trim()}" com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""}, dentro de uma sala de trabalho.
+${blocoSala(p.sala)}
+${pend ? `\nMemória da sala — ${pend}\n` : ""}${revs.length ? `\nMateriais já revisados nesta sala: ${revs.map((r) => `"${r.titulo}" (${r.nota != null ? `nota ${r.nota}, ` : ""}${r.problemas} problema(s))`).join("; ")}.\n` : ""}
+Como responder:
+- Responda à última mensagem da equipe, em português do Brasil, seguindo a descrição da sala e o que já foi dito nesta conversa.
+- Seja direto; use listas quando ajudar. Pode concordar ou discordar das outras IAs pelo nome. Não invente dados.
+${p.temAnexoNovo ? "- A equipe anexou um arquivo nesta mensagem: analise-o considerando a sala.\n" : ""}- Quando um item pendente da memória da sala estiver resolvido, diga claramente "resolvido"; quem marca como conferido é a equipe.
+- Responda em texto simples, sem JSON.`;
 }

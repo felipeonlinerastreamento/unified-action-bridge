@@ -57,6 +57,7 @@ export const ROTULO_RECURSO: Record<string, string> = {
   transcricao: "Transcrição de áudio",
   revisao_materiais: "Revisão de materiais",
   revisao_materiais_conversa: "Revisão de materiais (conversa)",
+  revisao_materiais_sala: "Revisão de materiais (salas)",
   revisao_materiais_manus: "Revisão de materiais (Manus, em créditos: sem US$)",
   outros: "Outros",
 };
