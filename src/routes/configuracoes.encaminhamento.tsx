@@ -61,6 +61,7 @@ import { ChatTagCatalogConfig } from "@/components/configuracoes/chat-tag-catalo
 import { OfflineRoutingConfig } from "@/components/configuracoes/offline-routing-config";
 import { PlatformsConfig } from "@/components/configuracoes/platforms-config";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/encaminhamento")({
   component: EncaminhamentoPage,
 });
@@ -268,7 +269,7 @@ function EncaminhamentoPage() {
             <h1 className="text-2xl font-bold flex items-center gap-2">
               <ArrowRightLeft className="h-6 w-6" />
               Encaminhamento por Categoria
-            </h1>
+            <DescricaoTela chave="config.encaminhamento" padrao="Para qual setor ou pessoa cada categoria de atendimento é encaminhada." /></h1>
             <p className="text-muted-foreground mt-1">
               Configure para quais setores os atendimentos são encaminhados automaticamente ao finalizar
             </p>

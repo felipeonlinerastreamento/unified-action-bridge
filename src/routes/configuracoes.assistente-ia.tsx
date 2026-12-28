@@ -42,6 +42,7 @@ import { AiCreditsPanel } from "@/components/configuracoes/ai-credits-panel";
 import { CustomerAnalysisView } from "@/components/ai-manager/customer-analysis";
 import { OperatorPerformanceView } from "@/components/ai-manager/operator-performance";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/assistente-ia")({
   component: AssistenteIaConfigPage,
 });
@@ -344,7 +345,7 @@ function AssistenteIaConfigPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Bot className="h-6 w-6" /> Configuração do Assistente IA
-          </h1>
+          <DescricaoTela chave="config.assistente-ia" padrao="Como o Assistente IA responde: instruções, base de conhecimento e limites." /></h1>
           <p className="text-sm text-muted-foreground">
             Configure o comportamento da IA, envie documentos de referência e interaja para ensinar métricas
           </p>

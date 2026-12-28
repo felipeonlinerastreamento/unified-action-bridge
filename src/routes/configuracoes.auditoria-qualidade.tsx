@@ -27,6 +27,7 @@ import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/auditoria-qualidade")({
   head: () => ({ meta: [{ title: "Auditoria de qualidade | Gestão Online" }] }),
   component: AuditoriaQualidadePage,
@@ -45,7 +46,7 @@ function AuditoriaQualidadePage() {
     <AppLayout>
       <div className="space-y-4 p-4 md:p-6">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold"><ClipboardCheck className="h-6 w-6" />Auditoria de qualidade</h1>
+          <h1 className="flex items-center gap-2 text-2xl font-bold"><ClipboardCheck className="h-6 w-6" />Auditoria de qualidade<DescricaoTela chave="config.auditoria-qualidade" padrao="A IA lê as conversas de WhatsApp finalizadas e dá nota ao atendimento do operador. Só a gestão vê." /></h1>
           <p className="text-sm text-muted-foreground">A IA lê as conversas de WhatsApp finalizadas e dá nota ao atendimento do operador. Por enquanto só a gestão vê. Nada é enviado ao cliente.</p>
         </div>
         <Resultados />

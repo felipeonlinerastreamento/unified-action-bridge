@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { atualizarIndicesFn, lerConfigContratosFn, rodarRotinaContratosFn, salvarConfigContratosFn } from "@/lib/contratos-automacao.functions";
 import { CONFIG_PADRAO, INDICE_LABEL, VARIAVEIS_REAJUSTE, lerListaDias, type ConfigContratos, type Indice, type ModoEnvio } from "@/lib/contratos-automacao";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/contratos")({
   head: () => ({ meta: [{ title: "Configurações de Contratos — Gestão Online" }] }),
   component: Pagina,
@@ -129,7 +130,7 @@ function Tela() {
     <div className="space-y-4 max-w-4xl">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><FileSignature className="h-6 w-6" />Contratos — regras automáticas</h1>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><FileSignature className="h-6 w-6" />Contratos — regras automáticas<DescricaoTela chave="config.contratos" padrao="Regras automáticas dos contratos: lembretes, vencimentos e reajustes (rotina diária às 08:20)." /></h1>
           <p className="text-sm text-muted-foreground">A rotina roda todo dia às 08:20. Última vez: {dh((q.data?.cfg as any)?.ultima_rotina_em)}{resumo ? ` · ${resumo.lembretes ?? 0} lembrete(s), ${resumo.vencimentos ?? 0} vencimento(s), ${resumo.reajustes ?? 0} reajuste(s)` : ""}</p>
           {!q.data?.pronto && <p className="text-sm text-destructive">A migração 0062_contratos_automacoes ainda não foi aplicada no banco: as regras abaixo não serão salvas.</p>}
           {resumo?.erros?.length > 0 && <p className="text-xs text-amber-700">Últimos problemas: {resumo.erros.slice(0, 3).join(" · ")}</p>}

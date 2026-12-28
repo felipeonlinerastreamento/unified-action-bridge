@@ -20,6 +20,7 @@ import { PROPOSAL_PLACEHOLDERS } from "@/lib/crm-proposal";
 import defaultLogo from "@/assets/logo-online-rastreamento.png";
 import { TechnicalTermSettings } from "@/components/crm/technical-term-settings";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/crm")({
   head: () => ({
     meta: [
@@ -70,7 +71,7 @@ function CrmConfigPage() {
     <AppLayout>
       <div className="space-y-6 max-w-5xl">
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><FileSignature className="h-6 w-6" /> CRM — Proposta ao cliente</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2"><FileSignature className="h-6 w-6" /> CRM — Proposta ao cliente<DescricaoTela chave="config.crm" padrao="Proposta ao cliente no CRM: documento, mensagens de WhatsApp e e-mail e o que acontece no pipeline quando o cliente aceita ou recusa." /></h1>
           <p className="text-sm text-muted-foreground">
             Defina como fica o documento da proposta, as mensagens de WhatsApp e e-mail e o que acontece no pipeline quando o cliente aceita ou recusa.
           </p>

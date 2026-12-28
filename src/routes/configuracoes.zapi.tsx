@@ -12,6 +12,7 @@ import { CsatConfig } from "@/components/configuracoes/csat-config";
 import { InactivityMessageConfig } from "@/components/configuracoes/inactivity-message-config";
 import { MessageTriggersConfig } from "@/components/configuracoes/message-triggers-config";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/zapi")({
   component: ZapiPage,
 });
@@ -37,7 +38,7 @@ function ZapiPage() {
         <div>
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <Bot className="h-6 w-6" /> Z-API & Bot
-          </h1>
+          <DescricaoTela chave="config.zapi" padrao="Ligação do WhatsApp pela Z-API e o robô (bot) que atende por ela." /></h1>
           <p className="text-sm text-muted-foreground">
             Conexão WhatsApp via Z-API, fluxo do bot de menu, respostas rápidas e modo de operação.
           </p>
