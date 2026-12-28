@@ -247,3 +247,26 @@ describe("catálogo enviado pelo app do técnico", () => {
     assert.match(catalogoDoApp({ tipo: "camera" }).erro ?? "", /Informe/);
   });
 });
+
+describe("foto do catálogo pelo Google Drive (0186)", () => {
+  test("aceita só imagem como foto do Drive", async () => {
+    const { ehImagemDrive } = await import("./instalacao");
+    assert.equal(ehImagemDrive("image/jpeg"), true);
+    assert.equal(ehImagemDrive("image/heic"), true);
+    assert.equal(ehImagemDrive("application/pdf"), false);
+    assert.equal(ehImagemDrive("application/vnd.google-apps.folder"), false);
+    assert.equal(ehImagemDrive(null), false);
+  });
+  test("conta como foto a enviada ou a do Drive", async () => {
+    const { temFotoCatalogo } = await import("./instalacao");
+    assert.equal(temFotoCatalogo({ foto_path: "catalogos/x/1-foto.jpg" }), true);
+    assert.equal(temFotoCatalogo({ foto_drive_id: "1AbCdEfGhIjK" }), true);
+    assert.equal(temFotoCatalogo({ foto_path: null, foto_drive_id: null }), false);
+  });
+  test("grava uma foto só: a enviada tira a do Drive e vice-versa", async () => {
+    const { camposFotoCatalogo } = await import("./instalacao");
+    assert.deepEqual(camposFotoCatalogo({ path: "catalogos/x/1-foto.jpg" }), { foto_path: "catalogos/x/1-foto.jpg", foto_drive_id: null });
+    assert.deepEqual(camposFotoCatalogo({ driveId: "1AbCdEfGhIjK" }), { foto_path: null, foto_drive_id: "1AbCdEfGhIjK" });
+    assert.deepEqual(camposFotoCatalogo({}), { foto_path: null, foto_drive_id: null });
+  });
+});

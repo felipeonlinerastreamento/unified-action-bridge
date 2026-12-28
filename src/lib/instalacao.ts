@@ -336,6 +336,23 @@ export function caminhoFotoCatalogo(id: string, nomeArquivo: string, agora = Dat
 // organizada como Tipo / Marca / Modelo (Caminhão / Volvo / FH460). Cada pasta de modelo vira um
 // catálogo com o link da pasta; marcas sem modelos e as pastas soltas (Dicas, Empresa / X…) também.
 
+/** Arquivo do Drive que serve como foto do catálogo (imagem). */
+export function ehImagemDrive(mimeType: string | null | undefined): boolean {
+  return !!mimeType && mimeType.startsWith("image/");
+}
+
+/** O catálogo tem foto: enviada aqui (foto_path) ou escolhida no Drive (foto_drive_id). */
+export function temFotoCatalogo(c: { foto_path?: string | null; foto_drive_id?: string | null }): boolean {
+  return !!(c.foto_path || c.foto_drive_id);
+}
+
+/** Campos da foto a gravar: enviada, do Drive ou nenhuma (nunca as duas). */
+export function camposFotoCatalogo(f: { path?: string | null; driveId?: string | null }): { foto_path: string | null; foto_drive_id: string | null } {
+  if (f.path) return { foto_path: f.path, foto_drive_id: null };
+  if (f.driveId) return { foto_path: null, foto_drive_id: f.driveId };
+  return { foto_path: null, foto_drive_id: null };
+}
+
 export const DRIVE_PASTA_CATALOGO = "12tb0p51WxR1GYtLqvce-FAMHw-iiMjrx";
 export const linkPastaDrive = (id: string) => `https://drive.google.com/drive/folders/${id}`;
 

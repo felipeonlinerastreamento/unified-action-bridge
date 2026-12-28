@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, ExternalLink, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
-import { sincronizarCatalogosDrive } from "@/lib/instalacao.functions";
+import { definirFotoDriveCatalogo, sincronizarCatalogosDrive } from "@/lib/instalacao.functions";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -20,15 +20,15 @@ import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import type { TableColumn } from "@/lib/table-columns";
-import { buscarComSugestoes, caminhoFotoCatalogo, limparTextos, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CamposBusca, type CatalogoInstalacao } from "@/lib/instalacao";
+import { buscarComSugestoes, caminhoFotoCatalogo, camposFotoCatalogo, limparTextos, temFotoCatalogo, rotuloTipo, TIPOS_CATALOGO, validarCatalogo, type CamposBusca, type CatalogoInstalacao } from "@/lib/instalacao";
 import { CampoBusca, SugestoesProximas } from "./busca-instalacao";
 import { AnexosInstalacao } from "./anexos-instalacao";
 import { ArquivosDoDrive } from "./arquivos-catalogo";
-import { CampoFotoCatalogo, MiniaturaFoto, useFotosCatalogo } from "./foto-catalogo";
+import { CampoFotoCatalogo, MiniaturaFoto, useFotosCatalogo, type FotoDriveEscolhida } from "./foto-catalogo";
 
 const db = supabase as any;
 
-export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string; foto_path?: string | null; drive_id?: string | null; drive_caminho?: string | null; origem?: string | null; enviado_por?: string | null };
+export type CatalogoLinha = CatalogoInstalacao & { id: string; created_by: string | null; created_at: string; updated_at: string; foto_path?: string | null; foto_drive_id?: string | null; drive_id?: string | null; drive_caminho?: string | null; origem?: string | null; enviado_por?: string | null };
 
 const origemDoCatalogo = (c: CatalogoLinha) =>
   c.origem === "app" ? `App do técnico${c.enviado_por ? ` (${c.enviado_por})` : ""}` : c.drive_id ? "Google Drive" : "Cadastrado aqui";
@@ -52,7 +52,7 @@ export const camposBuscaCatalogo = (c: CatalogoInstalacao): CamposBusca => ({
 });
 
 const COLUNAS: TableColumn<CatalogoLinha>[] = [
-  { id: "foto", label: "Foto", value: (c) => (c.foto_path ? "Com foto" : "Sem foto") },
+  { id: "foto", label: "Foto", value: (c) => (temFotoCatalogo(c) ? "Com foto" : "Sem foto") },
   { id: "tipo", label: "Tipo", value: (c) => rotuloTipo(c.tipo) },
   // Fabricante e Modelo: da máquina; num catálogo só de equipamento, os do equipamento.
   { id: "fabricante", label: "Fabricante", value: (c) => c.maquina_marca || c.fabricante },
@@ -96,10 +96,11 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
   const resultado = useMemo(() => buscarComSugestoes(lista.data ?? [], busca, camposBuscaCatalogo), [lista.data, busca]);
   const tabela = useTableColumns("catalogo-colunas-v2", COLUNAS, resultado.exatos);
   const [aberto, setAberto] = useState<{ id: string | null; form: CatalogoInstalacao } | null>(null);
-  const [foto, setFoto] = useState<{ arquivo: File | null; remover: boolean }>({ arquivo: null, remover: false });
-  const urlFoto = useFotosCatalogo((lista.data ?? []).map((c) => c.foto_path));
-  const fotoAtual = aberto?.id ? (lista.data ?? []).find((c) => c.id === aberto.id)?.foto_path ?? null : null;
-  const abrir = (a: { id: string | null; form: CatalogoInstalacao } | null) => { setFoto({ arquivo: null, remover: false }); setAberto(a); };
+  const [foto, setFoto] = useState<{ arquivo: File | null; drive: FotoDriveEscolhida | null; remover: boolean }>({ arquivo: null, drive: null, remover: false });
+  const urlFoto = useFotosCatalogo(lista.data ?? []);
+  const fotoAtual = aberto?.id ? (lista.data ?? []).find((c) => c.id === aberto.id) ?? null : null;
+  const gravarFotoDrive = useServerFn(definirFotoDriveCatalogo);
+  const abrir = (a: { id: string | null; form: CatalogoInstalacao } | null) => { setFoto({ arquivo: null, drive: null, remover: false }); setAberto(a); };
   // Vindo da aba Técnicos: abre o catálogo clicado.
   useEffect(() => {
     if (!abrirId || !lista.data) return;
@@ -109,21 +110,28 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [abrirId, lista.data]);
 
-  /** Envia a foto escolhida (ou tira a atual) depois de o catálogo estar salvo. */
+  /** Grava a foto escolhida (enviada ou do Drive) ou tira a atual, depois de o catálogo estar salvo. */
   const salvarFoto = async (id: string) => {
-    if (!foto.arquivo && !foto.remover) return;
+    if (!foto.arquivo && !foto.drive && !foto.remover) return;
     const antiga = (lista.data ?? []).find((c) => c.id === id)?.foto_path ?? null;
     let nova: string | null = null;
-    if (foto.arquivo) {
-      nova = caminhoFotoCatalogo(id, foto.arquivo.name);
-      const up = await supabase.storage.from("instalacao").upload(nova, foto.arquivo, { contentType: foto.arquivo.type || undefined });
-      if (up.error) throw new Error(`Catálogo salvo, mas a foto não foi enviada: ${up.error.message}`);
+    if (foto.drive) {
+      // Do Drive: o servidor confere que a imagem está na pasta Catalogo e grava só o id do arquivo (sem cópia).
+      try { await gravarFotoDrive({ data: { catalogoId: id, fileId: foto.drive.id } }); }
+      catch (e: any) { throw new Error(`Catálogo salvo, mas a foto do Drive não foi gravada: ${e?.message ?? e}`); }
+    } else {
+      if (foto.arquivo) {
+        nova = caminhoFotoCatalogo(id, foto.arquivo.name);
+        const up = await supabase.storage.from("instalacao").upload(nova, foto.arquivo, { contentType: foto.arquivo.type || undefined });
+        if (up.error) throw new Error(`Catálogo salvo, mas a foto não foi enviada: ${up.error.message}`);
+      }
+      const { error } = await db.from("instalacao_catalogos").update(camposFotoCatalogo({ path: nova })).eq("id", id);
+      if (error) { if (nova) await supabase.storage.from("instalacao").remove([nova]); throw new Error(`Catálogo salvo, mas a foto não foi gravada: ${error.message}`); }
     }
-    const { error } = await db.from("instalacao_catalogos").update({ foto_path: nova }).eq("id", id);
-    if (error) { if (nova) await supabase.storage.from("instalacao").remove([nova]); throw new Error(`Catálogo salvo, mas a foto não foi gravada: ${error.message}`); }
     if (antiga && antiga !== nova) await supabase.storage.from("instalacao").remove([antiga]);
-    setFoto({ arquivo: null, remover: false });
+    setFoto({ arquivo: null, drive: null, remover: false });
     qc.invalidateQueries({ queryKey: ["instalacao-fotos"] });
+    qc.invalidateQueries({ queryKey: ["instalacao-fotos-drive"] });
   };
 
   const salvar = useMutation({
@@ -199,7 +207,7 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
       <CampoBusca valor={busca} onChange={setBusca} placeholder="Buscar máquina ou equipamento (ex.: Caterpillar 320, J-R12)" />
       {busca.trim() && resultado.exatos.length === 0 && !lista.isLoading && (
         <SugestoesProximas consulta={busca} sugestoes={resultado.sugestoes} nome="catálogo"
-          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo || c.titulo} detalhe={(c) => c.maquina_tipo || c.titulo} foto={(c) => urlFoto(c.foto_path)}
+          rotulo={(c) => maquinaDoCatalogo(c) || c.modelo || c.titulo} detalhe={(c) => c.maquina_tipo || c.titulo} foto={(c) => urlFoto(c)}
           onAbrir={(c) => abrir({ id: c.id, form: camposCatalogo(c) })} />
       )}
       {resultado.relacionados.length > 0 && (
@@ -232,7 +240,7 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
               <TableRow key={c.id} className="cursor-pointer" onClick={() => abrir({ id: c.id, form: camposCatalogo(c) })}>
                 {tabela.visibleColumns.map((col) => (
                   <TableCell key={col.id}>
-                    {col.id === "foto" ? <MiniaturaFoto url={urlFoto(c.foto_path)} titulo={c.titulo} />
+                    {col.id === "foto" ? <MiniaturaFoto url={urlFoto(c)} titulo={c.titulo} />
                       : col.id === "padrao" ? (c.padrao ? <Badge className="bg-emerald-600 hover:bg-emerald-600">Padrão de instalação</Badge> : c.origem === "app" ? <Badge variant="outline" className="border-amber-400 text-amber-700">A conferir</Badge> : "")
                       : col.id === "ativo" ? (c.ativo ? <Badge variant="outline">Ativo</Badge> : <Badge variant="secondary">Inativo</Badge>)
                       : col.id === "atualizado" ? diaBr(diaIso(c.updated_at) ?? "")
@@ -319,8 +327,9 @@ export function CatalogosTab({ podeExcluirTudo, abrirId, aoAbrir }: { podeExclui
               </div>
               <div className="space-y-1">
                 <Label>Foto (aparece na lista e na busca)</Label>
-                <CampoFotoCatalogo urlAtual={urlFoto(fotoAtual)} arquivo={foto.arquivo} remover={foto.remover}
-                  onArquivo={(f) => setFoto((x) => ({ ...x, arquivo: f }))} onRemover={(v) => setFoto((x) => ({ ...x, remover: v }))} />
+                <CampoFotoCatalogo catalogoId={aberto.id} urlAtual={urlFoto(fotoAtual)} arquivo={foto.arquivo} drive={foto.drive} remover={foto.remover}
+                  onArquivo={(f) => setFoto((x) => ({ ...x, arquivo: f }))} onDrive={(d) => setFoto((x) => ({ ...x, drive: d }))}
+                  onRemover={(v) => setFoto((x) => ({ ...x, remover: v }))} />
               </div>
               {aberto.id && (lista.data ?? []).find((x: CatalogoLinha) => x.id === aberto.id)?.drive_id && (
                 <div className="border-t pt-3"><ArquivosDoDrive catalogoId={aberto.id} linkPasta={aberto.form.link} podeExcluirTudo={podeExcluirTudo} /></div>

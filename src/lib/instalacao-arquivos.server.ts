@@ -53,7 +53,7 @@ const cacheDrive = new Map<string, { em: number; arquivos: Omit<ArquivoCatalogo,
 /** Arquivos de um catálogo: da pasta do Drive (até 2 níveis de subpasta, guardado 5 min) e os anexos do sistema. */
 export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos: ArquivoCatalogo[]; avisoDrive: string | null; observacoes: ObservacaoArquivo[] }> {
   const db = await adminDb();
-  const { data: c, error } = await db.from("instalacao_catalogos").select("id, drive_id, foto_path").eq("id", catalogoId).maybeSingle();
+  const { data: c, error } = await db.from("instalacao_catalogos").select("id, drive_id, foto_path, foto_drive_id").eq("id", catalogoId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!c) throw new Error("Catálogo não encontrado.");
   const arquivos: ArquivoCatalogo[] = [];
@@ -64,6 +64,9 @@ export async function arquivosDoCatalogo(catalogoId: string): Promise<{ arquivos
     const ext = (c.foto_path.split(".").pop() ?? "jpg").toLowerCase();
     const tipo = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : ext === "heic" || ext === "heif" ? "image/heic" : "image/jpeg";
     if (s?.signedUrl) arquivos.push({ id: `foto:${c.id}`, origem: "sistema", nome: "Foto do catálogo", tipo, tamanho: null, pasta: "", url: s.signedUrl });
+  } else if (c.foto_drive_id) {
+    // Foto escolhida no Google Drive (migração 0186): abre pelo Gestão, como os outros arquivos do Drive.
+    arquivos.push({ id: `foto:${c.id}`, origem: "drive", nome: "Foto do catálogo", tipo: "image/jpeg", tamanho: null, pasta: "", url: linkArquivoDrive(c.foto_drive_id) });
   }
   if (c.drive_id) {
     try {
