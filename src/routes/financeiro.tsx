@@ -14,6 +14,7 @@ import { FluxoTab, DreTab } from "@/components/financeiro/relatorios-tabs";
 import { ConciliacaoTab } from "@/components/financeiro/conciliacao-tab";
 import { CadastrosTab } from "@/components/financeiro/cadastros-tab";
 import { FornecedoresTab } from "@/components/financeiro/fornecedores-tab";
+import { AuditoriaTab } from "@/components/financeiro/auditoria-tab";
 import { AprovacoesTab } from "@/components/financeiro/aprovacoes-tab";
 import { AgendaTab } from "@/components/financeiro/agenda-tab";
 import { InadimplenciaTab } from "@/components/financeiro/inadimplencia-tab";
@@ -71,6 +72,7 @@ function FinanceiroContent() {
           <TabsTrigger value="agenda">Agenda de pagamentos</TabsTrigger>
           <TabsTrigger value="aprovacoes">Aprovações{aAprovar > 0 && <Badge variant="destructive" className="ml-1 h-5 px-1.5">{aAprovar}</Badge>}</TabsTrigger>
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
+          <TabsTrigger value="auditoria">Auditoria de fornecedores</TabsTrigger>
           <TabsTrigger value="comprovantes">Comprovantes{aRevisar > 0 && <Badge variant="destructive" className="ml-1 h-5 px-1.5">{aRevisar}</Badge>}</TabsTrigger>
           <TabsTrigger value="fluxo">Fluxo de caixa</TabsTrigger>
           <TabsTrigger value="dre">DRE</TabsTrigger>
@@ -89,6 +91,7 @@ function FinanceiroContent() {
             <TabsContent value="agenda" className="mt-4"><AgendaTab lancamentos={data.lancamentos} contas={data.contas} /></TabsContent>
             <TabsContent value="aprovacoes" className="mt-4"><AprovacoesTab lancamentos={data.lancamentos} /></TabsContent>
             <TabsContent value="fornecedores" className="mt-4"><FornecedoresTab lancamentos={data.lancamentos} categorias={data.categorias} empresas={data.empresas} /></TabsContent>
+            <TabsContent value="auditoria" className="mt-4"><AuditoriaTab /></TabsContent>
             <TabsContent value="comprovantes" className="mt-4"><ComprovantesTab lancamentos={data.lancamentos} categorias={data.categorias} empresas={data.empresas} /></TabsContent>
             <TabsContent value="fluxo" className="mt-4"><FluxoTab lancamentos={data.lancamentos} contas={data.contas} /></TabsContent>
             <TabsContent value="dre" className="mt-4"><DreTab lancamentos={data.lancamentos} categorias={data.categorias} /></TabsContent>
