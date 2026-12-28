@@ -31,7 +31,7 @@ describe("clienteSoConfirmou", () => {
   });
 });
 
-import { ajustarMaiusculas, avisoDeRoubo, cortesia, ehAgradecimento, fechamentoDoCliente, jaAgradeceu, PEDACOS_URGENTES, pedidoUrgente, urgenteSemResposta } from "./robo-agente";
+import { ajustarMaiusculas, avisoDeRoubo, cortesia, destinosDoRoubo, ehAgradecimento, fechamentoDoCliente, jaAgradeceu, PEDACOS_URGENTES, pedidoUrgente, rouboSemResposta, urgenteSemResposta } from "./robo-agente";
 
 describe("agradecimentos", () => {
   test("frase longa de agradecimento conta", () => {
@@ -112,5 +112,34 @@ describe("aviso de roubo", () => {
   test("a busca no banco acha todo aviso que a regra reconhece", () => {
     const urgentes = [...avisos, "Alarme disparou", "a sirene tocou", "apertei o pânico"];
     expect(urgentes.filter((t) => !PEDACOS_URGENTES.some((p) => t.toLowerCase().includes(p)))).toEqual([]);
+  });
+});
+
+describe("roubo sem resposta (aviso para quem acompanha)", () => {
+  const agora = new Date(Date.UTC(2026, 11, 14, 13, 0));
+  const roubo = msg(false, "Robaron a moto", 0);
+  test("avisa depois do prazo, mesmo com dezenas de mensagens depois", () => {
+    const ois = Array.from({ length: 45 }, (_, i) => msg(false, "Oi", 1 + i / 10));
+    expect(rouboSemResposta([roubo, ...ois], agora, 10)).toBe(roubo.created_at);
+  });
+  test("aviso de ausência, robô e nota interna não contam como resposta da equipe", () => {
+    const ausencia = msg(true, "Olá! Tudo bem? 😊\nNo momento estamos fora do nosso horário de atendimento.", 1);
+    const robo = msg(true, "Boa noite! Em que posso ajudar?", 1, { is_bot_message: true });
+    const nota = msg(true, "O robô entrou sozinho", 2, { is_whisper: true });
+    expect(rouboSemResposta([roubo, ausencia, robo, nota], agora, 10)).toBe(roubo.created_at);
+  });
+  test("vale de madrugada", () => {
+    const m = { ...roubo, created_at: "2026-12-14T06:00:00.000Z" };
+    expect(rouboSemResposta([m], new Date("2026-12-14T06:11:00.000Z"), 10)).toBe(m.created_at);
+  });
+  test("não avisa se a equipe respondeu, no prazo ou em alarme sem roubo", () => {
+    expect(rouboSemResposta([roubo, msg(true, "Vou verificar", 3)], agora, 10)).toBe(null);
+    expect(rouboSemResposta([msg(false, "Robaron a moto", 55)], agora, 10)).toBe(null);
+    expect(rouboSemResposta([msg(false, "Alarme disparou", 0)], agora, 10)).toBe(null);
+  });
+  test("lista vazia ou ausente não avisa ninguém", () => {
+    expect(destinosDoRoubo(null)).toEqual([]);
+    expect(destinosDoRoubo([])).toEqual([]);
+    expect(destinosDoRoubo(["a", "a", "b"])).toEqual(["a", "b"]);
   });
 });

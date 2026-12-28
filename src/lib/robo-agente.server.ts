@@ -53,6 +53,8 @@ import {
   pedidoUrgente,
   PEDACOS_URGENTES,
   urgenteSemResposta,
+  rouboSemResposta,
+  destinosDoRoubo,
   pedidoSobreRobo,
   ofertaDeAtendente,
   avisoDeTransferencia,
@@ -120,6 +122,7 @@ export type ConfigAgente = {
   agente_espera_segundos?: number | null;
   agente_max_respostas?: number | null;
   agente_escalar_minutos?: number | null;
+  roubo_avisar_user_ids?: string[] | null;
   agendamento_ativo?: boolean;
   agendamento_base_endereco?: string | null;
   agendamento_base_lat?: number | null;
@@ -226,9 +229,14 @@ async function alertarUrgentesSemResposta(): Promise<void> {
   if (!ids.length) return;
   const { data: chats } = await db.from("zapi_chats")
     .select("id, channel_id, phone, contact_name, sector_name, assigned_to, bot_state").in("id", ids);
+  const acompanham = destinosDoRoubo(cfg.roubo_avisar_user_ids);
   for (const c of (chats ?? []) as any[]) {
     if (ehGrupo(c.phone)) continue;
     const estado = (c.bot_state?.agente ?? {}) as EstadoAgente;
+    // Roubo vai sempre para quem acompanha (Felipe, 28/12), mesmo com responsável ou setor na conversa.
+    if (acompanham.length) {
+      await avisarRoubo(c, acompanham, minutos).catch((e) => console.error("[robo-agente] aviso de roubo", e));
+    }
     const urgente = urgenteSemResposta(await mensagensDaConversa(c.id), new Date(), minutos);
     if (!urgente || estado.alerta_urgente_de === urgente) continue;
     let destinos: string[] = c.assigned_to ? [c.assigned_to] : await pessoasDoSetor(c.sector_name);
@@ -252,6 +260,29 @@ async function alertarUrgentesSemResposta(): Promise<void> {
   }
 }
 
+/**
+ * Roubo sem resposta: pop-up próprio para as pessoas de `roubo_avisar_user_ids`, a qualquer hora, à parte
+ * do aviso da equipe (que segue igual). Um por mensagem de roubo. Lê mais mensagens que o normal porque
+ * o cliente em apuro costuma mandar dezenas de "oi" depois do aviso.
+ */
+async function avisarRoubo(c: any, destinos: string[], minutos: number): Promise<void> {
+  const roubo = rouboSemResposta(await mensagensDaConversa(c.id, 200), new Date(), minutos);
+  if (!roubo) return;
+  const { agente } = await lerEstado(c.id);
+  if (agente.alerta_roubo_de === roubo) return;
+  const espera = Math.round((Date.now() - Date.parse(roubo)) / 60_000);
+  const { error } = await db.from("notifications").insert(destinos.map((user_id) => ({
+    user_id,
+    type: "robo_chama_operador",
+    title: `Roubo: ${c.contact_name || c.phone} sem resposta há ${espera} min`,
+    message: "O cliente avisou de roubo ou furto e ninguém da equipe respondeu ainda. Abra a conversa.",
+    show_as_popup: true,
+    metadata: { chat_id: c.id, channel_id: c.channel_id, urgente: true, roubo: true },
+  })));
+  if (error) throw error; // sem marcar como avisado: a próxima rodada tenta de novo
+  await gravarEstado(c.id, { ...agente, alerta_roubo_de: roubo });
+}
+
 /** Chamadas do robô em que ninguém entrou depois de X minutos: avisa o resto do setor. */
 async function escalarChamadasSemResposta(): Promise<void> {
   const cfg = await lerConfig();
@@ -273,10 +304,10 @@ async function escalarChamadasSemResposta(): Promise<void> {
   }
 }
 
-async function mensagensDaConversa(chatId: string): Promise<MensagemConversa[]> {
+async function mensagensDaConversa(chatId: string, limite = 40): Promise<MensagemConversa[]> {
   const { data } = await db.from("zapi_messages")
     .select("from_me, is_bot_message, is_whisper, sent_by_user_id, text, transcricao, media_type, media_url, created_at")
-    .eq("chat_id", chatId).order("created_at", { ascending: false }).limit(40);
+    .eq("chat_id", chatId).order("created_at", { ascending: false }).limit(limite);
   return ((data ?? []) as MensagemConversa[]).reverse();
 }
 

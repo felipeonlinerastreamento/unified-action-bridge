@@ -79,6 +79,8 @@ export type EstadoAgente = {
   pediu_texto_em?: string | null;
   /** Mensagem urgente do cliente (ex.: alarme disparou) que já gerou alerta à equipe. */
   alerta_urgente_de?: string | null;
+  /** Aviso de roubo do cliente que já foi mandado para quem acompanha todo roubo (`roubo_avisar_user_ids`). */
+  alerta_roubo_de?: string | null;
   /** Empresa que o cliente informou pelo CNPJ nesta conversa (telefone fora do cadastro), 23/12. */
   cliente_cnpj?: { empresa_id: string; em: string } | null;
   /** Resumo das solicitações do cliente, calculado uma vez por atendimento. */
@@ -440,6 +442,28 @@ export function urgenteSemResposta(mensagens: MensagemConversa[], agora: Date, m
   if (lista.some((m) => m.created_at > ultima.created_at && respostaDaEquipe(m))) return null;
   if (agora.getTime() - Date.parse(ultima.created_at) < minutos * 60_000) return null;
   return ultima.created_at;
+}
+
+/** Aviso de ausência ou de encerramento, mandado pelo celular ou pelo sistema: não é a equipe respondendo. */
+const AUSENCIA = /\b(?:fora do (?:nosso )?horario|estamos offline|atendimento foi (?:finalizado|encerrado))\b/;
+
+/**
+ * Aviso de roubo sem resposta da equipe há `minutos` ou mais (qualquer hora do dia): devolve o horário
+ * da mensagem. Mais rígido que `urgenteSemResposta`: aviso de ausência também não conta como resposta.
+ */
+export function rouboSemResposta(mensagens: MensagemConversa[], agora: Date, minutos: number): string | null {
+  const lista = [...mensagens].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const ultima = lista.filter((m) => !m.from_me && avisoDeRoubo(String(m.transcricao || m.text || ""))).pop();
+  if (!ultima) return null;
+  const respondeu = lista.some((m) => m.created_at > ultima.created_at && respostaDaEquipe(m)
+    && !AUSENCIA.test(normalizarConfirmacao(String(m.text ?? ""))));
+  if (respondeu || agora.getTime() - Date.parse(ultima.created_at) < minutos * 60_000) return null;
+  return ultima.created_at;
+}
+
+/** Quem acompanha todo roubo, além da equipe (configuração `roubo_avisar_user_ids`; vazia = ninguém). */
+export function destinosDoRoubo(lista: unknown): string[] {
+  return [...new Set(Array.isArray(lista) ? lista.filter((u) => typeof u === "string" && u) as string[] : [])];
 }
 
 /**
