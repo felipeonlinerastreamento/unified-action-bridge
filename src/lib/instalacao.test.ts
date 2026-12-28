@@ -129,3 +129,17 @@ describe("Instalação — busca com sugestões", () => {
     assert.deepEqual(termosBusca("Caterpillar 320-D"), ["caterpillar", "320", "d"]);
   });
 });
+
+import { caminhoFotoCatalogo, erroFotoCatalogo } from "./instalacao";
+
+describe("Instalação — foto do catálogo", () => {
+  test("aceita imagem e recusa outro tipo ou foto grande demais", () => {
+    assert.equal(erroFotoCatalogo({ type: "image/jpeg", size: 2_000_000, name: "ponto.jpg" }), null);
+    assert.equal(erroFotoCatalogo({ type: "", size: 1000, name: "IMG_0001.HEIC" }), null);
+    assert.equal(erroFotoCatalogo({ type: "application/pdf", size: 1000, name: "manual.pdf" }), "Escolha uma imagem (JPG, PNG ou WEBP).");
+    assert.equal(erroFotoCatalogo({ type: "image/png", size: 16 * 1024 * 1024, name: "a.png" }), "A foto passa de 15 MB.");
+  });
+  test("a foto fica na pasta do catálogo", () => {
+    assert.equal(caminhoFotoCatalogo("abc", "Ponto CAN.jpg", 5), "catalogos/abc/5-foto-Ponto_CAN.jpg");
+  });
+});
