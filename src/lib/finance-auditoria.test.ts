@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
-  conferirItens, lerBaseCustos, lerFaixa, lerItensMatriz, lerItensTexto, lerParametros, pendenciasDoFornecedor, periodoDaCompetencia,
-  planoTarifas, resumirConferencia, sugerirColunas, tarifasVigentes, valorProrata, type Cadastro, type Tarifa,
+  cobrancaMensal, conclusoesDoFornecedor, conferirItens, lerBaseCustos, lerFaixa, lerItensMatriz, lerItensTexto, lerParametros, pendenciasDoFornecedor, periodoDaCompetencia,
+  planoTarifas, resumirConferencia, sugerirColunas, tarifasVigentes, valorProrata, type Cadastro, type CobrancaLida, type Tarifa,
 } from "./finance-auditoria";
 
 const tarifa = (servico: string, min: number, max = min, ini: string | null = "2026-01-01", fim: string | null = null): Tarifa => ({ servico, valor_min: min, valor_max: max, vigencia_inicio: ini, vigencia_fim: fim });
@@ -112,5 +112,36 @@ describe("conferência", () => {
     const p = lerParametros({ tipo: "chip", alvo: "Gama", identificador: "iccid" });
     const r = conferirItens({ itens: [item("8955", 5), item("8956", 5)], cadastro: [cad("a", ["8955"], "Gama", "Cancelado"), cad("b", ["8956"], "Gama", "Bloqueado")], parametros: p, tarifas: [], periodo });
     expect(r.map((i) => i.resultado)).toEqual(["nao_ativo", "ok"]);
+  });
+});
+
+describe("conclusões", () => {
+  const f = (a: any = {}, x: any = {}) => ({ id: "1", nome: "Tag SA", documento: "11222333000144", dia_vencimento: 15, auditoria: lerParametros({ tipo: "plataforma", alvo: "Tag", ...a }), ...x });
+  const l = (valor: number, vencimento: string, origem = "email", documento = "11.222.333/0002-25"): CobrancaLida => ({ id: `${valor}`, valor, vencimento, origem, descricao: null, documento });
+  const base = { tarifas: [tarifa("Tag", 2, 2, null)], medicao: null, hoje: "2026-12-28" };
+  test("escolhe a cobrança mensal: mesma raiz de CNPJ, perto do vencimento, nota antes da previsão", () => {
+    const c = [l(500, "2026-12-15", "bomcontrole"), l(220, "2026-12-17"), l(9000, "2027-01-28"), l(100, "2026-11-15"), l(999, "2026-12-15", "email", "99888777000100")];
+    expect(cobrancaMensal(f(), c)?.valor).toBe(220);
+    expect(cobrancaMensal(f({}, { documento: null }), c)).toBeNull();
+    expect(cobrancaMensal(f({}, { dia_vencimento: 30 }), [l(1, "2026-12-02")])?.valor).toBe(1);
+  });
+  test("quantidade cobrada contra ativos", () => {
+    const [c] = conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(220, "2026-12-15"), ativos: 92 });
+    expect(c).toMatchObject({ situacao: "divergencia", cobrado: 110, ativos: 92, diferenca: 18, valor: 36 });
+    expect(conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(184, "2026-12-15"), ativos: 92 })[0].situacao).toBe("ok");
+    expect(conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(180, "2026-12-15"), ativos: 92 })[0]).toMatchObject({ situacao: "divergencia", diferenca: -2, valor: -4 });
+  });
+  test("diz o que falta em vez de concluir", () => {
+    const t = (x: any) => conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(220, "2026-12-15"), ativos: 92, ...x })[0];
+    expect(t({ f: f({}, { documento: null }), cobranca: null }).evidencia).toContain("CNPJ");
+    expect(t({ tarifas: [tarifa("A", 1), tarifa("B", 2)] })).toMatchObject({ situacao: "sem_conclusao", valor: null });
+    expect(t({ tarifas: [tarifa("A", 1, 3)] }).situacao).toBe("sem_conclusao");
+    expect(t({ ativos: null }).evidencia).toContain("GSystem");
+  });
+  test("medição vira uma conclusão por tipo de divergência", () => {
+    const resumo: any = { cobrados: 10, valor_itens: 100, por_resultado: { ok: { qtd: 7, valor: 70 }, nao_ativo: { qtd: 3, valor: 30 }, nao_cobrado: { qtd: 2, valor: 0 } }, diferenca_nota: null };
+    const r = conclusoesDoFornecedor({ ...base, tarifas: [], f: f(), cobranca: null, ativos: null, medicao: { id: "m", competencia: "2026-11-01", resumo, base_cadastro: "atual" } });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ chave: "medicao:2026-11:nao_ativo", valor: 30, titulo: "3 item(ns) não ativo(s) no cadastro" });
   });
 });

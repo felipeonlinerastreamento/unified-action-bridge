@@ -307,3 +307,71 @@ export function resumirConferencia(itens: ItemConferido[], valorNota: number | n
   const valor_itens = soma(cob);
   return { cobrados: cob.length, valor_itens, conferido: por.ok?.qtd ?? 0, a_conferir: ruins.length, valor_a_conferir: soma(ruins), nao_cobrados: por.nao_cobrado?.qtd ?? 0, por_resultado: por, diferenca_nota: valorNota == null ? null : r2(valorNota - valor_itens) };
 }
+
+// ------------------------------------------------------------------ conclusões
+export type CobrancaLida = { id: string; valor: number; vencimento: string; origem: string | null; descricao: string | null; documento: string | null };
+export type Conclusao = {
+  chave: string; situacao: "divergencia" | "ok" | "sem_conclusao"; titulo: string; evidencia: string;
+  cobrado: number | null; ativos: number | null; diferenca: number | null; valor: number | null; referencia: string | null;
+};
+export const SITUACAO_LABEL: Record<Conclusao["situacao"], string> = { divergencia: "Divergência", ok: "Confere", sem_conclusao: "Sem conclusão" };
+
+/** Cobrança mensal mais recente: CNPJ do fornecedor (mesma raiz) e vencimento perto do dia combinado; nota recebida vale mais que previsão. */
+export function cobrancaMensal(f: FornecedorAuditado, lancs: CobrancaLida[]): CobrancaLida | null {
+  const doc = String(f.documento ?? "").replace(/\D/g, "");
+  if (doc.length !== 14 || !f.dia_vencimento) return null;
+  const perto = (d: string) => { const x = Math.abs(Number(d.slice(8, 10)) - f.dia_vencimento!); return Math.min(x, 30 - x) <= 4; };
+  const l = lancs.filter((x) => String(x.documento ?? "").replace(/\D/g, "").slice(0, 8) === doc.slice(0, 8) && x.vencimento && perto(x.vencimento));
+  if (!l.length) return null;
+  const mes = l.map((x) => x.vencimento.slice(0, 7)).sort().at(-1)!;
+  const peso = (x: CobrancaLida) => (x.origem === "bomcontrole" ? 0 : 1);
+  return l.filter((x) => x.vencimento.startsWith(mes)).sort((a, b) => peso(b) - peso(a) || Number(b.valor) - Number(a.valor))[0];
+}
+
+const dataBR = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+const qtd = (n: number) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const TITULO: Partial<Record<Resultado, string>> = {
+  duplicado: "repetido(s) na medição", sem_cadastro: "sem cadastro no GSystem", outra_plataforma: "cadastrado(s) em outro fornecedor",
+  nao_ativo: "não ativo(s) no cadastro", acima_tarifa: "com valor acima do preço", abaixo_tarifa: "com valor abaixo do preço",
+};
+
+/** O que dá para concluir hoje sobre o fornecedor. Sempre devolve ao menos uma linha: divergência, confere, ou o que falta para concluir. */
+export function conclusoesDoFornecedor(p: {
+  f: FornecedorAuditado; tarifas: Tarifa[]; medicao: { id: string; competencia: string; resumo: ResumoConferencia; base_cadastro: string } | null; cobranca: CobrancaLida | null; ativos: number | null; hoje: string;
+}): Conclusao[] {
+  const { f, medicao: m, cobranca: c } = p;
+  const vazio = { cobrado: null, ativos: null, diferenca: null, valor: null };
+  const out: Conclusao[] = [];
+  if (m) {
+    const mes = m.competencia.slice(0, 7).split("-").reverse().join("/");
+    const base = `Medição de ${mes}: ${m.resumo.cobrados} itens, ${brl(m.resumo.valor_itens)}.${m.base_cadastro === "atual" ? " Comparada com o cadastro do dia da conferência." : ""}`;
+    for (const [r, t] of Object.entries(TITULO) as [Resultado, string][]) {
+      const x = m.resumo.por_resultado[r];
+      if (x) out.push({ ...vazio, chave: `medicao:${m.competencia.slice(0, 7)}:${r}`, situacao: "divergencia", titulo: `${x.qtd} item(ns) ${t}`, evidencia: base, diferenca: x.qtd, valor: x.valor, referencia: m.competencia });
+    }
+    if (m.resumo.diferenca_nota && Math.abs(m.resumo.diferenca_nota) > 0.01) out.push({ ...vazio, chave: `medicao:${m.competencia.slice(0, 7)}:nota`, situacao: "divergencia", titulo: "A nota não bate com a soma dos itens", evidencia: base, valor: m.resumo.diferenca_nota, referencia: m.competencia });
+    if (!out.length) out.push(m.resumo.por_resultado.nao_verificado
+      ? { ...vazio, chave: `medicao:${m.competencia.slice(0, 7)}:nv`, situacao: "sem_conclusao", titulo: "Itens não comparados com o cadastro", evidencia: base, referencia: m.competencia }
+      : { ...vazio, chave: `medicao:${m.competencia.slice(0, 7)}:ok`, situacao: "ok", titulo: "Todos os itens cobrados conferem", evidencia: base, cobrado: m.resumo.cobrados, referencia: m.competencia });
+  }
+  // Por quantidade: só com um preço único em vigor. Com vários preços, o valor não diz quantos itens foram cobrados.
+  const vig = tarifasVigentes(p.tarifas, p.hoje, p.hoje);
+  const preco = vig.length === 1 && Number(vig[0].valor_min) === Number(vig[0].valor_max) ? Number(vig[0].valor_min) : null;
+  if (c && preco && p.ativos != null) {
+    const n = Math.round((Number(c.valor) / preco) * 10) / 10;
+    const dif = Math.round((n - p.ativos) * 10) / 10;
+    const fonte = c.origem === "bomcontrole" ? "lançamento do Bom Controle, pode ser previsão" : "cobrança recebida";
+    out.push({
+      chave: `quantidade:${c.vencimento.slice(0, 7)}`, referencia: c.vencimento, cobrado: n, ativos: p.ativos, diferenca: dif, valor: r2(dif * preco),
+      situacao: Math.abs(dif) < 1 ? "ok" : "divergencia",
+      titulo: Math.abs(dif) < 1 ? "Quantidade cobrada confere com o cadastro" : dif > 0 ? `Cobrou ${qtd(dif)} a mais que os ativos no cadastro` : `Cobrou ${qtd(-dif)} a menos que os ativos no cadastro`,
+      evidencia: `${brl(Number(c.valor))} ÷ ${brl(preco)} = ${qtd(n)} cobrados (${fonte}, vencimento ${dataBR(c.vencimento)}). ${p.ativos} ativos em "${f.auditoria.alvo}" no GSystem em ${dataBR(p.hoje)}.`,
+    });
+  }
+  if (!out.length) {
+    const falta = !f.documento ? "Falta o CNPJ, para achar a cobrança." : !vig.length ? "Falta o preço em vigor." : !c ? "Nenhuma cobrança mensal achada com este CNPJ perto do dia de vencimento."
+      : !preco ? "Tem mais de um preço: só dá para concluir com a medição item a item." : "Falta o nome no GSystem, para contar os ativos.";
+    out.push({ ...vazio, chave: "pendente", situacao: "sem_conclusao", titulo: "Ainda não dá para concluir", evidencia: falta, referencia: c?.vencimento ?? null });
+  }
+  return out;
+}
