@@ -9,11 +9,16 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
-import { ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, pedidoRevisao, type Provedor } from "@/lib/revisao-materiais";
+import {
+  ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaVideo, pedidoConversa, pedidoRevisao, respostaManusDesde, textoDaConversa, transcricaoConversa,
+  type MensagemConversa, type PendenciaConversa, type Provedor,
+} from "@/lib/revisao-materiais";
 
 const db: any = supabaseAdmin;
 const BUCKET = "revisao-materiais";
 const RECURSO = "revisao_materiais";
+const RECURSO_CONVERSA = "revisao_materiais_conversa";
+const RECURSO_MANUS = "revisao_materiais_manus";
 
 export const CHAVES_REVISAO = ["OPENAI_API_KEY", "OPENAI_MODELO", "OPENROUTER_API_KEY", "MUSE_MODELO", "MANUS_API_KEY", "MANUS_PERFIL"] as const;
 export const MODELO_OPENAI_PADRAO = "gpt-5";
@@ -75,21 +80,21 @@ function parteArquivo(a: Arquivo): any {
     : { type: "image_url", image_url: { url: a.dataUri, detail: "high" } };
 }
 
-async function chamarClaude(pedido: string, a: Arquivo): Promise<Saida> {
+async function chamarClaude(pedido: string, arquivos: Arquivo[], json = true, recurso = RECURSO): Promise<Saida> {
   const r = await iaChat({
-    nivel: "forte", json: true, maxTokens: 6000, recurso: RECURSO,
-    mensagens: [{ role: "user", content: [{ type: "text", text: pedido }, { type: "image_url", image_url: { url: a.dataUri } }] }],
+    nivel: "forte", json, maxTokens: 6000, recurso,
+    mensagens: [{ role: "user", content: [{ type: "text", text: pedido }, ...arquivos.map((a) => ({ type: "image_url" as const, image_url: { url: a.dataUri } }))] }],
   });
   const custo = r.entrada || r.saida ? custoTokensUsd(r.modelo, r.entrada, r.saida) : null;
   return { ok: r.ok, texto: r.texto, modelo: r.modelo, custo, erro: r.erro };
 }
 
 /** ChatGPT (OpenAI) e Muse (OpenRouter) falam o mesmo formato de chat completions. */
-async function chamarCompletions(p: { url: string; chave: string; modelo: string; provedorUso: string; quem: string; jsonNativo: boolean; extras?: Record<string, string> }, pedido: string, a: Arquivo): Promise<Saida> {
+async function chamarCompletions(p: { url: string; chave: string; modelo: string; provedorUso: string; quem: string; jsonNativo: boolean; extras?: Record<string, string>; recurso?: string; videos?: string[] }, pedido: string, arquivos: Arquivo[]): Promise<Saida> {
   if (await iaBloqueadaPeloLimite()) return { ok: false, texto: "", modelo: p.modelo, custo: null, erro: ERRO_LIMITE_IA };
   const corpo: Record<string, unknown> = {
     model: p.modelo,
-    messages: [{ role: "user", content: [{ type: "text", text: pedido }, parteArquivo(a)] }],
+    messages: [{ role: "user", content: [{ type: "text", text: pedido }, ...arquivos.map(parteArquivo), ...(p.videos ?? []).map((url) => ({ type: "video_url", video_url: { url } }))] }],
   };
   // OpenAI conta o raciocínio no limite (max_completion_tokens); a OpenRouter usa max_tokens.
   if (p.provedorUso === "openai") corpo.max_completion_tokens = 16000;
@@ -105,7 +110,7 @@ async function chamarCompletions(p: { url: string; chave: string; modelo: string
     const entrada = Number(json?.usage?.prompt_tokens ?? 0);
     const saida = Number(json?.usage?.completion_tokens ?? 0);
     const modelo = String(json?.model || p.modelo);
-    if (entrada || saida) void registrarUsoIa({ recurso: RECURSO, modelo: p.modelo, provedor: p.provedorUso, entrada, saida });
+    if (entrada || saida) void registrarUsoIa({ recurso: p.recurso ?? RECURSO, modelo: p.modelo, provedor: p.provedorUso, entrada, saida });
     const custo = typeof json?.usage?.cost === "number" ? json.usage.cost : entrada || saida ? custoTokensUsd(p.modelo, entrada, saida) : null;
     if (!res.ok) {
       const m = json?.error?.message || `erro ${res.status}`;
@@ -118,6 +123,33 @@ async function chamarCompletions(p: { url: string; chave: string; modelo: string
 }
 
 const MANUS = "https://api.manus.ai/v2";
+const parteManus = (a: Arquivo) => ({ type: "file", file_data: a.dataUri, filename: a.nome || "material" });
+
+/** Link de 1 h para a OpenRouter (Muse) baixar o vídeo do bucket. */
+async function linkAssinado(path: string): Promise<string | null> {
+  const { data } = await db.storage.from(BUCKET).createSignedUrl(path, 3600);
+  return data?.signedUrl ?? null;
+}
+
+/** Sobe o vídeo para o Manus (file.upload + PUT no link dele, até 512 MB) e devolve a parte de arquivo da mensagem. */
+async function videoParaManus(chave: string, path: string, nome: string): Promise<any | null> {
+  try {
+    const { data } = await db.storage.from(BUCKET).download(path);
+    if (!data) return null;
+    const res = await comTempo(`${MANUS}/file.upload`, {
+      method: "POST", headers: { "x-manus-api-key": chave, "Content-Type": "application/json" }, body: JSON.stringify({ filename: nome || "video.mp4" }),
+    }, 30_000);
+    const j: any = await res.json().catch(() => ({}));
+    if (!res.ok || !j?.upload_url || !j?.file?.id) return null;
+    const put = await comTempo(j.upload_url, { method: "PUT", body: await data.arrayBuffer() }, 180_000);
+    return put.ok ? { type: "file", file_id: j.file.id } : null;
+  } catch (e) {
+    console.error("[revisao] video manus", erroDe(e, "o Manus"));
+    return null;
+  }
+}
+
+const ehVideoMime = (m: string | null | undefined) => String(m ?? "").startsWith("video/");
 
 async function manusGet(chave: string, rota: string): Promise<any> {
   const res = await comTempo(`${MANUS}/${rota}`, { headers: { "x-manus-api-key": chave } }, 30_000);
@@ -126,17 +158,17 @@ async function manusGet(chave: string, rota: string): Promise<any> {
   return json;
 }
 
-async function criarTarefaManus(chave: string, perfil: string, titulo: string, pedido: string, a: Arquivo): Promise<Saida> {
+async function criarTarefaManus(chave: string, perfil: string, titulo: string, pedido: string, arquivos: Arquivo[], comEsquema = true, extras: any[] = []): Promise<Saida> {
   try {
     const res = await comTempo(`${MANUS}/task.create`, {
       method: "POST",
       headers: { "x-manus-api-key": chave, "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: { content: [{ type: "text", text: pedido }, { type: "file", file_data: a.dataUri, filename: a.nome || "material" }] },
+        message: { content: [{ type: "text", text: pedido }, ...arquivos.map(parteManus), ...extras] },
         agent_profile: perfil,
         title: `Revisão: ${titulo}`.slice(0, 120),
         interactive_mode: false,
-        structured_output_schema: ESQUEMA_RESULTADO,
+        ...(comEsquema ? { structured_output_schema: ESQUEMA_RESULTADO } : {}),
       }),
     }, 60_000);
     const json: any = await res.json().catch(() => ({}));
@@ -164,6 +196,7 @@ export async function atualizarManus(revisaoId: string): Promise<void> {
       const creditos = Number.isFinite(Number(det?.task?.credit_usage)) ? Number(det.task.credit_usage) : null;
       if (lido.situacao === "rodando") { if (creditos != null) await db.from("revisao_materiais_respostas").update({ creditos }).eq("id", l.id); continue; }
       const resultado = lido.situacao === "concluido" ? lerResultado(lido.resultado ?? lido.texto) : null;
+      usoManus(cfg.manus.perfil, creditos, { revisao_id: revisaoId, etapa: "analise" });
       await db.from("revisao_materiais_respostas").update({
         status: resultado ? "concluido" : "erro",
         resultado, texto: lido.texto.slice(0, 20000) || null, creditos,
@@ -228,13 +261,17 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
       for (const p of iniciadas) await gravar(revisaoId, p, { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, "o arquivo") });
       return;
     }
+    const video = ehVideoMime(rev.arquivo_mime);
     await Promise.allSettled(iniciadas.map(async (p) => {
       let s: Saida;
+      // Vídeo: Claude e ChatGPT conferem a folha de quadros; Muse e Manus recebem também o vídeo.
+      const recebeVideo = video && (p === "muse" || p === "manus");
+      const pedidoP = video ? `${pedido}\n\n${notaVideo({ duracao: rev.video_duracao, recebeVideo })}` : pedido;
       try {
-        s = p === "claude" ? await chamarClaude(pedido, arq)
-          : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: true }, pedido, arq)
-          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" } }, pedido, arq)
-          : await criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, rev.titulo, pedido, arq);
+        s = p === "claude" ? await chamarClaude(pedidoP, [arq])
+          : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: true }, pedidoP, [arq])
+          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" }, videos: video ? [await linkAssinado(rev.arquivo_path)].filter(Boolean) as string[] : [] }, pedidoP, [arq])
+          : await criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, rev.titulo, pedidoP, [arq], true, video ? [await videoParaManus(cfg.manus!.chave, rev.arquivo_path, rev.arquivo_nome)].filter(Boolean) : []);
       } catch (e) {
         s = { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, p) };
       }
@@ -243,6 +280,141 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
   })().catch((e) => console.error("[revisao] fundo", e));
 
   return { iniciadas, semChave };
+}
+
+// ------------------------------------------------------------------ conversa com as IAs
+
+const MAX_TRANSCRICAO = 12_000;
+
+/**
+ * O Manus cobra em créditos, não em tokens: cada tarefa ou resposta que termina vira uma chamada em ai_usage_logs
+ * (Relatórios › Custos do sistema), sem valor em US$, com os créditos acumulados da tarefa em metadata.
+ */
+function usoManus(perfil: string, creditos: number | null, extra: Record<string, unknown>) {
+  void registrarUsoIa({ recurso: RECURSO_MANUS, modelo: `manus-${perfil}`, provedor: "manus", entrada: 0, saida: 0, metadata: { ...extra, creditos_tarefa: creditos } });
+}
+
+/**
+ * Faz as IAs escolhidas responderem a uma mensagem da equipe na conversa da revisão. Cada uma recebe a peça original,
+ * o anexo desta mensagem (se houver), a própria análise inicial, as pendências e a conversa até aqui. O Manus continua
+ * na mesma tarefa da análise (task.sendMessage) e é conferido depois, como na análise.
+ */
+export async function responderConversa(revisaoId: string, mensagemId: string, pedidas: Provedor[]): Promise<{ iniciadas: Provedor[]; semChave: Provedor[] }> {
+  const [{ data: rev }, { data: msg }] = await Promise.all([
+    db.from("revisao_materiais").select("*").eq("id", revisaoId).maybeSingle(),
+    db.from("revisao_materiais_mensagens").select("*").eq("id", mensagemId).eq("revisao_id", revisaoId).maybeSingle(),
+  ]);
+  if (!rev || !msg || msg.autor !== "pessoa") throw new Error("Mensagem não encontrada.");
+  const cfg = await configRevisao();
+  const disponiveis = provedoresDisponiveis(cfg);
+  const iniciadas = pedidas.filter((p) => disponiveis.includes(p));
+  const semChave = pedidas.filter((p) => !disponiveis.includes(p));
+  if (!iniciadas.length) return { iniciadas, semChave };
+
+  const [{ data: mensagens }, { data: pendencias }, { data: respostas }] = await Promise.all([
+    db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, status, created_at").eq("revisao_id", revisaoId).lte("created_at", msg.created_at).order("created_at"),
+    db.from("revisao_materiais_pendencias").select("texto, status, categoria, conferido_nome").eq("revisao_id", revisaoId).order("created_at"),
+    db.from("revisao_materiais_respostas").select("provedor, resultado, externo_id").eq("revisao_id", revisaoId),
+  ]);
+  const { data: criadas } = await db.from("revisao_materiais_mensagens").insert(
+    iniciadas.map((autor) => ({ revisao_id: revisaoId, autor, status: "rodando", responde_a: mensagemId })),
+  ).select("id, autor, created_at");
+  const linha = new Map<string, { id: string; created_at: string }>(((criadas ?? []) as any[]).map((c) => [c.autor, c]));
+  const participantes = [...new Set([...(rev.provedores ?? []), ...iniciadas])] as Provedor[];
+  const transcricao = transcricaoConversa((mensagens ?? []) as MensagemConversa[]).slice(-MAX_TRANSCRICAO);
+  const pend = (pendencias ?? []) as PendenciaConversa[];
+
+  void (async () => {
+    const arquivos: Arquivo[] = [];
+    try {
+      arquivos.push(await lerArquivo(rev.ia_path, rev.ia_mime, rev.arquivo_nome));
+      if (msg.anexo_ia_path) arquivos.push(await lerArquivo(msg.anexo_ia_path, msg.anexo_ia_mime || msg.anexo_mime, msg.anexo_nome || "anexo"));
+    } catch (e) {
+      for (const p of iniciadas) await gravarMensagem(linha.get(p)?.id, { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, "o arquivo") });
+      return;
+    }
+    const anexo = msg.anexo_ia_path ? arquivos.slice(1) : [];
+    await Promise.allSettled(iniciadas.map(async (p) => {
+      const analise = ((respostas ?? []) as any[]).find((r) => r.provedor === p);
+      const instrucoes = pedidoConversa({ provedor: p, titulo: rev.titulo, participantes, minhaAnalise: analise?.resultado ? lerResultado(analise.resultado) : null, pendencias: pend, temAnexoNovo: !!anexo.length });
+      // Vídeo na peça ou no anexo: Muse e Manus recebem o vídeo do anexo; todos recebem as folhas de quadros.
+      const recebeVideo = p === "muse" || p === "manus";
+      const notas = [
+        ehVideoMime(rev.arquivo_mime) ? notaVideo({ duracao: rev.video_duracao, recebeVideo: false }) : "",
+        ehVideoMime(msg.anexo_mime) ? notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true }) : "",
+      ].filter(Boolean).join("\n");
+      const pedido = `${instrucoes}${notas ? `\n${notas}` : ""}\n\nConversa até agora:\n${transcricao}`;
+      const videoAnexo = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
+      let s: Saida;
+      try {
+        s = p === "claude" ? await chamarClaude(pedido, arquivos, false, RECURSO_CONVERSA)
+          : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_CONVERSA }, pedido, arquivos)
+          : p === "muse" ? await chamarCompletions({ url: "https://openrouter.ai/api/v1/chat/completions", chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: "openrouter", quem: "a OpenRouter (Muse)", jsonNativo: false, extras: { "X-Title": "Gestao Online - Revisao de materiais" }, recurso: RECURSO_CONVERSA, videos: videoAnexo ? [await linkAssinado(videoAnexo)].filter(Boolean) as string[] : [] }, pedido, arquivos)
+          : await (async () => {
+            const extras = videoAnexo ? [await videoParaManus(cfg.manus!.chave, videoAnexo, msg.anexo_nome || "video.mp4")].filter(Boolean) : [];
+            return analise?.externo_id ? mensagemManus(cfg.manus!.chave, analise.externo_id, pedido, anexo, extras) : criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, rev.titulo, pedido, arquivos, false, extras);
+          })();
+      } catch (e) {
+        s = { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, p) };
+      }
+      await gravarMensagem(linha.get(p)?.id, s, p === "manus");
+    }));
+  })().catch((e) => console.error("[revisao] conversa", e));
+
+  return { iniciadas, semChave };
+}
+
+async function mensagemManus(chave: string, taskId: string, pedido: string, anexo: Arquivo[], extras: any[] = []): Promise<Saida> {
+  try {
+    const res = await comTempo(`${MANUS}/task.sendMessage`, {
+      method: "POST",
+      headers: { "x-manus-api-key": chave, "Content-Type": "application/json" },
+      body: JSON.stringify({ task_id: taskId, message: { content: [{ type: "text", text: pedido }, ...anexo.map(parteManus), ...extras] } }),
+    }, 60_000);
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok || json?.ok === false) return { ok: false, texto: "", modelo: "manus", custo: null, erro: `Manus: ${json?.error?.message || `erro ${res.status}`}` };
+    return { ok: true, texto: "", modelo: "manus", custo: null, externoId: taskId };
+  } catch (e) {
+    return { ok: false, texto: "", modelo: "manus", custo: null, erro: erroDe(e, "o Manus") };
+  }
+}
+
+async function gravarMensagem(id: string | undefined, s: Saida, manus = false) {
+  if (!id) return;
+  const esperandoManus = manus && s.ok;
+  const texto = s.ok && !esperandoManus ? textoDaConversa(s.texto) : "";
+  await db.from("revisao_materiais_mensagens").update({
+    modelo: s.modelo || null,
+    custo_usd: s.custo,
+    externo_id: s.externoId ?? null,
+    status: esperandoManus ? "rodando" : texto ? "concluido" : "erro",
+    texto: texto ? texto.slice(0, 20000) : null,
+    erro: esperandoManus || texto ? null : s.erro ?? "a IA não respondeu",
+    concluido_em: esperandoManus ? null : new Date().toISOString(),
+  }).eq("id", id);
+}
+
+/** Confere no Manus as respostas da conversa que ainda estão chegando. */
+export async function atualizarConversaManus(revisaoId: string): Promise<void> {
+  const cfg = await configRevisao();
+  if (!cfg.manus) return;
+  const { data: linhas } = await db.from("revisao_materiais_mensagens").select("id, externo_id, created_at")
+    .eq("revisao_id", revisaoId).eq("autor", "manus").eq("status", "rodando").not("externo_id", "is", null);
+  for (const l of (linhas ?? []) as { id: string; externo_id: string; created_at: string }[]) {
+    try {
+      const id = encodeURIComponent(l.externo_id);
+      const [det, msgs] = await Promise.all([manusGet(cfg.manus.chave, `task.detail?task_id=${id}`), manusGet(cfg.manus.chave, `task.listMessages?task_id=${id}&order=desc&limit=50`)]);
+      const r = respostaManusDesde(msgs?.messages ?? [], Date.parse(l.created_at), det?.task?.status);
+      if (r.situacao === "rodando") continue;
+      const creditos = Number.isFinite(Number(det?.task?.credit_usage)) ? Number(det.task.credit_usage) : null;
+      usoManus(cfg.manus.perfil, creditos, { revisao_id: revisaoId, etapa: "conversa" });
+      await db.from("revisao_materiais_mensagens").update({
+        status: r.situacao, texto: r.texto ? textoDaConversa(r.texto).slice(0, 20000) : null, erro: r.erro, concluido_em: new Date().toISOString(),
+      }).eq("id", l.id);
+    } catch (e) {
+      console.error("[revisao] conversa manus", erroDe(e, "o Manus"));
+    }
+  }
 }
 
 // ------------------------------------------------------------------ teste das chaves

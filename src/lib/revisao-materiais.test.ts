@@ -108,3 +108,76 @@ describe("demais regras", () => {
     expect(ESQUEMA_RESULTADO.additionalProperties).toBe(false);
   });
 });
+
+import { pedidoConversa, respostaManusDesde, textoDaConversa, textoPendencias, transcricaoConversa } from "./revisao-materiais";
+
+describe("conversa", () => {
+  const msgs = [
+    { autor: "pessoa" as const, autor_nome: "Felipe", texto: "O telefone está certo?", created_at: "2026-12-28T10:00:00Z" },
+    { autor: "chatgpt" as const, texto: "Está com um dígito a menos.", status: "concluido" as const, created_at: "2026-12-28T10:00:05Z" },
+    { autor: "muse" as const, texto: "", status: "rodando" as const, created_at: "2026-12-28T10:00:06Z" },
+    { autor: "pessoa" as const, autor_nome: "Felipe", texto: "Corrigi", anexo_nome: "v2.png", created_at: "2026-12-28T10:05:00Z" },
+  ];
+  test("transcrição só com o que já respondeu, na ordem, com anexos", () => {
+    const t = transcricaoConversa(msgs);
+    expect(t).toContain("Felipe (equipe): O telefone está certo?");
+    expect(t).toContain("ChatGPT: Está com um dígito a menos.");
+    expect(t).not.toContain("Muse");
+    expect(t).toContain("[anexou: v2.png] Corrigi");
+  });
+  test("pendências entram como memória", () => {
+    const p = textoPendencias([{ texto: "Telefone com dígito a menos", status: "pendente", categoria: "Informação" }, { texto: "Logo cortado", status: "conferido", conferido_nome: "Ana" }]);
+    expect(p).toContain("pendentes de conferência (1)");
+    expect(p).toContain("[Informação] Telefone com dígito a menos");
+    expect(p).toContain("Logo cortado (por Ana)");
+    expect(textoPendencias([])).toBe("");
+  });
+  test("instruções citam as outras IAs, a análise e o anexo novo", () => {
+    const t = pedidoConversa({
+      provedor: "claude", titulo: "Post", participantes: ["claude", "chatgpt", "manus"],
+      minhaAnalise: { resumo: "Boa", nota: 8, aprovado: true, problemas: [], pontos_fortes: [] },
+      pendencias: [{ texto: "Telefone", status: "pendente" }], temAnexoNovo: true,
+    });
+    expect(t).toContain("ChatGPT, Manus");
+    expect(t).not.toContain("(Claude");
+    expect(t).toContain("Nota 8");
+    expect(t).toContain("arquivo novo");
+    expect(t).toContain("- Telefone");
+  });
+  test("JSON vira texto", () => {
+    expect(textoDaConversa('{"resumo":"Tudo certo","problemas":[{"problema":"vírgula","onde":"rodapé"}]}')).toBe("Tudo certo\n- rodapé: vírgula");
+    expect(textoDaConversa("Olá")).toBe("Olá");
+  });
+  test("Manus: só a resposta depois do envio", () => {
+    const ev = [
+      { type: "assistant_message", timestamp: 1000, assistant_message: { content: "análise antiga" } },
+      { type: "user_message", timestamp: 5000 },
+      { type: "assistant_message", timestamp: 6000, assistant_message: { content: "resposta nova" } },
+    ];
+    expect(respostaManusDesde(ev, 5000, "stopped")).toEqual({ situacao: "concluido", texto: "resposta nova", erro: null });
+    expect(respostaManusDesde(ev, 5000, "running").situacao).toBe("rodando");
+    expect(respostaManusDesde(ev.slice(0, 1), 5000, "stopped").situacao).toBe("rodando");
+    expect(respostaManusDesde(ev.slice(0, 2), 5000, "stopped").situacao).toBe("rodando");
+    expect(respostaManusDesde([...ev.slice(0, 2), { type: "error_message", timestamp: 5500, error_message: { content: "sem créditos" } }], 5000, "error")).toMatchObject({ situacao: "erro", erro: "sem créditos" });
+  });
+});
+
+import { ehVideo, notaVideo, tempoCurto, temposDosQuadros } from "./revisao-materiais";
+
+describe("vídeo", () => {
+  test("aceita vídeo até 100 MB", () => {
+    expect(ehVideo({ type: "video/mp4", name: "a.mp4" })).toBe(true);
+    expect(ehVideo({ type: "", name: "Reels.MOV" })).toBe(true);
+    expect(erroArquivo({ type: "video/mp4", size: 80 * 1024 * 1024, name: "a.mp4" })).toBeNull();
+    expect(erroArquivo({ type: "video/mp4", size: 120 * 1024 * 1024, name: "a.mp4" })).toContain("100 MB");
+  });
+  test("quadros espalhados e tempo curto", () => {
+    expect(temposDosQuadros(100, 3)).toEqual([5, 50, 95]);
+    expect(temposDosQuadros(0)).toEqual([0]);
+    expect(tempoCurto(65)).toBe("1:05");
+  });
+  test("aviso no pedido conforme a IA recebe ou não o vídeo", () => {
+    expect(notaVideo({ duracao: 30, recebeVideo: true })).toContain("você recebe o vídeo");
+    expect(notaVideo({ duracao: 30, recebeVideo: false, doAnexo: true })).toContain("O anexo desta mensagem é um vídeo de 0:30");
+  });
+});

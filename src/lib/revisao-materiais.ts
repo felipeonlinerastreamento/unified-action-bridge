@@ -245,14 +245,23 @@ export function lerTarefaManus(eventos: EventoManus[], statusTarefa?: string | n
 // ------------------------------------------------------------------ arquivo
 
 export const MAX_ARQUIVO_MB = 20;
+export const MAX_VIDEO_MB = 100;
 export const MAX_PDF_IA_MB = 15;
 export const LADO_MAX_IA = 2000;
+export const QUADROS_VIDEO = 8;
 
-/** Tipos aceitos: imagem comum ou PDF. */
+/** Vídeo comum (MP4, WEBM, MOV). */
+export function ehVideo(f: { type?: string | null; name?: string | null }): boolean {
+  return /^video\/(mp4|webm|quicktime|x-m4v)$/i.test(String(f.type ?? "")) || /\.(mp4|webm|mov|m4v)$/i.test(String(f.name ?? ""));
+}
+
+/** Tipos aceitos: imagem comum, PDF ou vídeo. */
 export function erroArquivo(f: { type: string; size: number; name: string }): string | null {
   const ehPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
   const ehImagem = /^image\/(png|jpe?g|webp|gif)$/i.test(f.type);
-  if (!ehPdf && !ehImagem) return "Envie uma imagem (PNG, JPG, WEBP) ou um PDF.";
+  const video = ehVideo(f);
+  if (!ehPdf && !ehImagem && !video) return "Envie uma imagem (PNG, JPG, WEBP), um PDF ou um vídeo (MP4, WEBM, MOV).";
+  if (video) return f.size > MAX_VIDEO_MB * 1024 * 1024 ? `O vídeo passa de ${MAX_VIDEO_MB} MB: exporte em tamanho menor.` : null;
   if (f.size > MAX_ARQUIVO_MB * 1024 * 1024) return `O arquivo passa de ${MAX_ARQUIVO_MB} MB.`;
   if (ehPdf && f.size > MAX_PDF_IA_MB * 1024 * 1024) return `PDF acima de ${MAX_PDF_IA_MB} MB: as IAs não leem; exporte em tamanho menor.`;
   return null;
@@ -270,4 +279,121 @@ export function tamanhoParaIa(largura: number, altura: number, max = LADO_MAX_IA
   if (!lado || lado <= max) return { largura, altura, reduzir: false };
   const f = max / lado;
   return { largura: Math.round(largura * f), altura: Math.round(altura * f), reduzir: true };
+}
+
+// ------------------------------------------------------------------ conversa com as IAs e pendências
+
+export type MensagemConversa = {
+  autor: "pessoa" | Provedor;
+  autor_nome?: string | null;
+  texto?: string | null;
+  anexo_nome?: string | null;
+  status?: StatusResposta;
+  created_at: string;
+};
+export type PendenciaConversa = { texto: string; status: "pendente" | "conferido"; categoria?: string | null; conferido_nome?: string | null };
+
+export const MAX_MENSAGENS_CONTEXTO = 30;
+
+/** Nome de quem falou, como aparece para as IAs. */
+export function nomeDoAutor(m: Pick<MensagemConversa, "autor" | "autor_nome">): string {
+  return m.autor === "pessoa" ? `${(m.autor_nome || "Equipe").trim()} (equipe)` : NOME_PROVEDOR[m.autor];
+}
+
+/** Texto da conversa até agora (as últimas mensagens concluídas), para a IA ler. */
+export function transcricaoConversa(msgs: MensagemConversa[], limite = MAX_MENSAGENS_CONTEXTO): string {
+  return [...msgs]
+    .filter((m) => m.autor === "pessoa" || m.status === "concluido")
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .slice(-limite)
+    .map((m) => {
+      const t = String(m.texto ?? "").trim().slice(0, 2500);
+      const anexo = m.anexo_nome ? ` [anexou: ${m.anexo_nome}]` : "";
+      return `${nomeDoAutor(m)}:${anexo} ${t}`.trim();
+    })
+    .join("\n\n");
+}
+
+/** Lista das pendências, a "memória" da revisão. */
+export function textoPendencias(ps: PendenciaConversa[]): string {
+  const pend = ps.filter((p) => p.status === "pendente");
+  const conf = ps.filter((p) => p.status === "conferido");
+  if (!pend.length && !conf.length) return "";
+  const linha = (p: PendenciaConversa) => `- ${p.categoria ? `[${p.categoria}] ` : ""}${p.texto.trim()}`;
+  return [
+    pend.length ? `Itens pendentes de conferência (${pend.length}):\n${pend.map(linha).join("\n")}` : "Nenhum item pendente de conferência.",
+    conf.length ? `Já conferidos pela equipe:\n${conf.map((p) => `${linha(p)}${p.conferido_nome ? ` (por ${p.conferido_nome})` : ""}`).join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** Instruções para uma IA responder na conversa (texto livre, curto). */
+export function pedidoConversa(p: {
+  provedor: Provedor;
+  titulo: string;
+  participantes: Provedor[];
+  minhaAnalise?: ResultadoRevisao | null;
+  pendencias: PendenciaConversa[];
+  temAnexoNovo: boolean;
+}): string {
+  const outros = p.participantes.filter((x) => x !== p.provedor).map((x) => NOME_PROVEDOR[x]);
+  const a = p.minhaAnalise;
+  const minha = a
+    ? `Sua análise inicial: ${a.resumo || "(sem resumo)"}${a.nota != null ? ` Nota ${a.nota}.` : ""}${a.problemas.length ? ` Problemas que você apontou: ${a.problemas.map((x) => `${x.onde ? `${x.onde}: ` : ""}${x.problema}`).join("; ")}.` : ""}`
+    : "Você ainda não tinha feito a análise inicial desta peça.";
+  const pend = textoPendencias(p.pendencias);
+  return `Você é ${NOME_PROVEDOR[p.provedor]} e participa de uma conversa com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""} sobre a peça "${p.titulo.trim()}" (anexa).
+${minha}
+${pend ? `\n${pend}\n` : ""}
+Como responder:
+- Responda à última mensagem da equipe, em português do Brasil, de forma curta e direta (até uns 8 parágrafos curtos ou uma lista).
+- Pode concordar ou discordar das outras IAs pelo nome, sempre com base no que aparece na peça. Não invente.
+${p.temAnexoNovo ? "- A equipe mandou um arquivo novo nesta mensagem (anexo depois da peça original): compare com a original e diga, item por item, quais pendências foram resolvidas e o que ainda falta.\n" : ""}- Quando um item pendente estiver resolvido na versão mais nova, diga claramente "resolvido"; quem marca como conferido é a equipe.
+- Responda em texto simples, sem JSON.`;
+}
+
+/** Resposta de chat: usa o texto; se a IA mandou JSON mesmo assim, aproveita o resumo. */
+export function textoDaConversa(bruto: string): string {
+  const t = String(bruto ?? "").trim().replace(/^```(?:\w+)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  if (t.startsWith("{")) {
+    const r = lerResultado(t);
+    if (r?.resumo) return [r.resumo, ...r.problemas.map((p) => `- ${p.onde ? `${p.onde}: ` : ""}${p.problema}${p.sugestao ? ` → ${p.sugestao}` : ""}`)].join("\n");
+  }
+  return t;
+}
+
+/** Resposta nova do Manus numa tarefa que já existia: só o que veio depois de `desdeMs`. */
+export function respostaManusDesde(eventos: EventoManus[], desdeMs: number, statusTarefa?: string | null): { situacao: "rodando" | "concluido" | "erro"; texto: string; erro: string | null } {
+  const novos = (eventos ?? []).filter((e) => Number(e.timestamp ?? 0) >= desdeMs - 2000);
+  const temUsuario = novos.some((e) => e.type === "user_message");
+  const lido = lerTarefaManus(novos, temUsuario || novos.length ? statusTarefa : "running");
+  const estruturado = lido.resultado && typeof lido.resultado === "object" ? lerResultado(lido.resultado) : null;
+  const texto = lido.texto || (estruturado ? textoDaConversa(JSON.stringify(lido.resultado)) : "");
+  if (lido.situacao === "rodando" || (!texto && lido.situacao !== "erro" && !novos.length)) return { situacao: "rodando", texto: "", erro: null };
+  if (lido.situacao === "aguardando") return { situacao: "erro", texto, erro: "o Manus parou pedindo uma confirmação: abra a tarefa no Manus" };
+  if (texto) return { situacao: "concluido", texto, erro: null };
+  // Logo depois do envio a tarefa ainda pode aparecer "stopped" sem resposta nova: só é erro com mensagem de erro.
+  const erroReal = novos.some((e) => e.type === "error_message") || statusTarefa === "error";
+  return erroReal ? { situacao: "erro", texto: "", erro: lido.erro ?? "o Manus parou com erro" } : { situacao: "rodando", texto: "", erro: null };
+}
+
+/** Tempos (segundos) dos quadros tirados do vídeo: espalhados de 5% a 95% da duração. */
+export function temposDosQuadros(duracao: number, n = QUADROS_VIDEO): number[] {
+  if (!Number.isFinite(duracao) || duracao <= 0) return [0];
+  if (n <= 1) return [Math.round(duracao * 50) / 100];
+  return Array.from({ length: n }, (_, i) => Math.round((duracao * (0.05 + (0.9 * i) / (n - 1))) * 10) / 10);
+}
+
+/** "1:05" a partir de segundos. */
+export function tempoCurto(seg: number): string {
+  const s = Math.max(0, Math.round(seg));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Aviso que vai no pedido quando a peça (ou o anexo) é vídeo. */
+export function notaVideo(p: { duracao: number | null | undefined; recebeVideo: boolean; doAnexo?: boolean }): string {
+  const qual = p.doAnexo ? "O anexo desta mensagem é um vídeo" : "A peça é um vídeo";
+  const dur = p.duracao ? ` de ${tempoCurto(p.duracao)}` : "";
+  return p.recebeVideo
+    ? `${qual}${dur}: você recebe o vídeo e uma folha com ${QUADROS_VIDEO} quadros em ordem (com o tempo de cada um). Confira também o que só aparece em movimento (legendas que somem rápido, transições, áudio se conseguir ouvir) e diga o tempo de cada problema.`
+    : `${qual}${dur}: você recebe uma folha com ${QUADROS_VIDEO} quadros tirados em ordem (o tempo de cada um está marcado no quadro). Confira o que aparece nos quadros, diga o tempo de cada problema e avise que não viu o vídeo inteiro.`;
 }

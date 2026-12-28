@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, ExternalLink, FileText, Loader2, RefreshCw, Trash2, Users, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardList, ExternalLink, FileText, Loader2, RefreshCw, Trash2, Users, XCircle } from "lucide-react";
+import { ConversaRevisao, marcarPendente, usePendencias } from "@/components/revisao-materiais/conversa-revisao";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { atualizarRevisaoFn, iniciarRevisaoFn } from "@/lib/revisao-materiais.functions";
 import {
   juntarApontamentos, lerResultado, NOME_PROVEDOR, notaMedia, ROTULO_CATEGORIA, situacaoResposta, VERIFICACOES,
-  type Gravidade, type Provedor, type ResultadoRevisao, type StatusResposta,
+  type Gravidade, type Problema, type Provedor, type ResultadoRevisao, type StatusResposta,
 } from "@/lib/revisao-materiais";
 
 const db = supabase as any;
@@ -24,9 +25,10 @@ export type RevisaoLinha = {
   id: string; titulo: string; contexto: string | null; verificacoes: string[]; provedores: string[]; arquivo_path: string; arquivo_nome: string;
   arquivo_mime: string; ia_path: string; created_by: string | null; autor_nome: string | null; created_at: string;
   revisao_materiais_respostas: RespostaLinha[];
+  revisao_materiais_pendencias?: { status: string }[];
 };
 
-export const SELECT_REVISAO = "*, revisao_materiais_respostas(id, provedor, modelo, status, resultado, texto, erro, custo_usd, creditos, externo_url, iniciado_em, concluido_em)";
+export const SELECT_REVISAO = "*, revisao_materiais_respostas(id, provedor, modelo, status, resultado, texto, erro, custo_usd, creditos, externo_url, iniciado_em, concluido_em), revisao_materiais_pendencias(status)";
 
 const COR_GRAV: Record<Gravidade, string> = {
   alta: "bg-red-50 text-red-800 border-red-200",
@@ -84,6 +86,12 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
   const apontamentos = useMemo(() => juntarApontamentos(respostas.filter((r) => r.status === "concluido").map((r) => ({ provedor: r.provedor, resultado: r.lido }))), [respostas]);
   const juntos = apontamentos.filter((a) => a.provedores.length > 1);
   const media = notaMedia(respostas.map((r) => r.lido));
+  const pend = usePendencias(id);
+  const jaPendente = (t: string) => (pend.data ?? []).some((p) => p.texto.trim() === t.trim());
+  const pendente = async (texto: string, origem: string, categoria: string) => {
+    if (!id || jaPendente(texto)) return;
+    if (await marcarPendente(id, texto, origem, categoria)) pend.refetch();
+  };
   const [refazendo, setRefazendo] = useState<string | null>(null);
   const [apagando, setApagando] = useState(false);
 
@@ -105,7 +113,10 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
       const { data, error } = await db.from("revisao_materiais").delete().eq("id", rev.id).select("id");
       if (error) throw error;
       if (!data?.length) throw new Error("Só quem enviou ou um gestor pode apagar esta revisão.");
-      await db.storage.from(BUCKET).remove([...new Set([rev.arquivo_path, rev.ia_path])]);
+      // A arte, a cópia para as IAs e os anexos da conversa ficam todos em revisoes/<id>/.
+      const { data: arquivos } = await db.storage.from(BUCKET).list(`revisoes/${rev.id}`, { limit: 1000 });
+      const caminhos = [...new Set([rev.arquivo_path, rev.ia_path, ...((arquivos ?? []) as { name: string }[]).map((f) => `revisoes/${rev.id}/${f.name}`)])];
+      await db.storage.from(BUCKET).remove(caminhos);
       toast.success("Revisão apagada.");
       qc.invalidateQueries({ queryKey: ["revisao-materiais-lista"] });
       aoFechar();
@@ -133,7 +144,8 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
           <div className="space-y-4">
             <div className="grid gap-4 lg:grid-cols-[minmax(0,320px)_1fr]">
               <div className="rounded-md border bg-muted/30 p-2 flex items-center justify-center min-h-[160px]">
-                {link.data ? (ehImagem
+                {link.data && rev.arquivo_mime?.startsWith("video/") ? <video src={link.data} controls className="max-h-[420px] w-auto" />
+                  : link.data ? (ehImagem
                   ? <a href={link.data} target="_blank" rel="noreferrer"><img src={link.data} alt={rev.arquivo_nome} className="max-h-[420px] w-auto object-contain" /></a>
                   : <a href={link.data} target="_blank" rel="noreferrer" className="flex flex-col items-center gap-1 text-sm text-primary"><FileText className="h-10 w-10" />{rev.arquivo_nome}</a>)
                   : <Loader2 className="h-4 w-4 animate-spin" />}
@@ -152,6 +164,7 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
                         </div>
                         <div>{a.itens[0].onde ? <b>{a.itens[0].onde}: </b> : null}{a.itens[0].problema}</div>
                         {a.itens.find((x) => x.sugestao) && <div className="text-xs text-muted-foreground mt-0.5">Sugestão: {a.itens.find((x) => x.sugestao)!.sugestao}</div>}
+                        <BotaoPendente feito={jaPendente(textoItem(a.itens[0]))} onClick={() => pendente(textoItem(a.itens[0]), a.itens[0].provedor, ROTULO_CATEGORIA[a.categoria])} />
                       </li>
                     ))}
                   </ul>
@@ -177,7 +190,7 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
                       <p className="text-amber-700 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" />Demorou demais. Peça de novo no botão acima.</p>
                     ) : r.status === "erro" ? (
                       <p className="text-destructive flex items-start gap-1"><XCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />{r.erro ?? "Falhou."}</p>
-                    ) : r.lido ? <Parecer r={r.lido} /> : <p className="text-muted-foreground">Sem resposta legível.</p>}
+                    ) : r.lido ? <Parecer r={r.lido} jaPendente={jaPendente} aoPendente={(pr) => pendente(textoItem(pr), p, ROTULO_CATEGORIA[pr.categoria])} /> : <p className="text-muted-foreground">Sem resposta legível.</p>}
                     <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-2">
                       {r.modelo && <span>{r.modelo}</span>}
                       {r.custo_usd != null && <span>US$ {Number(r.custo_usd).toFixed(4)}</span>}
@@ -188,6 +201,8 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
                 );
               })}
             </div>
+
+            <ConversaRevisao revisaoId={rev.id} disponiveis={disponiveis} participantes={rev.provedores ?? []} pendencias={pend.data ?? []} aoMudarPendencias={() => pend.refetch()} />
 
             <div className="flex justify-end">
               <Button size="sm" variant="ghost" className="text-destructive" onClick={apagar} disabled={apagando}>
@@ -201,7 +216,17 @@ export function ResultadoRevisaoDialog({ id, aoFechar, disponiveis }: { id: stri
   );
 }
 
-function Parecer({ r }: { r: ResultadoRevisao }) {
+/** Texto do item pendente: onde + problema + sugestão. */
+const textoItem = (p: { onde: string; problema: string; sugestao: string }) =>
+  `${p.onde ? `${p.onde}: ` : ""}${p.problema}${p.sugestao ? ` (sugestão: ${p.sugestao})` : ""}`;
+
+function BotaoPendente({ feito, onClick }: { feito: boolean; onClick: () => void }) {
+  return feito
+    ? <span className="mt-1 text-[11px] text-muted-foreground inline-flex items-center gap-0.5"><ClipboardList className="h-3 w-3" />Na lista de pendências</span>
+    : <button type="button" onClick={onClick} className="mt-1 text-[11px] text-primary inline-flex items-center gap-0.5"><ClipboardList className="h-3 w-3" />Marcar como pendente</button>;
+}
+
+function Parecer({ r, jaPendente, aoPendente }: { r: ResultadoRevisao; jaPendente: (t: string) => boolean; aoPendente: (p: Problema) => void }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -220,6 +245,7 @@ function Parecer({ r }: { r: ResultadoRevisao }) {
               </div>
               <div>{p.problema}</div>
               {p.sugestao && <div className="text-xs text-muted-foreground">→ {p.sugestao}</div>}
+              <BotaoPendente feito={jaPendente(textoItem(p))} onClick={() => aoPendente(p)} />
             </li>
           ))}
         </ul>
