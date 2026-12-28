@@ -224,6 +224,8 @@ export type LeituraRastreador = {
   camposCan: number;
   /** Valores que a CAN trouxe (app do técnico). */
   valores?: ValorCan[];
+  /** Última posição de GPS, com a hora em `em` (app do técnico); null quando a plataforma não informa. */
+  gps?: { lat: number; lng: number; endereco: string | null; velocidade: number | null; em: string | null } | null;
 };
 
 export type LeituraCamera = { modelo: string | null; online: boolean; ultimaEm: string | null };
@@ -355,6 +357,22 @@ export function idsDoCadastro(...valores: Array<string | null | undefined>): str
     if (t && !out.some((x) => x.toUpperCase() === t.toUpperCase())) out.push(t);
   }
   return out;
+}
+
+/**
+ * Final do ID que o técnico pode digitar no lugar do número completo (J-R11/J-R12: "202608-00190-0065110" → "065110"):
+ * só dígitos, 6 ou mais. null quando o texto não serve como final.
+ */
+export function finalDoId(id: string | null | undefined): string | null {
+  const t = String(id ?? "").trim();
+  return /^\d{6,}$/.test(t) ? t : null;
+}
+
+/** Equipamento cujo ID completo (com traços) termina com o final digitado; dois ou mais IDs diferentes = repetido, sem escolher. */
+export function escolherPeloFinal<T extends { equipamento: string | null }>(linhas: T[], final: string): { achado: T | null; repetido: boolean } {
+  const certos = linhas.filter((l) => /-\d+$/.test(l.equipamento ?? "") && l.equipamento!.split("-").pop()!.endsWith(final));
+  const ids = new Set(certos.map((l) => l.equipamento));
+  return { achado: ids.size === 1 ? certos[0] : null, repetido: ids.size > 1 };
 }
 
 /** Modelos de câmera conhecidos (para achar a câmera da placa no GSystem). */

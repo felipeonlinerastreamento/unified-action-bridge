@@ -236,3 +236,39 @@ describe("valores da CAN para o app do técnico", () => {
     expect(achatar({ a: 1 }).get("a")).toBe(1);
   });
 });
+
+import { gpsDoRegistro } from "@/lib/rastreio";
+
+describe("posição de GPS para o app do técnico", () => {
+  test("a última posição da Systemsat leva as coordenadas do registro mais recente", () => {
+    const p = ultimaPosicao([
+      { EventDate: "2026-12-28T10:00:00", Latitude: -19.1, Longitude: -43.1 },
+      { EventDate: "2026-12-28T10:05:00", Latitude: "-19,75", Longitude: "-43,93", Address: "Rua A", Speed: 12 },
+    ]);
+    expect(p?.gps).toEqual({ lat: -19.75, lng: -43.93, endereco: "Rua A", velocidade: 12 });
+  });
+  test("campos um nível abaixo, sem coordenadas e 0,0 (sem sinal)", () => {
+    expect(gpsDoRegistro({ position: { latitude: -20, longitude: -44 } })).toEqual({ lat: -20, lng: -44, endereco: null, velocidade: null });
+    expect(gpsDoRegistro({ dhTracking: "28/12/2026 10:00:00" })).toBe(null);
+    expect(gpsDoRegistro({ lat: 0, lng: 0 })?.lat).toBe(0);
+  });
+});
+
+import { escolherPeloFinal, finalDoId } from "@/lib/teste-instalacao";
+
+describe("ID pelo final do número", () => {
+  const linhas = [{ equipamento: "202608-00190-0065110" }, { equipamento: "202411-00045-0000559" }, { equipamento: "865209072065110" }];
+  test("aceita 6 ou mais dígitos, só números", () => {
+    expect(finalDoId("065110")).toBe("065110");
+    expect(finalDoId("0065110")).toBe("0065110");
+    expect(finalDoId("65110")).toBe(null);
+    expect(finalDoId("CG065110")).toBe(null);
+  });
+  test("acha o J-R12 pelo final e ignora ID sem traço", () => {
+    expect(escolherPeloFinal(linhas, "065110")).toEqual({ achado: linhas[0], repetido: false });
+    expect(escolherPeloFinal(linhas, "999999")).toEqual({ achado: null, repetido: false });
+  });
+  test("final repetido não escolhe", () => {
+    expect(escolherPeloFinal([...linhas, { equipamento: "202609-00200-0065110" }], "065110")).toEqual({ achado: null, repetido: true });
+  });
+});
