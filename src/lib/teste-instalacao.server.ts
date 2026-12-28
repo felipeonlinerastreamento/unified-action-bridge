@@ -13,6 +13,7 @@ import {
   plataformaDoCadastro, variantesId, idsDoCadastro, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
+import { gpsDoRegistro } from "@/lib/rastreio";
 
 const db: any = supabaseAdmin;
 
@@ -194,6 +195,7 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     can: pos ? informacoesDosCampos(pos.campos) : [],
     camposCan: pos?.campos.length ?? 0,
     valores: pos ? valoresCan(pos.valores) : [],
+    gps: pos?.gps ? { ...pos.gps, em: pos.em ? new Date(pos.em).toISOString() : null } : null,
   };
 }
 
@@ -217,6 +219,7 @@ async function lerSystemsatPelaCentral(placa: string | null, ids: string[], stat
     can: null,
     camposCan: 0,
     placa: p.placa || undefined,
+    gps: p.lat !== null && p.lng !== null ? { lat: p.lat, lng: p.lng, endereco: p.endereco, velocidade: p.velocidade, em: p.ultimaPosicao ?? p.ultimaComunicacao } : null,
   };
 }
 
@@ -292,6 +295,7 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
     if (!ultimo || em >= ultimoEm) { ultimo = i; ultimoEm = em; }
   }
   const plano = achatar(ultimo);
+  const gps = gpsDoRegistro(ultimo);
   // CAN da Movias: blocos de telemetria/CAN/OBD e campos com nome de dado de motor (hodômetro, RPM, temperatura…).
   const camposCan = [...plano.keys()].filter((k) => (/telemetr|\bcan\b|canbus|obd/i.test(k) || (!!infoDoCampo(k) && !/^(dh|data|date|hora)/i.test(k))) && plano.get(k) !== null && plano.get(k) !== "");
   return {
@@ -302,6 +306,7 @@ async function lerMovias(c: NonNullable<ConfigTeste["movias"]>, serie: string | 
     can: camposCan.length ? informacoesDosCampos(camposCan) : null,
     camposCan: camposCan.length,
     valores: valoresCan(camposCan.map((k) => [k, plano.get(k)] as [string, unknown])),
+    gps: gps ? { ...gps, em: ultimoEm ? new Date(ultimoEm).toISOString() : null } : null,
   };
 }
 

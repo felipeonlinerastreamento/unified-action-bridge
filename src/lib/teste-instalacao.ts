@@ -224,6 +224,8 @@ export type LeituraRastreador = {
   camposCan: number;
   /** Valores que a CAN trouxe (app do técnico). */
   valores?: ValorCan[];
+  /** Última posição de GPS, com a hora em `em` (app do técnico); null quando a plataforma não informa. */
+  gps?: { lat: number; lng: number; endereco: string | null; velocidade: number | null; em: string | null } | null;
 };
 
 export type LeituraCamera = { modelo: string | null; online: boolean; ultimaEm: string | null };
