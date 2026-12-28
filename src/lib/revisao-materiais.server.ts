@@ -10,7 +10,7 @@ import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 import {
-  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoSala, pedidoRevisao, respostaManusDesde, salasMencionadas, type SalaConvidada, textoDaConversa, transcricaoConversa,
+  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoCurtoManus, pedidoSala, pedidoRevisao, respostaManusDesde, iasMencionadas, PROVEDORES, salasMencionadas, type RespostaRodada, type SalaConvidada, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
 
@@ -22,7 +22,13 @@ const RECURSO_MANUS = "revisao_materiais_manus";
 const RECURSO_SALA = "revisao_materiais_sala";
 
 export const CHAVES_REVISAO = ["OPENAI_API_KEY", "OPENAI_MODELO", "OPENROUTER_API_KEY", "MUSE_MODELO", "MUSE_URL", "MANUS_API_KEY", "MANUS_PERFIL"] as const;
-export const MODELO_OPENAI_PADRAO = "gpt-5";
+export const MODELO_OPENAI_PADRAO = "gpt-6.2-sol";
+/** Modelos que a OpenAI desligou: se a configuração ainda tiver um deles, usa o padrão atual. */
+const MODELOS_OPENAI_DESLIGADOS = new Set(["gpt-5", "gpt-5-2025-08-07"]);
+export function modeloOpenAi(m: string | null | undefined): string {
+  const x = String(m ?? "").trim();
+  return !x || MODELOS_OPENAI_DESLIGADOS.has(x) ? MODELO_OPENAI_PADRAO : x;
+}
 export const MODELO_MUSE_PADRAO = "meta/muse-spark-1.3";
 export const PERFIL_MANUS_PADRAO = "standard";
 export const PERFIS_MANUS = ["lite", "standard", "max"] as const;
@@ -49,7 +55,7 @@ export async function configRevisao(): Promise<ConfigRevisao> {
   const v = (k: string) => amb[k] || salvo[k] || "";
   const origem = (k: string) => (amb[k] ? "ambiente" : "integracoes") as "ambiente" | "integracoes";
   const cfg: ConfigRevisao = {
-    openai: v("OPENAI_API_KEY") ? { chave: v("OPENAI_API_KEY"), modelo: v("OPENAI_MODELO") || MODELO_OPENAI_PADRAO, origem: origem("OPENAI_API_KEY") } : null,
+    openai: v("OPENAI_API_KEY") ? { chave: v("OPENAI_API_KEY"), modelo: modeloOpenAi(v("OPENAI_MODELO")), origem: origem("OPENAI_API_KEY") } : null,
     // A chave do Muse pode ser da OpenRouter ("sk-or-…") ou da própria Meta ("LLM_…"): destinoMuse escolhe o endereço.
     muse: v("OPENROUTER_API_KEY") ? { chave: v("OPENROUTER_API_KEY"), origem: origem("OPENROUTER_API_KEY"), ...destinoMuse(v("OPENROUTER_API_KEY"), v("MUSE_MODELO") || MODELO_MUSE_PADRAO, v("MUSE_URL") || undefined) } : null,
     manus: v("MANUS_API_KEY") ? { chave: v("MANUS_API_KEY"), perfil: v("MANUS_PERFIL") || PERFIL_MANUS_PADRAO, origem: origem("MANUS_API_KEY") } : null,
@@ -457,9 +463,13 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
   const sala: SalaContexto = { nome: conv.revisao_salas?.nome ?? "Sala", descricao: conv.revisao_salas?.descricao ?? "", contextoGeral: await contextoGeralDaEmpresa() };
   const cfg = await configRevisao();
   const disponiveis = provedoresDisponiveis(cfg);
-  const iniciadas = pedidas.filter((p) => disponiveis.includes(p));
-  const semChave = pedidas.filter((p) => !disponiveis.includes(p));
+  // @manus, @muse…: só as IAs marcadas respondem; @todos: todas.
+  const marcadas = iasMencionadas(msg.texto ?? "");
+  const quem = marcadas ? marcadas.ias : pedidas;
+  const iniciadas = quem.filter((p) => disponiveis.includes(p));
+  const semChave = quem.filter((p) => !disponiveis.includes(p));
   if (!iniciadas.length) return { iniciadas, semChave };
+  const chamadas = marcadas && !marcadas.todos ? iniciadas : undefined;
 
   // @sala: o especialista da outra sala entra nesta resposta com a descrição e a memória dela.
   const { data: todasSalas } = await db.from("revisao_salas").select("id, nome, descricao, arquivada, geral");
@@ -499,9 +509,14 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
       return;
     }
     const video = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
-    await Promise.allSettled(iniciadas.map(async (p) => {
+    // Uma de cada vez, na ordem Claude → ChatGPT → Muse → Manus: cada uma lê o que as anteriores responderam
+    // a esta mensagem, para não repetir nem contradizer; a última fecha com a recomendação final.
+    const ordem = PROVEDORES.filter((p) => iniciadas.includes(p));
+    const rodada: RespostaRodada[] = [];
+    for (const [i, p] of ordem.entries()) {
+      const ultima = ordem.length > 1 && i === ordem.length - 1;
       const recebeVideo = (p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus";
-      const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes, convidadas, outrasSalas });
+      const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes, convidadas, outrasSalas, chamadas, rodada: [...rodada], ultima });
       const nota = video ? `\n${notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true })}` : "";
       const pedido = `${instr}${nota}\n\nConversa até agora:\n${transcricao}`;
       let s: Saida;
@@ -511,7 +526,8 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
           : p === "muse" ? await chamarCompletions({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video && cfg.muse!.recebeVideo ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos)
           : await (async () => {
             const extras = video ? [await videoParaManus(cfg.manus!.chave, video, msg.anexo_nome || "video.mp4")].filter(Boolean) : [];
-            if (conv.manus_task_id) return mensagemManus(cfg.manus!.chave, conv.manus_task_id, pedido, arquivos, extras);
+            // A tarefa do Manus já tem o contexto e as orientações: a mensagem seguinte vai curta (o Manus recusa acima de ~5 mil tokens).
+            if (conv.manus_task_id) return mensagemManus(cfg.manus!.chave, conv.manus_task_id, pedidoCurtoManus({ transcricao, convidadas, chamadas, nota, temAnexoNovo: !!arquivos.length, rodada: [...rodada], ultima }), arquivos, extras);
             const r = await criarTarefaManus(cfg.manus!.chave, cfg.manus!.perfil, `${sala.nome} — ${conv.titulo}`, pedido, arquivos, false, extras);
             if (r.ok && r.externoId) await db.from("revisao_salas_conversas").update({ manus_task_id: r.externoId }).eq("id", conversaId);
             return r;
@@ -520,7 +536,8 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
         s = { ok: false, texto: "", modelo: "", custo: null, erro: erroDe(e, p) };
       }
       await gravarMensagem(linha.get(p)?.id, s, p === "manus");
-    }));
+      if (s.ok && s.texto.trim()) rodada.push({ provedor: p, texto: s.texto });
+    }
   })().catch((e) => console.error("[revisao] sala", e));
 
   return { iniciadas, semChave };

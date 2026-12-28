@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { apelidoSala } from "@/lib/revisao-materiais";
+import { APELIDOS_IA, apelidoSala, iasMencionadas } from "@/lib/revisao-materiais";
 import { atualizarRevisaoFn, atualizarSalaFn, responderConversaFn, responderSalaFn } from "@/lib/revisao-materiais.functions";
 import { caminhoArquivo, ehVideo, erroArquivo, NOME_PROVEDOR, PROVEDORES, situacaoResposta, type Provedor, type StatusResposta } from "@/lib/revisao-materiais";
 import { copiaParaIa } from "@/components/revisao-materiais/arquivo";
@@ -139,7 +139,10 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
 
   const enviar = async () => {
     const t = texto.trim();
-    const ias = escolhidas.filter((p) => disponiveis.includes(p)) as Provedor[];
+    // @manus, @muse…: só as marcadas respondem; @todos: todas as que têm chave.
+    const marcadas = iasMencionadas(t);
+    const ias = (marcadas ? marcadas.ias : escolhidas).filter((p) => disponiveis.includes(p)) as Provedor[];
+    if (marcadas && !ias.length) { toast.error("A IA marcada com @ está sem chave configurada."); return; }
     if ((!t && !anexo) || !ias.length) return;
     setEnviando(true);
     const enviados: string[] = [];
@@ -239,18 +242,25 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
             </div>
           )}
           {(() => {
-            // @sala: ao digitar "@" mostra as salas para chamar o especialista dela.
-            const m = (salasMencao ?? []).length ? /(?:^|\s)@([\p{L}\p{N}_-]*)$/u.exec(texto) : null;
+            // "@": mostra quem pode ser chamado — @todos, cada IA (só ela responde) e as salas (especialista).
+            const m = /(?:^|\s)@([\p{L}\p{N}_-]*)$/u.exec(texto);
             if (!m) return null;
             const parte = apelidoSala(m[1]).replace(/-/g, "");
-            const opcoes = (salasMencao ?? []).filter((s) => !parte || apelidoSala(s.nome).replace(/-/g, "").includes(parte)).slice(0, 8);
-            if (!opcoes.length) return null;
+            const casa = (a: string) => !parte || a.replace(/-/g, "").includes(parte);
+            const ias = ["todos", ...disponiveis.map((p) => APELIDOS_IA[p as Provedor]?.[0]).filter(Boolean) as string[]].filter(casa);
+            const salas = (salasMencao ?? []).filter((s) => casa(apelidoSala(s.nome))).slice(0, 8);
+            if (!ias.length && !salas.length) return null;
+            const completar = (a: string) => setTexto(texto.slice(0, texto.length - m[1].length) + a + " ");
             return (
               <div className="flex flex-wrap items-center gap-1 text-xs">
-                <span className="text-muted-foreground">Chamar especialista:</span>
-                {opcoes.map((s) => (
-                  <button key={s.id} type="button" className="rounded-full border px-2 py-0.5 hover:bg-muted"
-                    onClick={() => setTexto(texto.slice(0, texto.length - m[1].length) + apelidoSala(s.nome) + " ")}>@{apelidoSala(s.nome)}</button>
+                {ias.length > 0 && <span className="text-muted-foreground">Quem responde:</span>}
+                {ias.map((a) => (
+                  <button key={a} type="button" className="rounded-full border border-primary/40 px-2 py-0.5 hover:bg-muted" onClick={() => completar(a)}
+                    title={a === "todos" ? "Todas as IAs respondem, uma de cada vez" : "Só esta IA responde"}>@{a}</button>
+                ))}
+                {salas.length > 0 && <span className="ml-2 text-muted-foreground">Chamar especialista:</span>}
+                {salas.map((s) => (
+                  <button key={s.id} type="button" className="rounded-full border px-2 py-0.5 hover:bg-muted" onClick={() => completar(apelidoSala(s.nome))}>@{apelidoSala(s.nome)}</button>
                 ))}
               </div>
             );
@@ -260,7 +270,7 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
               <input type="file" className="hidden" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/webm,video/quicktime" onChange={(e) => { escolherAnexo(e.target.files?.[0]); e.target.value = ""; }} />
               <Paperclip className="h-4 w-4" />
             </label>
-            <Textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={8000} placeholder={(salasMencao ?? []).length ? "Escreva para as IAs… Use @ para chamar o especialista de outra sala (Enter envia, Shift+Enter quebra linha)" : "Escreva para as IAs… (Enter envia, Shift+Enter quebra linha)"}
+            <Textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={8000} placeholder={(salasMencao ?? []).length ? "Escreva para as IAs… @manus: só ele responde · @todos: todas · @sala: especialista (Enter envia)" : "Escreva para as IAs… @manus: só ele responde · @todos: todas (Enter envia)"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
               onPaste={(e) => { const f = e.clipboardData.files?.[0]; if (f) { e.preventDefault(); escolherAnexo(f); } }} />
             <Button onClick={enviar} disabled={enviando || (!texto.trim() && !anexo) || !escolhidas.some((p) => disponiveis.includes(p))}>

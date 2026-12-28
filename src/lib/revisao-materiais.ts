@@ -428,7 +428,7 @@ export function apelidoSala(nome: string): string {
  * arquivadas ficam de fora. E-mails (a@b.com) não contam.
  */
 export function salasMencionadas<S extends { id: string; nome: string; arquivada?: boolean }>(texto: string, salas: S[], salaAtual?: string | null): S[] {
-  const tokens = [...String(texto ?? "").matchAll(/(?:^|[^\w@.])@([\p{L}\p{N}][\p{L}\p{N}_-]{1,60})/gu)].map((m) => apelidoSala(m[1]));
+  const tokens = tokensArroba(texto).filter((t) => !ehApelidoDeIa(t));
   const ativas = salas.filter((s) => !s.arquivada && s.id !== salaAtual);
   const achadas: S[] = [];
   for (const t of tokens) {
@@ -441,6 +441,35 @@ export function salasMencionadas<S extends { id: string; nome: string; arquivada
     if (parcial.length === 1 && !achadas.some((x) => x.id === parcial[0].id)) achadas.push(parcial[0]);
   }
   return achadas.slice(0, 3);
+}
+
+/** Apelidos das IAs para chamar com @ (só elas respondem); @todos chama todas. */
+export const APELIDOS_IA: Record<Provedor, string[]> = {
+  claude: ["claude"],
+  chatgpt: ["chatgpt", "gpt", "openai"],
+  muse: ["muse", "meta"],
+  manus: ["manus"],
+};
+export const APELIDOS_TODOS = ["todos", "todas", "all", "geral"];
+
+function tokensArroba(texto: string): string[] {
+  return [...String(texto ?? "").matchAll(/(?:^|[^\w@.])@([\p{L}\p{N}][\p{L}\p{N}_-]{1,60})/gu)].map((m) => apelidoSala(m[1]));
+}
+
+/**
+ * IAs marcadas com @ na mensagem: "@manus" → só o Manus responde; "@todos" → todas.
+ * Sem marcação de IA: null (vale a escolha da tela).
+ */
+export function iasMencionadas(texto: string): { todos: boolean; ias: Provedor[] } | null {
+  const tokens = tokensArroba(texto);
+  if (tokens.some((t) => APELIDOS_TODOS.includes(t))) return { todos: true, ias: [...PROVEDORES] };
+  const ias = PROVEDORES.filter((p) => tokens.some((t) => APELIDOS_IA[p].includes(t.replace(/-/g, ""))));
+  return ias.length ? { todos: false, ias } : null;
+}
+
+function ehApelidoDeIa(t: string): boolean {
+  const j = t.replace(/-/g, "");
+  return APELIDOS_TODOS.includes(j) || PROVEDORES.some((p) => APELIDOS_IA[p].includes(j));
 }
 
 export type SalaConvidada = { nome: string; descricao?: string | null; pendencias?: PendenciaConversa[] };
@@ -456,6 +485,40 @@ export function blocoConvidados(convidadas: SalaConvidada[]): string {
   return `\nEspecialistas chamados nesta mensagem (a equipe usou @): responda também como especialista de cada sala abaixo, seguindo a descrição dela, e comece essa parte com "Como especialista de <sala>:".\n${partes.join("\n")}\n`;
 }
 
+export type RespostaRodada = { provedor: Provedor; texto: string };
+
+/** Até quanto texto de cada resposta anterior da rodada vai para a próxima IA. */
+const MAX_RESPOSTA_RODADA = 3_500;
+
+/**
+ * As IAs falam uma de cada vez. Cada uma recebe o que as anteriores já responderam a esta mensagem,
+ * para não repetir nem contradizer sem dizer por quê; a última fecha com uma recomendação única.
+ */
+export function blocoRodada(rodada: RespostaRodada[], ultima: boolean): string {
+  const r = rodada.filter((x) => String(x.texto ?? "").trim());
+  if (!r.length) return "";
+  const partes = r.map((x) => {
+    const t = String(x.texto).trim();
+    return `--- ${NOME_PROVEDOR[x.provedor]} já respondeu:\n${t.length > MAX_RESPOSTA_RODADA ? `${t.slice(0, MAX_RESPOSTA_RODADA)}…` : t}`;
+  });
+  return `\nVocês falam um de cada vez. Respostas já dadas a esta mesma mensagem:\n${partes.join("\n")}\n
+Regras para não conflitar:
+- Não repita o que já foi dito. Se concordar, diga em uma linha ("Concordo com o ${NOME_PROVEDOR[r[0].provedor]} em…").
+- Acrescente só o que falta ou o que você vê de diferente.
+- Se discordar de algo, diga de quem, o quê e por quê, com o dado que sustenta. Não mude números já ditos sem explicar a fonte.
+${ultima ? "- Você é o último a falar: termine com \"Recomendação final\" juntando o que ficou combinado em uma só resposta (o que fazer, quem, prazo) e o que ainda está em aberto.\n" : ""}`;
+}
+
+/** Mensagem curta para a tarefa do Manus que já existe (ela já tem o contexto e as orientações). */
+export function pedidoCurtoManus(p: { transcricao: string; convidadas?: SalaConvidada[]; chamadas?: Provedor[]; rodada?: RespostaRodada[]; ultima?: boolean; nota?: string; temAnexoNovo?: boolean }): string {
+  const ultimas = String(p.transcricao ?? "").slice(-4_000);
+  const convidadas = blocoConvidados(p.convidadas ?? []).slice(0, 3_000);
+  return `Nova mensagem nesta conversa. Siga as orientações e o contexto que você já recebeu nesta tarefa e responda em texto simples, em português do Brasil.
+${(p.chamadas ?? []).length ? `A equipe chamou com @ só: ${(p.chamadas ?? []).map((x) => NOME_PROVEDOR[x]).join(", ")}. Responda agora.\n` : ""}${convidadas}${blocoRodada(p.rodada ?? [], !!p.ultima)}${p.temAnexoNovo ? "A equipe anexou um arquivo nesta mensagem: analise-o.\n" : ""}${p.nota ?? ""}
+Últimas mensagens:
+${ultimas}`;
+}
+
 /** Instruções para uma IA responder numa conversa de sala (sem arte fixa: só o que a equipe anexar). */
 export function pedidoSala(p: {
   provedor: Provedor;
@@ -467,6 +530,12 @@ export function pedidoSala(p: {
   revisoes?: { titulo: string; nota: number | null; problemas: number }[];
   convidadas?: SalaConvidada[];
   outrasSalas?: string[];
+  /** IAs chamadas com @ nesta mensagem (só elas respondem). */
+  chamadas?: Provedor[];
+  /** Respostas que as outras IAs já deram a esta mesma mensagem (elas falam uma de cada vez). */
+  rodada?: RespostaRodada[];
+  /** Esta IA é a última a falar nesta rodada (fecha com a recomendação única). */
+  ultima?: boolean;
 }): string {
   const outros = p.participantes.filter((x) => x !== p.provedor).map((x) => NOME_PROVEDOR[x]);
   const pend = textoPendencias(p.pendencias);
@@ -474,6 +543,7 @@ export function pedidoSala(p: {
   return `Você é ${NOME_PROVEDOR[p.provedor]} e participa da conversa "${p.conversa.trim()}" com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""}, dentro de uma sala de trabalho.
 ${blocoSala(p.sala)}
 ${pend ? `\nMemória da sala — ${pend}\n` : ""}${revs.length ? `\nMateriais já revisados nesta sala: ${revs.map((r) => `"${r.titulo}" (${r.nota != null ? `nota ${r.nota}, ` : ""}${r.problemas} problema(s))`).join("; ")}.\n` : ""}${blocoConvidados(p.convidadas ?? [])}${(p.outrasSalas ?? []).length ? `\nOutras salas da empresa (a equipe pode chamar com @): ${(p.outrasSalas ?? []).map((n) => `@${apelidoSala(n)}`).join(", ")}. Se a pergunta for de outro setor, sugira chamar a sala certa.\n` : ""}
+${blocoRodada(p.rodada ?? [], !!p.ultima)}${(p.chamadas ?? []).length ? `\nNesta mensagem a equipe chamou com @ só: ${(p.chamadas ?? []).map((x) => NOME_PROVEDOR[x]).join(", ")}. Você foi chamado: responda agora, sem esperar as outras IAs.\n` : ""}
 Como responder:
 - Responda à última mensagem da equipe, em português do Brasil, seguindo a descrição da sala e o que já foi dito nesta conversa.
 - Seja direto; use listas quando ajudar. Pode concordar ou discordar das outras IAs pelo nome. Não invente dados.
