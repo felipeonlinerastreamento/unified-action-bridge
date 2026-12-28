@@ -22,7 +22,7 @@ function posicaoYuv(raw: Record<string, unknown>): PosicaoRastreio {
   if (!p.ultimaComunicacao) {
     for (const [k, v] of achatar(raw)) {
       if (/last|ultim/i.test(k) && /heart|comm|posit|signal|update|gps/i.test(k)) {
-        const d = lerData(v);
+        const d = lerData(v, "Z"); // YUV: UTC sem "Z"
         if (d) { p.ultimaComunicacao = d; break; }
       }
     }

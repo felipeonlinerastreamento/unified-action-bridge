@@ -13,6 +13,7 @@ import {
   plataformaDoCadastro, variantesId, idsDoCadastro, type LeituraCamera, type LeituraRastreador, type ResultadoTeste,
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
+import { lerData } from "@/lib/rastreio";
 
 const db: any = supabaseAdmin;
 
@@ -234,7 +235,8 @@ async function dispositivosYuv(token: string, busca: string): Promise<Dispositiv
   return lista.map((d) => {
     const plano = achatar(d);
     let ultima: string | null = null;
-    for (const [k, v] of plano) if (/last|ultim/i.test(k) && /heart|comm|posit|signal|update|gps/i.test(k) && typeof v === "string" && Date.parse(v)) { ultima = v; break; }
+    // A YUV manda a data em UTC sem o "Z"; o servidor roda no horário de Brasília, então lê com fuso explícito.
+    for (const [k, v] of plano) if (/last|ultim/i.test(k) && /heart|comm|posit|signal|update|gps/i.test(k) && typeof v === "string") { ultima = lerData(v, "Z"); if (ultima) break; }
     return {
       imei: String(d?.deviceImei ?? "").trim(),
       placa: `${String(d?.assetIdentifier ?? "")} ${String(d?.assetPrefix ?? "")}`.trim(),
