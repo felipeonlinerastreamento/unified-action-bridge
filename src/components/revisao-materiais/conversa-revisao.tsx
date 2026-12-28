@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { apelidoSala } from "@/lib/revisao-materiais";
 import { atualizarRevisaoFn, atualizarSalaFn, responderConversaFn, responderSalaFn } from "@/lib/revisao-materiais.functions";
 import { caminhoArquivo, ehVideo, erroArquivo, NOME_PROVEDOR, PROVEDORES, situacaoResposta, type Provedor, type StatusResposta } from "@/lib/revisao-materiais";
 import { copiaParaIa } from "@/components/revisao-materiais/arquivo";
@@ -73,9 +74,11 @@ function Anexo({ m }: { m: Mensagem }) {
 }
 
 /** Conversa da equipe com as IAs sobre a peça, com anexo, e a lista de pendências ao lado. */
-export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, aoMudarPendencias, tituloPendencias, vazio }: {
+export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, aoMudarPendencias, tituloPendencias, vazio, salasMencao }: {
   alvo: AlvoConversa; disponiveis: string[]; participantes: string[]; pendencias: Pendencia[]; aoMudarPendencias: () => void;
   tituloPendencias?: string; vazio?: string;
+  /** Outras salas que dá para chamar com @ nesta conversa. */
+  salasMencao?: { id: string; nome: string }[];
 }) {
   const responderRev = useServerFn(responderConversaFn);
   const responderSala = useServerFn(responderSalaFn);
@@ -235,12 +238,29 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
               <button type="button" onClick={() => setAnexo(null)} title="Tirar o anexo"><X className="h-3.5 w-3.5" /></button>
             </div>
           )}
+          {(() => {
+            // @sala: ao digitar "@" mostra as salas para chamar o especialista dela.
+            const m = (salasMencao ?? []).length ? /(?:^|\s)@([\p{L}\p{N}_-]*)$/u.exec(texto) : null;
+            if (!m) return null;
+            const parte = apelidoSala(m[1]).replace(/-/g, "");
+            const opcoes = (salasMencao ?? []).filter((s) => !parte || apelidoSala(s.nome).replace(/-/g, "").includes(parte)).slice(0, 8);
+            if (!opcoes.length) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-1 text-xs">
+                <span className="text-muted-foreground">Chamar especialista:</span>
+                {opcoes.map((s) => (
+                  <button key={s.id} type="button" className="rounded-full border px-2 py-0.5 hover:bg-muted"
+                    onClick={() => setTexto(texto.slice(0, texto.length - m[1].length) + apelidoSala(s.nome) + " ")}>@{apelidoSala(s.nome)}</button>
+                ))}
+              </div>
+            );
+          })()}
           <div className="flex items-end gap-2">
             <label className="shrink-0 cursor-pointer rounded-md border p-2 hover:bg-muted" title="Anexar imagem, PDF ou vídeo (ex.: a versão corrigida)">
               <input type="file" className="hidden" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/webm,video/quicktime" onChange={(e) => { escolherAnexo(e.target.files?.[0]); e.target.value = ""; }} />
               <Paperclip className="h-4 w-4" />
             </label>
-            <Textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={8000} placeholder="Escreva para as IAs… (Enter envia, Shift+Enter quebra linha)"
+            <Textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={8000} placeholder={(salasMencao ?? []).length ? "Escreva para as IAs… Use @ para chamar o especialista de outra sala (Enter envia, Shift+Enter quebra linha)" : "Escreva para as IAs… (Enter envia, Shift+Enter quebra linha)"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
               onPaste={(e) => { const f = e.clipboardData.files?.[0]; if (f) { e.preventDefault(); escolherAnexo(f); } }} />
             <Button onClick={enviar} disabled={enviando || (!texto.trim() && !anexo) || !escolhidas.some((p) => disponiveis.includes(p))}>

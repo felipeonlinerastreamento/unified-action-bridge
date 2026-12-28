@@ -10,7 +10,7 @@ import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 import {
-  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoSala, pedidoRevisao, respostaManusDesde, textoDaConversa, transcricaoConversa,
+  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoSala, pedidoRevisao, respostaManusDesde, salasMencionadas, type SalaConvidada, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
 
@@ -450,7 +450,7 @@ async function conferirRespostasManus(dono: { coluna: "revisao_id" | "conversa_i
  */
 export async function responderSala(conversaId: string, mensagemId: string, pedidas: Provedor[]): Promise<{ iniciadas: Provedor[]; semChave: Provedor[] }> {
   const [{ data: conv }, { data: msg }] = await Promise.all([
-    db.from("revisao_salas_conversas").select("*, revisao_salas(nome, descricao)").eq("id", conversaId).maybeSingle(),
+    db.from("revisao_salas_conversas").select("*, revisao_salas(nome, descricao, geral)").eq("id", conversaId).maybeSingle(),
     db.from("revisao_materiais_mensagens").select("*").eq("id", mensagemId).eq("conversa_id", conversaId).maybeSingle(),
   ]);
   if (!conv || !msg || msg.autor !== "pessoa") throw new Error("Mensagem não encontrada.");
@@ -460,6 +460,18 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
   const iniciadas = pedidas.filter((p) => disponiveis.includes(p));
   const semChave = pedidas.filter((p) => !disponiveis.includes(p));
   if (!iniciadas.length) return { iniciadas, semChave };
+
+  // @sala: o especialista da outra sala entra nesta resposta com a descrição e a memória dela.
+  const { data: todasSalas } = await db.from("revisao_salas").select("id, nome, descricao, arquivada, geral");
+  const salasNormais = ((todasSalas ?? []) as any[]).filter((s) => !s.geral);
+  const citadas = salasMencionadas(msg.texto ?? "", salasNormais, conv.sala_id);
+  const convidadas: SalaConvidada[] = [];
+  for (const c of citadas) {
+    const { data: pc } = await db.from("revisao_materiais_pendencias").select("texto, status, categoria, conferido_nome").eq("sala_id", c.id).order("created_at");
+    convidadas.push({ nome: c.nome, descricao: c.descricao, pendencias: (pc ?? []) as PendenciaConversa[] });
+  }
+  if (citadas.length) await db.from("revisao_materiais_mensagens").update({ salas_mencionadas: citadas.map((c) => c.nome) }).eq("id", mensagemId);
+  const outrasSalas = salasNormais.filter((s) => !s.arquivada && s.id !== conv.sala_id).map((s) => s.nome as string);
 
   const [{ data: mensagens }, { data: pendencias }, { data: revisoes }] = await Promise.all([
     db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, status, created_at").eq("conversa_id", conversaId).lte("created_at", msg.created_at).order("created_at"),
@@ -489,7 +501,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
     const video = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
     await Promise.allSettled(iniciadas.map(async (p) => {
       const recebeVideo = (p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus";
-      const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes });
+      const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes, convidadas, outrasSalas });
       const nota = video ? `\n${notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true })}` : "";
       const pedido = `${instr}${nota}\n\nConversa até agora:\n${transcricao}`;
       let s: Saida;

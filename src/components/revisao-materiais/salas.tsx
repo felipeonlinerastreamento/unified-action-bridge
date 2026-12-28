@@ -18,7 +18,7 @@ import { notaMedia } from "@/lib/revisao-materiais";
 const db = supabase as any;
 const dataCurta = (v: string) => new Date(v).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-export type Sala = { id: string; nome: string; descricao: string; arquivada: boolean; created_by: string | null; autor_nome: string | null; created_at: string; updated_at: string };
+export type Sala = { id: string; nome: string; descricao: string; arquivada: boolean; geral?: boolean; created_by: string | null; autor_nome: string | null; created_at: string; updated_at: string };
 type Conversa = { id: string; sala_id: string; titulo: string; autor_nome: string | null; created_by: string | null; created_at: string; updated_at: string };
 
 /** Anexos de uma conversa de sala ficam em salas/<sala>/<conversa>/. */
@@ -55,7 +55,7 @@ export function SalasRevisao({ disponiveis, gestor, aoAbrirRevisao, aoNovaRevisa
   const [verArquivadas, setVerArquivadas] = useState(false);
   const [selecionada, setSelecionada] = useState<string | null>(null);
   const [nova, setNova] = useState(false);
-  const lista = (salas.data ?? []).filter((s) => verArquivadas || !s.arquivada);
+  const lista = (salas.data ?? []).filter((s) => !s.geral && (verArquivadas || !s.arquivada));
   const sala = (salas.data ?? []).find((s) => s.id === selecionada) ?? null;
   useEffect(() => { if (!selecionada && lista.length) setSelecionada(lista[0].id); }, [lista, selecionada]);
 
@@ -130,10 +130,12 @@ function EditarSala({ aberta, sala, aoFechar, aoSalvar }: { aberta: boolean; sal
   );
 }
 
-function SalaAberta({ sala, disponiveis, podeEditar, aoMudar, aoApagar, aoAbrirRevisao, aoNovaRevisao }: {
+export function SalaAberta({ sala, disponiveis, podeEditar, aoMudar, aoApagar, aoAbrirRevisao, aoNovaRevisao }: {
   sala: Sala; disponiveis: string[]; podeEditar: boolean; aoMudar: () => void; aoApagar: () => void;
   aoAbrirRevisao: (id: string) => void; aoNovaRevisao: (salaId: string) => void;
 }) {
+  const todas = useSalas();
+  const salasMencao = (todas.data ?? []).filter((s) => !s.geral && !s.arquivada && s.id !== sala.id).map((s) => ({ id: s.id, nome: s.nome }));
   const [editar, setEditar] = useState(false);
   const [aba, setAba] = useState<"conversas" | "revisoes">("conversas");
   const [conversaId, setConversaId] = useState<string | null>(null);
@@ -203,7 +205,10 @@ function SalaAberta({ sala, disponiveis, podeEditar, aoMudar, aoApagar, aoAbrirR
           <h2 className="text-lg font-semibold flex items-center gap-1"><FolderKanban className="h-4 w-4" />{sala.nome}</h2>
           {sala.arquivada && <Badge variant="outline">arquivada</Badge>}
           <span className="text-xs text-muted-foreground">criada por {sala.autor_nome || "—"}</span>
-          {podeEditar && (
+          {podeEditar && sala.geral && (
+            <div className="ml-auto"><Button size="sm" variant="outline" onClick={() => setEditar(true)}><Pencil className="h-3.5 w-3.5 mr-1" />Editar orientação</Button></div>
+          )}
+          {podeEditar && !sala.geral && (
             <div className="ml-auto flex gap-1">
               <Button size="sm" variant="outline" onClick={() => setEditar(true)}><Pencil className="h-3.5 w-3.5 mr-1" />Editar</Button>
               <Button size="sm" variant="ghost" onClick={arquivar} title={sala.arquivada ? "Reabrir" : "Arquivar"}>{sala.arquivada ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}</Button>
@@ -214,10 +219,10 @@ function SalaAberta({ sala, disponiveis, podeEditar, aoMudar, aoApagar, aoAbrirR
         <p className="text-sm whitespace-pre-wrap text-muted-foreground">{sala.descricao || "Sem descrição. Edite a sala para dizer às IAs o objetivo, o público e o tom deste projeto."}</p>
       </div>
 
-      <div className="flex gap-2">
+      {!sala.geral && <div className="flex gap-2">
         <Button size="sm" variant={aba === "conversas" ? "default" : "outline"} onClick={() => setAba("conversas")}><MessagesSquare className="h-4 w-4 mr-1" />Conversas ({lista.length})</Button>
         <Button size="sm" variant={aba === "revisoes" ? "default" : "outline"} onClick={() => setAba("revisoes")}><ScanEye className="h-4 w-4 mr-1" />Revisões da sala ({revisoes.data?.length ?? 0})</Button>
-      </div>
+      </div>}
 
       {aba === "conversas" ? (
         <div className="grid gap-3 xl:grid-cols-[220px_1fr]">
@@ -240,7 +245,7 @@ function SalaAberta({ sala, disponiveis, podeEditar, aoMudar, aoApagar, aoAbrirR
           </div>
           {conversa ? (
             <ConversaRevisao key={conversa.id} alvo={{ tipo: "sala", conversaId: conversa.id, salaId: sala.id }} disponiveis={disponiveis} participantes={participantes}
-              pendencias={pend.data ?? []} aoMudarPendencias={() => pend.refetch()} tituloPendencias="Memória da sala (pendências)"
+              pendencias={pend.data ?? []} aoMudarPendencias={() => pend.refetch()} tituloPendencias="Memória da sala (pendências)" salasMencao={salasMencao}
               vazio={`Converse com as IAs sobre "${conversa.titulo}". Todas seguem a descrição da sala "${sala.nome}", lembram as pendências da sala e veem o que as outras responderam. Anexe imagem, PDF ou vídeo quando precisar.`} />
           ) : <p className="text-sm text-muted-foreground">Abra uma conversa ao lado.</p>}
         </div>
