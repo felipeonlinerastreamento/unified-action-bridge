@@ -1,7 +1,7 @@
 import { describe, it as test } from "node:test";
 import { strict as assert } from "node:assert";
 import {
-  alternarInformacao, caminhoAnexo, catalogosDoEquipamento, descricaoMaquina, hojeSaoPaulo, informacoesTexto,
+  alternarInformacao, caminhoAnexo, catalogoDoApp, catalogoExistente, catalogosDoEquipamento, erroArquivoApp, descricaoMaquina, hojeSaoPaulo, informacoesTexto,
   limparTextos, resumoCan, rotuloTipo, tamanhoTexto, validarCatalogo, validarRegistro, type RegistroInstalacao,
 } from "./instalacao";
 
@@ -125,6 +125,22 @@ describe("Instalação — busca com sugestões", () => {
     assert.equal(buscarComSugestoes(itens, "  ", campos).exatos.length, 5);
     assert.equal(buscarComSugestoes(itens, "Scania", campos).sugestoes.length, 0);
   });
+  test("Corolla 2020 sem catálogo: Corolla de outro ano primeiro, depois outros Toyota; nada de outra marca", () => {
+    const carros = [
+      { id: "c19", marca: "Toyota", modelo: "Corolla 2019" }, { id: "c", marca: "Toyota", modelo: "Corolla" },
+      { id: "y", marca: "Toyota", modelo: "Yaris" }, { id: "h", marca: "Toyota", modelo: "Hilux" },
+      { id: "t", marca: "VW", modelo: "Tector 24.420 2014" }, { id: "f", marca: "Fiat", modelo: "Strada" },
+    ];
+    const r = buscarComSugestoes(carros, "corolla 2020", campos);
+    assert.equal(r.exatos.length, 0);
+    assert.deepEqual(r.sugestoes.map((s) => s.item.id), ["c19", "c", "y", "h"]);
+    assert.equal(r.sugestoes[0].motivo, "Mesmo modelo, ano 2019");
+    assert.equal(r.sugestoes[1].motivo, "Mesmo modelo (sem ano no catálogo)");
+    assert.equal(r.sugestoes[2].motivo, "Outro modelo da Toyota");
+    const r2 = buscarComSugestoes(carros, "Corolla", campos);
+    assert.deepEqual(r2.exatos.map((i) => i.id), ["c19", "c"]);
+    assert.deepEqual(r2.relacionados.map((s) => s.item.id), ["y", "h"]);
+  });
   test("termos da busca", () => {
     assert.deepEqual(termosBusca("Caterpillar 320-D"), ["caterpillar", "320", "d"]);
   });
@@ -190,5 +206,37 @@ describe("Instalação — catálogos do Google Drive", () => {
     const r2 = buscarComSugestoes(itens, "Caterpillar 315", (i) => ({ marca: i.marca, modelo: i.modelo }));
     assert.equal(r2.sugestoes[0].item.modelo, "313");
     assert.equal(r2.sugestoes[0].item.marca, "CAT");
+  });
+});
+
+describe("catálogo enviado pelo app do técnico", () => {
+  test("aceita foto, vídeo e PDF de até 100 MB", () => {
+    assert.equal(erroArquivoApp("image/jpeg", 1000), null);
+    assert.equal(erroArquivoApp("video/mp4", 50 * 1024 * 1024), null);
+    assert.equal(erroArquivoApp("application/pdf", 10), null);
+    assert.match(erroArquivoApp("application/zip", 10) ?? "", /foto, vídeo ou PDF/);
+    assert.match(erroArquivoApp("video/mp4", 101 * 1024 * 1024) ?? "", /100 MB/);
+    assert.match(erroArquivoApp("image/png", 0) ?? "", /vazio/);
+  });
+  test("envio do mesmo modelo entra no catálogo que já existe (CAT = Caterpillar, sem diferenciar espaço)", () => {
+    const lista = [
+      { id: "1", tipo: "veiculo" as const, maquina_marca: "CAT", maquina_modelo: "320 D", fabricante: null, modelo: null, ativo: true, padrao: false },
+      { id: "2", tipo: "veiculo" as const, maquina_marca: "Caterpillar", maquina_modelo: "320D", fabricante: null, modelo: null, ativo: true, padrao: true },
+      { id: "3", tipo: "veiculo" as const, maquina_marca: "Toyota", maquina_modelo: "Corolla 2019", fabricante: null, modelo: null, ativo: true },
+    ];
+    assert.equal(catalogoExistente(lista, { tipo: "veiculo", maquina_marca: "caterpillar", maquina_modelo: "320d", modelo: null })?.id, "2");
+    assert.equal(catalogoExistente(lista, { tipo: "veiculo", maquina_marca: "Toyota", maquina_modelo: "Corolla 2020", modelo: null }), null);
+    assert.equal(catalogoExistente(lista, { tipo: "camera", maquina_marca: "CAT", maquina_modelo: "320D", modelo: null }), null);
+  });
+  test("monta o título pela máquina e exige máquina ou equipamento", () => {
+    const r = catalogoDoApp({ tipo: "veiculo", maquina_marca: " Caterpillar ", maquina_modelo: "320", descricao: "CAN atrás do painel" });
+    assert.equal(r.erro, null);
+    assert.equal(r.catalogo?.titulo, "Caterpillar 320");
+    assert.equal(r.catalogo?.maquina_marca, "Caterpillar");
+    assert.equal(r.catalogo?.ativo, true);
+    const e = catalogoDoApp({ tipo: "xx", fabricante: "Jmak", modelo: "J-R12" });
+    assert.equal(e.catalogo?.tipo, "veiculo");
+    assert.equal(e.catalogo?.titulo, "Jmak J-R12");
+    assert.match(catalogoDoApp({ tipo: "camera" }).erro ?? "", /Informe/);
   });
 });

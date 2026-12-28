@@ -1,5 +1,6 @@
 // Aplicações › Instalação: sincronização dos catálogos com a pasta do Google Drive (migração 0180).
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { arvorePastas, catalogoDaPastaDrive, DRIVE_PASTA_CATALOGO, linkPastaDrive } from "@/lib/instalacao";
 
@@ -35,9 +36,23 @@ export const sincronizarCatalogosDrive = createServerFn({ method: "POST" })
         await db.from("instalacao_catalogos").update({ link: linkPastaDrive(a.id), drive_caminho: caminho }).eq("drive_id", a.id);
         atualizados++;
       } else {
-        const { error: e } = await db.from("instalacao_catalogos").insert({ ...c, link: linkPastaDrive(a.id), drive_id: a.id, drive_caminho: caminho, created_by: null });
+        const { error: e } = await db.from("instalacao_catalogos").insert({ ...c, link: linkPastaDrive(a.id), drive_id: a.id, drive_caminho: caminho, origem: "drive", created_by: null });
         if (!e) novos++;
       }
     }
     return { ok: true as const, novos, atualizados, pastas: pastas.length };
+  });
+
+/**
+ * Arquivos do catálogo: os da pasta do Google Drive (abrem pelo Gestão, sem precisar de acesso ao Drive) e os anexados aqui.
+ */
+export const arquivosCatalogo = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ catalogoId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase } = context as any;
+    const { data: pode } = await supabase.rpc("menu_liberado", { _slug: "instalacao" });
+    if (pode !== true) throw new Error("Você não tem acesso ao menu Catálogo.");
+    const { arquivosDoCatalogo } = await import("@/lib/instalacao-arquivos.server");
+    return arquivosDoCatalogo(data.catalogoId);
   });

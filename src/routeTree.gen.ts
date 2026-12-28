@@ -89,6 +89,9 @@ import { Route as ApiPublicCrmDailyRouteImport } from './routes/api.public.crm-d
 import { Route as ApiPublicSeuInstaladorConversaFinalizadaRouteImport } from './routes/api.public.seu-instalador-conversa-finalizada'
 import { Route as ApiPublicEmailPollRouteImport } from './routes/api.public.email-poll'
 import { Route as ApiPublicInstalacaoCatalogosRouteImport } from './routes/api.public.instalacao-catalogos'
+import { Route as ApiPublicInstalacaoCatalogoEnvioRouteImport } from './routes/api.public.instalacao-catalogo-envio'
+import { Route as ApiPublicInstalacaoCatalogoArquivosRouteImport } from './routes/api.public.instalacao-catalogo-arquivos'
+import { Route as ApiPublicInstalacaoArquivoRouteImport } from './routes/api.public.instalacao-arquivo'
 import { Route as ApiAiAssistantRouteImport } from './routes/api.ai-assistant'
 import { Route as ApiPublicSystemHealthScanRouteImport } from './routes/api.public.system-health-scan'
 import { Route as GestaoEventosAdminApisRouteImport } from './routes/gestao-eventos.admin.apis'
@@ -537,6 +540,21 @@ const ApiPublicInstalacaoCatalogosRoute = ApiPublicInstalacaoCatalogosRouteImpor
   path: '/api/public/instalacao-catalogos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicInstalacaoCatalogoEnvioRoute = ApiPublicInstalacaoCatalogoEnvioRouteImport.update({
+  id: '/api/public/instalacao-catalogo-envio',
+  path: '/api/public/instalacao-catalogo-envio',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicInstalacaoCatalogoArquivosRoute = ApiPublicInstalacaoCatalogoArquivosRouteImport.update({
+  id: '/api/public/instalacao-catalogo-arquivos',
+  path: '/api/public/instalacao-catalogo-arquivos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicInstalacaoArquivoRoute = ApiPublicInstalacaoArquivoRouteImport.update({
+  id: '/api/public/instalacao-arquivo',
+  path: '/api/public/instalacao-arquivo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAiAssistantRoute = ApiAiAssistantRouteImport.update({
   id: '/api/ai-assistant',
   path: '/api/ai-assistant',
@@ -810,6 +828,9 @@ export interface FileRoutesByFullPath {
   '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
+  '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
+  '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
@@ -921,6 +942,9 @@ export interface FileRoutesByTo {
   '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
+  '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
+  '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
@@ -1037,6 +1061,9 @@ export interface FileRoutesById {
   '/api/public/seu-instalador-conversa-finalizada': typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   '/api/public/email-poll': typeof ApiPublicEmailPollRoute
   '/api/public/instalacao-catalogos': typeof ApiPublicInstalacaoCatalogosRoute
+  '/api/public/instalacao-catalogo-envio': typeof ApiPublicInstalacaoCatalogoEnvioRoute
+  '/api/public/instalacao-catalogo-arquivos': typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  '/api/public/instalacao-arquivo': typeof ApiPublicInstalacaoArquivoRoute
   '/api/ai-assistant': typeof ApiAiAssistantRoute
   '/api/public/system-health-scan': typeof ApiPublicSystemHealthScanRoute
   '/gestao-eventos/admin/apis': typeof GestaoEventosAdminApisRoute
@@ -1154,6 +1181,9 @@ export interface FileRouteTypes {
     | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
     | '/api/public/instalacao-catalogos'
+    | '/api/public/instalacao-catalogo-envio'
+    | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
@@ -1265,6 +1295,9 @@ export interface FileRouteTypes {
     | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
     | '/api/public/instalacao-catalogos'
+    | '/api/public/instalacao-catalogo-envio'
+    | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
@@ -1380,6 +1413,9 @@ export interface FileRouteTypes {
     | '/api/public/seu-instalador-conversa-finalizada'
     | '/api/public/email-poll'
     | '/api/public/instalacao-catalogos'
+    | '/api/public/instalacao-catalogo-envio'
+    | '/api/public/instalacao-catalogo-arquivos'
+    | '/api/public/instalacao-arquivo'
     | '/api/ai-assistant'
     | '/api/public/system-health-scan'
     | '/gestao-eventos/admin/apis'
@@ -1458,6 +1494,9 @@ export interface RootRouteChildren {
   ApiPublicSeuInstaladorConversaFinalizadaRoute: typeof ApiPublicSeuInstaladorConversaFinalizadaRoute
   ApiPublicEmailPollRoute: typeof ApiPublicEmailPollRoute
   ApiPublicInstalacaoCatalogosRoute: typeof ApiPublicInstalacaoCatalogosRoute
+  ApiPublicInstalacaoCatalogoEnvioRoute: typeof ApiPublicInstalacaoCatalogoEnvioRoute
+  ApiPublicInstalacaoCatalogoArquivosRoute: typeof ApiPublicInstalacaoCatalogoArquivosRoute
+  ApiPublicInstalacaoArquivoRoute: typeof ApiPublicInstalacaoArquivoRoute
   ApiAiAssistantRoute: typeof ApiAiAssistantRoute
   ApiPublicSystemHealthScanRoute: typeof ApiPublicSystemHealthScanRoute
   ApiPublicHooksAutentiqueRoute: typeof ApiPublicHooksAutentiqueRoute
@@ -2043,6 +2082,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicInstalacaoCatalogosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/instalacao-catalogo-envio': {
+      id: '/api/public/instalacao-catalogo-envio'
+      path: '/api/public/instalacao-catalogo-envio'
+      fullPath: '/api/public/instalacao-catalogo-envio'
+      preLoaderRoute: typeof ApiPublicInstalacaoCatalogoEnvioRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/instalacao-catalogo-arquivos': {
+      id: '/api/public/instalacao-catalogo-arquivos'
+      path: '/api/public/instalacao-catalogo-arquivos'
+      fullPath: '/api/public/instalacao-catalogo-arquivos'
+      preLoaderRoute: typeof ApiPublicInstalacaoCatalogoArquivosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/instalacao-arquivo': {
+      id: '/api/public/instalacao-arquivo'
+      path: '/api/public/instalacao-arquivo'
+      fullPath: '/api/public/instalacao-arquivo'
+      preLoaderRoute: typeof ApiPublicInstalacaoArquivoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/ai-assistant': {
       id: '/api/ai-assistant'
       path: '/api/ai-assistant'
@@ -2462,6 +2522,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSeuInstaladorConversaFinalizadaRoute: ApiPublicSeuInstaladorConversaFinalizadaRoute,
   ApiPublicEmailPollRoute: ApiPublicEmailPollRoute,
   ApiPublicInstalacaoCatalogosRoute: ApiPublicInstalacaoCatalogosRoute,
+  ApiPublicInstalacaoCatalogoEnvioRoute: ApiPublicInstalacaoCatalogoEnvioRoute,
+  ApiPublicInstalacaoCatalogoArquivosRoute: ApiPublicInstalacaoCatalogoArquivosRoute,
+  ApiPublicInstalacaoArquivoRoute: ApiPublicInstalacaoArquivoRoute,
   ApiAiAssistantRoute: ApiAiAssistantRoute,
   ApiPublicSystemHealthScanRoute: ApiPublicSystemHealthScanRoute,
   ApiPublicHooksAutentiqueRoute: ApiPublicHooksAutentiqueRoute,

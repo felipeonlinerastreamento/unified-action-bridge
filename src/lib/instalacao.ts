@@ -92,6 +92,8 @@ export type CatalogoInstalacao = {
   /** Quando o catálogo é de uma máquina (ex.: Caterpillar 320), migração 0164. */
   maquina_marca?: string | null;
   maquina_modelo?: string | null;
+  /** Padrão de instalação conferido (migração 0182). */
+  padrao?: boolean;
 };
 
 const vazio = (s: string | null | undefined) => !s || !s.trim();
@@ -218,45 +220,97 @@ export function casaExato(c: CamposBusca, consulta: string): boolean {
   return termos.every((t) => texto.includes(t) || compacto.includes(t));
 }
 
-/**
- * Itens que batem com a busca; se nenhum bater, até `max` sugestões dos mais próximos:
- * mesma marca primeiro, e entre eles o número de modelo mais perto do buscado.
- */
-export function buscarComSugestoes<T>(itens: T[], consulta: string, campos: (t: T) => CamposBusca, max = 5): { exatos: T[]; sugestoes: Sugestao<T>[] } {
-  const termos = termosBusca(consulta);
-  if (!termos.length) return { exatos: itens, sugestoes: [] };
-  const exatos = itens.filter((t) => casaExato(campos(t), consulta));
-  if (exatos.length) return { exatos, sugestoes: [] };
+const ANO_MIN = 1950, ANO_MAX = 2040;
+const ehAno = (n: number) => n >= ANO_MIN && n <= ANO_MAX;
 
+/** Chave da marca juntando apelidos (CAT e Caterpillar dão a mesma). */
+export function chaveMarca(marca: string | null | undefined): string {
+  const m = normalizar(marca).trim();
+  if (!m) return "";
+  const grupo = APELIDOS_MARCA.find((g) => g.includes(m));
+  return grupo ? grupo[0] : m;
+}
+
+function palavrasDe(s: string | null | undefined): string[] {
+  return normalizar(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !/^\d/.test(w));
+}
+
+const parecida = (p: string, w: string) => p === w || (p.length >= 4 && w.length >= 4 && (w.startsWith(p.slice(0, 4)) || p.startsWith(w.slice(0, 4))));
+
+export type ResultadoBusca<T> = { exatos: T[]; sugestoes: Sugestao<T>[]; relacionados: Sugestao<T>[] };
+
+/**
+ * Itens que batem com a busca (todas as palavras). Se nenhum bater, até `max` sugestões:
+ * 1. o mesmo modelo de outro ano ("Corolla 2020" → Corolla 2019, Corolla sem ano);
+ * 2. outros modelos da mesma marca, digitada ou descoberta pelo modelo ("Corolla" → Toyota), número de modelo mais perto primeiro;
+ * 3. nome parecido; número de modelo próximo só quando a busca é só número.
+ * Com resultado exato, `relacionados` traz outros modelos da mesma marca dos achados.
+ * Ano = número de 4 dígitos entre 1950 e 2040; não entra na comparação do número do modelo.
+ */
+export function buscarComSugestoes<T>(itens: T[], consulta: string, campos: (t: T) => CamposBusca, max = 6): ResultadoBusca<T> {
+  const termos = termosBusca(consulta);
+  if (!termos.length) return { exatos: itens, sugestoes: [], relacionados: [] };
   const palavras = termos.filter((t) => !/^\d/.test(t) && t.length >= 2);
-  const nums = numeros(consulta);
-  const pontuadas: Sugestao<T>[] = [];
-  for (const item of itens) {
+  const numerosBusca = numeros(consulta);
+  const anos = numerosBusca.filter(ehAno);
+  const nums = numerosBusca.filter((n) => !ehAno(n));
+  const exatos = itens.filter((t) => casaExato(campos(t), consulta));
+
+  const info = itens.map((item) => {
     const c = campos(item);
     const marca = [normalizar(c.marca), ...apelidos(c.marca ?? "")].filter(Boolean).join(" ");
-    const texto = textoCompleto(c);
-    const palavrasItem = texto.split(/[^a-z0-9]+/).filter(Boolean);
-    const mesmaMarca = !!marca && palavras.some((p) => marca.includes(p) || (p.length >= 3 && marca.startsWith(p.slice(0, 3)) && p.startsWith(marca.slice(0, 3))));
-    let pontos = mesmaMarca ? 100 : 0;
-    // Palavras parecidas fora da marca (ex.: "escavadeira", prefixo de 4 letras).
-    for (const p of palavras) {
-      if (mesmaMarca && marca.includes(p)) continue;
-      if (palavrasItem.some((w) => w.length >= 4 && p.length >= 4 && (w.startsWith(p.slice(0, 4)) || p.startsWith(w.slice(0, 4))))) pontos += 15;
-    }
-    let dif: number | null = null;
+    const marcaBate = (p: string) => !!marca && (marca.includes(p) || (p.length >= 3 && marca.startsWith(p.slice(0, 3)) && p.startsWith(marca.slice(0, 3))));
+    const palavrasMarca = palavras.filter(marcaBate);
+    const resto = palavras.filter((p) => !marcaBate(p));
+    const doModelo = palavrasDe(c.modelo);
     const numsItem = [...numeros(c.modelo), ...(c.outros ?? []).flatMap(numeros)];
-    if (nums.length && numsItem.length) {
-      dif = Math.min(...nums.flatMap((a) => numsItem.map((b) => Math.abs(a - b))));
-      pontos += 50 / (1 + dif / 10);
+    return {
+      item, c, chave: chaveMarca(c.marca),
+      marcaDigitada: palavrasMarca.length > 0,
+      mesmoModelo: resto.length > 0 && doModelo.length > 0 && resto.some((p) => doModelo.some((w) => parecida(p, w))),
+      resto,
+      palavrasItem: textoCompleto(c).split(/[^a-z0-9]+/).filter(Boolean),
+      anosItem: numsItem.filter(ehAno),
+      numsItem: numsItem.filter((n) => !ehAno(n)),
+    };
+  });
+  const nomeMarca = (x: (typeof info)[number]) => (x.c.marca ?? "").trim();
+
+  if (exatos.length) {
+    const achados = new Set(exatos);
+    const chaves = new Set(info.filter((x) => achados.has(x.item) && x.chave).map((x) => x.chave));
+    const relacionados = palavras.length && exatos.length <= 20
+      ? info.filter((x) => !achados.has(x.item) && x.chave && chaves.has(x.chave))
+          .map((x) => ({ item: x.item, motivo: `Outro modelo da ${nomeMarca(x)}`, pontos: 0 }))
+          .slice(0, max)
+      : [];
+    return { exatos, sugestoes: [], relacionados };
+  }
+
+  const marcasDoModelo = new Set(info.filter((x) => x.mesmoModelo && x.chave).map((x) => x.chave));
+  const pontuadas: Sugestao<T>[] = [];
+  for (const x of info) {
+    const difAno = anos.length && x.anosItem.length ? Math.min(...anos.flatMap((a) => x.anosItem.map((b) => Math.abs(a - b)))) : null;
+    const difNum = nums.length && x.numsItem.length ? Math.min(...nums.flatMap((a) => x.numsItem.map((b) => Math.abs(a - b)))) : null;
+    const pertoNum = difNum !== null && difNum <= 50;
+    let pontos = 0;
+    let motivo = "";
+    if (x.mesmoModelo) {
+      pontos = 300 + (difAno !== null ? 40 / (1 + difAno) : 0) + (difNum !== null ? 30 / (1 + difNum / 10) : 0);
+      motivo = x.anosItem.length ? `Mesmo modelo, ano ${x.anosItem[0]}` : anos.length ? "Mesmo modelo (sem ano no catálogo)" : "Mesmo modelo";
+    } else if (x.marcaDigitada || (x.chave && marcasDoModelo.has(x.chave))) {
+      pontos = 100 + (difNum !== null ? 50 / (1 + difNum / 10) : 0) + (difAno !== null ? 10 / (1 + difAno) : 0);
+      motivo = x.marcaDigitada ? (pertoNum ? "Mesma marca, modelo próximo" : "Mesma marca") : `Outro modelo da ${nomeMarca(x)}`;
+    } else {
+      for (const p of x.resto) if (x.palavrasItem.some((w) => w.length >= 4 && p.length >= 4 && parecida(p, w))) pontos += 15;
+      if (!palavras.length && difNum !== null) pontos += 50 / (1 + difNum / 10);
+      motivo = !palavras.length && pertoNum ? "Modelo com número próximo" : "Nome parecido";
     }
     if (pontos < 15) continue;
-    const motivo = mesmaMarca
-      ? dif !== null && dif <= 50 ? "Mesma marca, modelo próximo" : "Mesma marca"
-      : dif !== null && dif <= 50 ? "Modelo com número próximo" : "Nome parecido";
-    pontuadas.push({ item, motivo, pontos });
+    pontuadas.push({ item: x.item, motivo, pontos });
   }
   pontuadas.sort((a, b) => b.pontos - a.pontos);
-  return { exatos: [], sugestoes: pontuadas.slice(0, max) };
+  return { exatos: [], sugestoes: pontuadas.slice(0, max), relacionados: [] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -355,4 +409,49 @@ export function arvorePastas(pastas: PastaDrive[], raizId: string): { id: string
     if (ok) out.push({ id: pasta.id, partes, temSubpastas: comFilhos.has(pasta.id) });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- Arquivos e envio pelo app do técnico (0182)
+
+/** Tamanho máximo de foto/vídeo enviado pelo app do técnico. */
+export const TAMANHO_MAXIMO_APP = 100 * 1024 * 1024;
+
+/** Foto, vídeo ou PDF de até 100 MB; devolve o erro em texto ou null. */
+export function erroArquivoApp(tipo: string | null | undefined, tamanho: number | null | undefined): string | null {
+  const t = String(tipo ?? "").toLowerCase();
+  if (!/^(image|video)\//.test(t) && t !== "application/pdf") return "Envie foto, vídeo ou PDF.";
+  if (!tamanho || tamanho <= 0) return "Arquivo vazio.";
+  if (tamanho > TAMANHO_MAXIMO_APP) return "O arquivo passa de 100 MB.";
+  return null;
+}
+
+/** Catálogo enviado pelo app do técnico: campos limpos e o erro, se houver. */
+/** Chave do catálogo: marca (com apelidos) + modelo sem espaço/pontuação; vazia sem os dois. */
+export function chaveCatalogo(c: Pick<CatalogoInstalacao, "tipo" | "maquina_marca" | "maquina_modelo" | "fabricante" | "modelo">): string {
+  const marca = chaveMarca(c.maquina_marca || c.fabricante);
+  const modelo = normalizar(c.maquina_modelo || c.modelo).replace(/[^a-z0-9]/g, "");
+  return marca && modelo ? `${c.tipo}|${marca}|${modelo}` : "";
+}
+
+/** Catálogo ativo do mesmo tipo, marca e modelo (onde o envio do técnico deve entrar), padrão primeiro. */
+export function catalogoExistente<C extends Pick<CatalogoInstalacao, "tipo" | "maquina_marca" | "maquina_modelo" | "fabricante" | "modelo" | "ativo" | "padrao">>(lista: C[], novo: Pick<CatalogoInstalacao, "tipo" | "maquina_marca" | "maquina_modelo" | "fabricante" | "modelo">): C | null {
+  const chave = chaveCatalogo(novo);
+  if (!chave) return null;
+  const iguais = lista.filter((c) => c.ativo && chaveCatalogo(c) === chave);
+  return iguais.find((c) => c.padrao) ?? iguais[0] ?? null;
+}
+
+export function catalogoDoApp(b: Record<string, unknown>): { erro: string | null; catalogo: CatalogoInstalacao | null } {
+  const txt = (v: unknown, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : "") || null;
+  const tipo = TIPOS_CATALOGO.some((t) => t.value === b.tipo) ? (b.tipo as TipoCatalogo) : "veiculo";
+  const c: CatalogoInstalacao = {
+    tipo,
+    maquina_tipo: txt(b.maquina_tipo, 80), maquina_marca: txt(b.maquina_marca, 80), maquina_modelo: txt(b.maquina_modelo, 80),
+    fabricante: txt(b.fabricante, 80), modelo: txt(b.modelo, 80),
+    titulo: txt(b.titulo) ?? "",
+    descricao: txt(b.descricao, 8000), link: null, ativo: true,
+  };
+  if (!c.titulo) c.titulo = [c.maquina_marca, c.maquina_modelo].filter(Boolean).join(" ") || [c.fabricante, c.modelo].filter(Boolean).join(" ");
+  if (!c.titulo) return { erro: "Informe a máquina (marca e modelo) ou o equipamento.", catalogo: null };
+  return { erro: null, catalogo: c };
 }
