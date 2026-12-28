@@ -177,6 +177,8 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     }
     if (registros.length) break;
   }
+  // Login sem permissão no histórico (403): usa a última posição da lista da central (GetLastPositionsAllClients).
+  if (!registros.length && (ultimoStatus === 401 || ultimoStatus === 403)) return lerSystemsatPelaCentral(placa, ultimoStatus);
   if (!registros.length) {
     if (ultimoStatus && ultimoStatus >= 400) throw new Error(`a Systemsat não devolveu posições da placa ${placa} (HTTP ${ultimoStatus})`);
     throw new SemPosicao(`a placa ${placa} não tem posição nas últimas horas na Systemsat`);
@@ -191,6 +193,28 @@ async function lerSystemsat(c: NonNullable<ConfigTeste["systemsat"]>, placa: str
     ignicao: pos?.ignicao ?? null,
     can: pos ? informacoesDosCampos(pos.campos) : [],
     camposCan: pos?.campos.length ?? 0,
+  };
+}
+
+/** Última posição da placa na lista de todas as unidades da central (mesmo login, cache curto do rastreio). */
+async function lerSystemsatPelaCentral(placa: string, statusHistorico: number): Promise<LeituraRastreador> {
+  const { posicoesDaPlataforma } = await import("@/lib/rastreio.server");
+  const { filtrarPorConsulta, maisRecente } = await import("@/lib/rastreio");
+  let posicoes;
+  try { posicoes = await posicoesDaPlataforma("systemsat"); }
+  catch (e) {
+    const m = e instanceof Error ? e.message : String(e);
+    throw new Error(`a Systemsat negou a consulta de posições para esse login (histórico HTTP ${statusHistorico}; ${m})`);
+  }
+  const p = maisRecente(filtrarPorConsulta(posicoes, placa));
+  if (!p) throw new Error(`a placa ${placa} não aparece na lista da central da Systemsat`);
+  return {
+    plataforma: "Systemsat",
+    ultimaEm: p.ultimaComunicacao ?? p.ultimaPosicao ?? null,
+    online: null,
+    ignicao: p.ignicao,
+    can: null,
+    camposCan: 0,
   };
 }
 
