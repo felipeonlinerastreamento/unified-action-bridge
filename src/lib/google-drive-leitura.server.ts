@@ -251,3 +251,70 @@ export async function salvarContaServico(json: string, userId: string): Promise<
   limparCacheDriveLeitura();
   return { email: conta.client_email };
 }
+
+/** Pai(s) de um arquivo/pasta (guardado por chamada para subir a árvore). */
+async function paisDe(id: string, memo: Map<string, string[]>): Promise<string[]> {
+  const ja = memo.get(id);
+  if (ja) return ja;
+  const res = await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?fields=id,parents&supportsAllDrives=true`);
+  if (!res.ok) { memo.set(id, []); return []; }
+  const j: any = await res.json();
+  const pais = Array.isArray(j?.parents) ? (j.parents as string[]) : [];
+  memo.set(id, pais);
+  return pais;
+}
+
+/** O arquivo está dentro da pasta `raizId` (em qualquer nível, até 10 acima)? */
+export async function arquivoDentroDaPasta(fileId: string, raizId: string, memo = new Map<string, string[]>()): Promise<boolean> {
+  let nivel = [fileId];
+  const vistos = new Set<string>();
+  for (let i = 0; i < 10 && nivel.length; i++) {
+    const prox: string[] = [];
+    for (const id of nivel) {
+      for (const p of await paisDe(id, memo)) {
+        if (p === raizId) return true;
+        if (!vistos.has(p)) { vistos.add(p); prox.push(p); }
+      }
+    }
+    nivel = prox;
+  }
+  return false;
+}
+
+/** Dados de um arquivo do Drive (nome e tipo), ou null se a conta de serviço não o enxerga. */
+export async function dadosArquivoDrive(id: string): Promise<{ id: string; nome: string; tipo: string } | null> {
+  const res = await driveFetch(`/drive/v3/files/${encodeURIComponent(id)}?fields=id,name,mimeType,trashed&supportsAllDrives=true`);
+  if (!res.ok) return null;
+  const j: any = await res.json();
+  if (!j?.id || j.trashed) return null;
+  return { id: j.id, nome: j.name ?? "", tipo: j.mimeType ?? "" };
+}
+
+/**
+ * Imagens para usar como foto do catálogo: as da pasta do catálogo (até 2 subpastas) ou, com `termo`,
+ * as que têm o termo no nome em qualquer lugar da pasta `raizId`. Só volta o que está dentro de `raizId`.
+ */
+export async function buscarImagensDrive(o: { raizId: string; pastaId?: string | null; termo?: string | null; limite?: number }): Promise<{ id: string; nome: string; tipo: string; pasta: string }[]> {
+  const limite = Math.min(Math.max(o.limite ?? 60, 1), 100);
+  const termo = (o.termo ?? "").trim().slice(0, 80);
+  if (!termo && o.pastaId) {
+    const lista = await listarArquivosArvore(o.pastaId, 2, 400);
+    return lista.filter((f) => f.mimeType.startsWith("image/")).slice(0, limite).map((f) => ({ id: f.id, nome: f.name, tipo: f.mimeType, pasta: f.pasta }));
+  }
+  if (!termo) return [];
+  const params = new URLSearchParams({
+    q: `name contains '${termo.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and mimeType contains 'image/' and trashed = false`,
+    fields: "files(id,name,mimeType)",
+    pageSize: "100", orderBy: "name", includeItemsFromAllDrives: "true", supportsAllDrives: "true",
+  });
+  const res = await driveFetch(`/drive/v3/files?${params}`);
+  if (!res.ok) await erroDrive(res, "buscar imagens");
+  const j: any = await res.json();
+  const memo = new Map<string, string[]>();
+  const out: { id: string; nome: string; tipo: string; pasta: string }[] = [];
+  for (const f of (j?.files ?? []) as any[]) {
+    if (out.length >= limite) break;
+    if (await arquivoDentroDaPasta(f.id, o.raizId, memo)) out.push({ id: f.id, nome: f.name, tipo: f.mimeType, pasta: "" });
+  }
+  return out;
+}
