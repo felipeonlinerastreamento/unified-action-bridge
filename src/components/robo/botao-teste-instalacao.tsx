@@ -8,7 +8,8 @@ import { definirTesteInstalacaoFn, testeInstalacaoDaConversaFn } from "@/lib/tes
 
 /**
  * "Teste de instalação" no topo da conversa (canal da Online): liga/desliga o teste automático nesta conversa.
- * Desligado por padrão; com ele ligado, placa + ID com "iniciar teste" ou "ignição ligada" disparam o teste.
+ * Desligado por padrão; com ele ligado, placa + ID com "iniciar teste" ou "ignição ligada" disparam o teste,
+ * e o aviso de retirada (placa + ID) vira chamado para o Administrativo e finaliza a conversa (retirada-robo).
  */
 export function BotaoTesteInstalacao({ chatId }: { chatId: string }) {
   const qc = useQueryClient();
@@ -29,7 +30,7 @@ export function BotaoTesteInstalacao({ chatId }: { chatId: string }) {
       await definir({ data: { chatId, ativo: !data.ativo } });
       toast.success(data.ativo
         ? "Teste de instalação desligado nesta conversa."
-        : "Teste de instalação ligado: quando o técnico mandar placa e ID com \"iniciar teste\" ou \"ignição ligada\", o robô confere a plataforma e responde.");
+        : "Teste de instalação ligado: quando o técnico mandar placa e ID com \"iniciar teste\" ou \"ignição ligada\", o robô confere a plataforma e responde. Retirada com placa e ID: ele registra no protocolo da placa e finaliza a conversa.");
       qc.invalidateQueries({ queryKey: ["teste-instalacao-conversa", chatId] });
     } catch (e: any) {
       toast.error(e?.message ?? "Falha.");
@@ -44,7 +45,7 @@ export function BotaoTesteInstalacao({ chatId }: { chatId: string }) {
       className="gap-1 h-8"
       onClick={alternar}
       disabled={enviando}
-      title={data.ativo ? "Desligar o teste automático de instalação nesta conversa" : "Ligar o teste automático de instalação nesta conversa"}
+      title={data.ativo ? "Desligar o robô do técnico (teste de instalação e retirada) nesta conversa" : "Ligar o robô do técnico (teste de instalação e retirada) nesta conversa"}
     >
       {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wrench className="h-4 w-4" />}
       <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">{data.ativo ? "Teste ligado" : "Teste de instalação"}</span>

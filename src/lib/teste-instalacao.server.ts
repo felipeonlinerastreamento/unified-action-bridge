@@ -14,6 +14,7 @@ import {
 } from "@/lib/teste-instalacao";
 import { buscarComSugestoes } from "@/lib/instalacao";
 import { gpsDoRegistro, lerData } from "@/lib/rastreio";
+import { lerAvisoRetirada } from "@/lib/retirada-robo";
 
 const db: any = supabaseAdmin;
 
@@ -499,17 +500,27 @@ export async function processarTesteInstalacao(params: {
   const { chatId, texto } = params;
   if (!texto?.trim() || texto.includes(ASSINATURA_TESTE)) return false;
   // Atalho barato: só segue quando o texto tem cara de pedido de teste.
-  if (!/teste|testar|igni|libera|placa|\bid\b|imei|valid/i.test(texto)) return false;
+  const caraDeTeste = /teste|testar|igni|libera|placa|\bid\b|imei|valid/i.test(texto);
+  // Retirada avisada pelo técnico, ou a resposta com a placa/ID que o robô pediu.
+  const caraDeRetirada = /retirad|retirei|retiramos|desinstal|\d{3,}|[a-z]{3}[\s-]?\d[a-z0-9]\d{2}|sem\s+(o\s+)?id|n[aã]o\s+t[eê]m/i.test(texto);
+  if (!caraDeTeste && !caraDeRetirada) return false;
 
   // Só nas conversas em que alguém da equipe ligou o teste (botão "Teste de instalação" na Central).
   const { data: chat } = await db.from("zapi_chats").select("id, phone, channel_id, contact_name, bot_state, teste_instalacao_ativo").eq("id", chatId).maybeSingle();
   if (!chat || chat.teste_instalacao_ativo !== true) return false;
 
+  if (caraDeRetirada) {
+    const { processarRetirada } = await import("@/lib/retirada-robo.server");
+    if (await processarRetirada(chat, { texto, messageId: params.messageId, nomeContato: params.nomeContato })) return true;
+  }
+  if (!caraDeTeste) return false;
+
   const { data: antes } = await db.from("zapi_messages").select("text, transcricao, from_me, is_whisper, created_at")
     .eq("chat_id", chatId).eq("from_me", false).gte("created_at", new Date(Date.now() - 3 * 3_600_000).toISOString())
     .order("created_at", { ascending: false }).limit(30);
   const recentes = ((antes ?? []) as any[]).filter((m) => !m.is_whisper).map((m) => String(m.text ?? m.transcricao ?? ""))
-    .filter((t) => t && t.trim() !== texto.trim());
+    // Equipamento que saiu do veículo não é o que se testa.
+    .filter((t) => t && t.trim() !== texto.trim() && !lerAvisoRetirada(t));
   const pedido = decidirTeste(texto, recentes);
   if (!pedido) return false;
 
@@ -595,7 +606,7 @@ export async function definirTesteNaConversa(chatId: string, ativo: boolean, use
   await db.from("zapi_messages").insert({
     chat_id: chatId, from_me: true, is_whisper: true, status: "sent",
     text: ativo
-      ? `${quem} ligou o teste automático de instalação nesta conversa: quando o técnico mandar placa e ID com "iniciar teste" ou "ignição ligada", o robô confere a plataforma e responde.${aviso}`
+      ? `${quem} ligou o teste automático de instalação nesta conversa: quando o técnico mandar placa e ID com "iniciar teste" ou "ignição ligada", o robô confere a plataforma e responde. Quando ele avisar uma retirada com placa e ID, o robô registra no protocolo da placa e finaliza a conversa.${aviso}`
       : `${quem} desligou o teste automático de instalação nesta conversa.`,
   });
 }
