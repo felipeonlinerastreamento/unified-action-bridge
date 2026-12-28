@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { categoriaTravaAResolver, protocoloPadraoAoFinalizar, PROTOCOLO_NOVO, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
+import { categoriaTravaAResolver, protocoloPadraoAoFinalizar, PROTOCOLO_NOVO, filtroBuscaProtocolo, protocoloExato, canFinalizeProtocol, ensureProtocolPrefix, isNoResponseDue, motivoProtocoloForaDaBusca, protocolAcceptsTest, protocolAfterTest, protocolPrefix, termActions } from "./technical-service-cycle";
 
 describe("ciclo do serviço técnico", () => {
   it("cabeçalho da solicitação tem só protocolo e cliente", () => {
@@ -104,5 +104,10 @@ describe("finalizar com vários protocolos abertos no mesmo contato", () => {
   });
   it("protocolo comum aberto tem preferência sobre o técnico", () => {
     assert.equal(protocoloPadraoAoFinalizar([tecnicoDeHoje, comum, tecnicoAntigo], agora), "12950");
+  });
+  it("explica o protocolo que a busca do teste não trouxe", () => {
+    assert.match(motivoProtocoloForaDaBusca(12898, { plate: "RTW8E87", status: "finalizado", tech_stage: "concluido", closed_at: "2026-12-28T12:10:18Z" }), /#12898 \(placa RTW8E87\) já foi finalizado em 28\/12\/2026/);
+    assert.equal(motivoProtocoloForaDaBusca(5, null), "Protocolo #5 não encontrado.");
+    assert.match(motivoProtocoloForaDaBusca(7, { status: "aberto", tech_stage: null }), /não é de serviço técnico/);
   });
 });

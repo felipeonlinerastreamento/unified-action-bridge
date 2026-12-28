@@ -381,6 +381,12 @@ export async function executarTeste(p: { placa: string | null; equipamento: stri
     }
   }
   if (!resultado.rastreador) resultado.erroRastreador = erros[0] ?? "não consegui ler a plataforma";
+  // Placa que o GSystem não conhece (instalação nova) e sem ID: não dá para dizer que está sem comunicação.
+  if (!resultado.rastreador && !principal && !p.equipamento && !veic) {
+    resultado.semPosicao = false;
+    resultado.naoIdentificado = true;
+    resultado.erroRastreador = `não achei a placa ${p.placa ?? ""} no GSystem, então não sei qual é o equipamento. Informe o ID do equipamento e teste de novo`.replace(/\s+/g, " ");
+  }
 
   // CAN esperada e câmera
   const [esperado, camera] = await Promise.all([

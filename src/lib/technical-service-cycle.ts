@@ -65,6 +65,18 @@ export function protocolAcceptsTest(p: { status?: string | null; tech_stage?: st
   return null;
 }
 
+/** Texto para o número de protocolo que a busca do teste não trouxe. */
+export function motivoProtocoloForaDaBusca(numero: number, p: { plate?: string | null; status?: string | null; tech_stage?: string | null; closed_at?: string | null } | null | undefined): string {
+  if (!p) return `Protocolo #${numero} não encontrado.`;
+  const placa = p.plate ? ` (placa ${p.plate})` : "";
+  if (!p.tech_stage) return `Protocolo #${numero}${placa} não é de serviço técnico.`;
+  if (p.status === "finalizado") {
+    const quando = p.closed_at ? ` em ${new Date(p.closed_at).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}` : "";
+    return `Protocolo #${numero}${placa} já foi finalizado${quando}. Confira se é o protocolo desta placa.`;
+  }
+  return `Protocolo #${numero}${placa} não apareceu na busca.`;
+}
+
 /**
  * Filtro `or` do PostgREST para achar o protocolo de abertura (teste de equipamento).
  * protocol_number é inteiro: compara por igualdade quando o texto é só número

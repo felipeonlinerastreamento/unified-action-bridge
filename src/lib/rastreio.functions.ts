@@ -51,13 +51,13 @@ export const consultarTesteEquipamento = createServerFn({ method: "POST" })
     const { montarResposta } = await import("@/lib/teste-instalacao");
     const { resultado, faltaAcesso } = await executarTeste({ placa, equipamento, retirado: null });
     const ras = resultado.rastreador;
-    const v = ras ? veredito({ ultimaComunicacao: ras.ultimaEm } as PosicaoRastreio) : { veredito: resultado.semPosicao ? "sem_comunicacao" : "nao_encontrado", minutos: null };
+    const v = ras ? veredito({ ultimaComunicacao: ras.ultimaEm } as PosicaoRastreio) : { veredito: resultado.semPosicao && !resultado.naoIdentificado ? "sem_comunicacao" : "nao_encontrado", minutos: null };
     const texto = montarResposta(resultado).replace(/_\*Teste automático\*_\s*/g, "").trim();
     const { registrarTeste } = await import("@/lib/rastreio.server");
     await registrarTeste({
       origem: "finalizacao",
       consulta: [placa, equipamento].filter(Boolean).join(" / "), plataforma: ras?.plataforma === "YUV" ? "yuv" : ras?.plataforma === "Systemsat" ? "systemsat" : null,
-      placa, equipamento: resultado.equipamento, veredito: ras ? v.veredito : resultado.erroRastreador && !resultado.semPosicao ? "erro" : v.veredito,
+      placa, equipamento: resultado.equipamento, veredito: ras ? v.veredito : resultado.naoIdentificado ? "nao_encontrado" : resultado.erroRastreador && !resultado.semPosicao ? "erro" : v.veredito,
       ultimaComunicacao: ras?.ultimaEm ?? null, minutos: ras ? minutosDesde(ras.ultimaEm, new Date()) : null, ignicao: ras?.ignicao ?? null,
       texto, tecnico: data.tecnico, ticketId: data.ticketId, chatId: data.chatId, criadoPor: userId,
     });
