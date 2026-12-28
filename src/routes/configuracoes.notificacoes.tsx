@@ -24,6 +24,7 @@ import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
 import { Send, Megaphone, Users, User, Building2, Globe, CheckCheck, MessageCircle, Lock, BellOff } from "lucide-react";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const REMINDER_NOTIF_PREF_KEY = (uid: string) => `pref:reminder-notifications:${uid}`;
 
 function ReminderNotificationsPreferenceCard() {
@@ -88,7 +89,7 @@ function NotificacoesConfigPage() {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Megaphone className="h-6 w-6 text-primary" /> Notificações
-          </h1>
+          <DescricaoTela chave="config.notificacoes" padrao="Avisos enviados para a equipe dentro do sistema e por outros canais." /></h1>
           <p className="text-sm text-muted-foreground">
             Envie comunicados para usuários, setores, grupos ou todos. Marca leitura por usuário.
           </p>

@@ -8,6 +8,7 @@ import { MetricSettingsConfig } from "@/components/configuracoes/metric-settings
 import { VisualSettingsConfig } from "@/components/configuracoes/visual-settings-config";
 import { AttendanceEventsConfig } from "@/components/configuracoes/attendance-events-config";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/central-atendimento")({
   component: CentralAtendimentoConfigPage,
 });
@@ -20,7 +21,7 @@ function CentralAtendimentoConfigPage() {
     <AppLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Central de Atendimento</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">Central de Atendimento<DescricaoTela chave="config.central-atendimento" padrao="Regras da Central de Atendimento: prazos (SLA), alertas, métricas e a aparência do chat." /></h1>
           <p className="text-sm text-muted-foreground">Configurações de SLA, alertas, métricas e visual do chat</p>
         </div>
 

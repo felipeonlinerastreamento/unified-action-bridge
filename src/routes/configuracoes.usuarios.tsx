@@ -43,6 +43,7 @@ import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/usuarios")({
   component: UsuariosConfigPage,
 });
@@ -519,7 +520,7 @@ function UsuariosConfigPage() {
     <AppLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Usuários</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">Usuários<DescricaoTela chave="config.usuarios" padrao="Usuários do Gestão: papéis, menus liberados e vínculo com os agentes do GSystem." /></h1>
           <p className="text-sm text-muted-foreground">
             Gestão de usuários, papéis e vinculação com agentes do GSystem
           </p>

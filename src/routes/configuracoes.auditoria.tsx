@@ -16,6 +16,7 @@ import { listAuditLogs, exportAuditLogsCsv } from "@/lib/audit.functions";
 import { Download, Eye, Loader2, ShieldAlert, Filter } from "lucide-react";
 import { toast } from "sonner";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/auditoria")({
   component: AuditoriaPage,
 });
@@ -140,7 +141,7 @@ function AuditoriaPage() {
       <div className="space-y-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Auditoria</h1>
+            <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">Auditoria<DescricaoTela chave="config.auditoria" padrao="Registro das ações feitas no sistema: quem fez, o quê e quando." /></h1>
             <p className="text-sm text-muted-foreground">
               Registro completo de ações realizadas no sistema.
             </p>

@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/popup-diario")({
   component: PopupDiarioConfigPage,
 });
@@ -57,7 +58,7 @@ function PopupDiarioConfigPage() {
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Sparkles className="h-6 w-6 text-amber-500" />
             Popup Diário de Boas-vindas
-          </h1>
+          <DescricaoTela chave="config.popup-diario" padrao="Mensagem de boas-vindas que aparece uma vez por dia para a equipe ao entrar no sistema." /></h1>
           <p className="text-sm text-muted-foreground mt-1">
             Configure o popup que aparece no primeiro acesso do dia para cada usuário.
           </p>

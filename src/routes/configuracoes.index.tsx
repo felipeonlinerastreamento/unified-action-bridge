@@ -32,6 +32,7 @@ import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
 import type { TableColumn } from "@/lib/table-columns";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 type GsystemSyncStatusRow = {
   id: string;
   last_started_at: string | null;
@@ -113,7 +114,7 @@ function ConfiguracoesIndexPage() {
     <AppLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Integrações</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">Integrações<DescricaoTela chave="config.integracoes" padrao="Conexões do Gestão com outros sistemas: GSystem, Google Drive, Autentique, e-mail, chips (1NCE, Kore), teste de instalação e canais de atendimento. Cada cartão mostra se a ligação está funcionando." /></h1>
           <p className="text-sm text-muted-foreground">Gerenciamento de canais e integrações com sistemas externos</p>
         </div>
         <GsystemConnectionTest />

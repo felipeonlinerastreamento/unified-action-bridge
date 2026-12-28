@@ -19,6 +19,7 @@ import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
 
+import { DescricaoTela } from "@/components/descricao-tela";
 export const Route = createFileRoute("/configuracoes/estoque")({
   component: EstoqueConfigPage,
 });
@@ -31,7 +32,7 @@ function EstoqueConfigPage() {
     <AppLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Estoque</h1>
+          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">Estoque<DescricaoTela chave="config.estoque" padrao="Regras do Estoque: estoque mínimo e categorias dos itens." /></h1>
           <p className="text-sm text-muted-foreground">Configurações de estoque mínimo e categorias</p>
         </div>
         <Tabs defaultValue="stock-rules">
