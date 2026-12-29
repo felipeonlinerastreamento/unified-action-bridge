@@ -139,3 +139,48 @@ describe("rodada com dois pedidos", () => {
     expect(textos).toHaveLength(1);
   });
 });
+
+describe("primeiro contato: cliente só cumprimentou, com o robô desligado na conversa", () => {
+  const dia = { start_hour: "00:00", end_hour: "23:59", robo_simples_assuntos: ["cumprimento"] };
+  const RealDate = Date;
+  beforeEach(() => { Object.assign(t.bot_auto_reply_settings[0], dia); });
+  /** Horário útil (terça, 29/12/2026, 15h em Brasília), para não depender do relógio de quem testa. */
+  async function noExpediente(f: () => Promise<void>) {
+    const base = RealDate.parse("2026-12-29T18:00:00Z") - RealDate.now();
+    class D extends RealDate { constructor(...a: any[]) { if (a.length) super(...(a as [any])); else super(RealDate.now() + base); } static now() { return RealDate.now() + base; } }
+    (globalThis as any).Date = D;
+    try { await f(); } finally { globalThis.Date = RealDate; }
+  }
+  const passo = async (texto: string | null, estado: Linha = {}) => {
+    if (texto) t.zapi_messages.push({ chat_id: "c1", from_me: false, text: texto, created_at: new Date(Date.now() - 9000).toISOString() });
+    const e = { ...(t.zapi_chats[0].bot_state?.agente ?? {}), pendente_ate: 1, ...estado };
+    Object.assign(t.zapi_chats[0], { robo_ativo: false, bot_state: { agente: e } });
+    await processarAgente("c1");
+  };
+  test("espera, cumprimenta, pergunta e passa para a pessoa responsável", () => noExpediente(async () => {
+    respostasIa = [];
+    await passo("Oi, boa tarde");
+    expect(textos).toHaveLength(0); // primeiro espera o cliente terminar de escrever
+    await passo(null);
+    expect(textos).toHaveLength(1);
+    expect(textos[0]).toMatch(/Boa tarde! .*(ajudar)\?$/);
+    expect(agente()).toMatchObject({ pausado: true, chamou_operador: true, simples: ["cumprimento"], notificados: ["u1"] });
+    expect(t.zapi_chats[0].robo_ativo).toBe(false);
+    expect(t.notifications.map((n) => n.user_id)).toEqual(["u1"]);
+    expect(t.notifications[0].message).toContain("Cliente só cumprimentou");
+    expect(t.notifications[0].message).toContain(textos[0]);
+    expect(t.bot_auto_reply_log.map((l) => l.outcome)).toEqual(["sent", "handoff"]);
+  }));
+  test("quieto se o cliente já disse o que precisa, se é conversa interna ou com a chave desligada", () => noExpediente(async () => {
+    const ia = () => { respostasIa = [{ nome: "chamar_operador", input: { motivo: "x", resumo: "", setor: "Atendimento" } }]; };
+    ia(); await passo("Oi, quero agendar uma manutenção");
+    expect(textos).toHaveLength(0);
+    t.zapi_messages = []; t.zapi_chats[0].bot_state = {}; t.zapi_chats[0].interno = true;
+    await passo("Oi"); await passo(null);
+    expect(textos).toHaveLength(0);
+    t.zapi_messages = []; t.zapi_chats[0].bot_state = {}; t.zapi_chats[0].interno = false; t.bot_auto_reply_settings[0].robo_simples_assuntos = [];
+    await passo("Oi"); await passo(null);
+    expect(textos).toHaveLength(0);
+    respostasIa = [];
+  }));
+});

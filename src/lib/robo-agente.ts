@@ -93,6 +93,9 @@ export type EstadoAgente = {
   cobrou_de?: string | null;
   /** Quando um operador desligou o robô nesta conversa: o robô não volta sozinho neste atendimento. */
   desligado_em?: string | null;
+  /** Respostas simples já dadas com o robô desligado (28/12): assuntos e quando foi a última. */
+  simples?: string[];
+  simples_em?: string | null;
   /** Quando o robô puxou a conversa depois de uma ligação recebida (uma vez a cada 10 minutos). */
   ligacao_em?: string | null;
   /** Último cálculo de deslocamento feito nesta conversa (usado ao registrar o agendamento). */

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { ASSUNTOS_SIMPLES, lerAssuntosSimples } from "@/lib/robo-simples";
 
 type Props = {
   settings: Record<string, any> | null | undefined;
@@ -231,6 +232,29 @@ export function ModoConversaRobo({ settings, patchSettings }: Props) {
               <Switch checked={settings?.robo_atende_ligacao !== false} onCheckedChange={(v) => patchSettings({ robo_atende_ligacao: v })} />
               <span className="text-sm">Puxar a conversa quando o cliente ligar e cair no aviso de que o número não aceita ligações</span>
             </div>
+          </div>
+          <div className="space-y-3 rounded-md border p-3">
+            <Label>Respostas simples sem habilitar o robô</Label>
+            <p className="text-xs text-muted-foreground">
+              Só na Online, no horário do robô e quando ninguém da equipe falou no atendimento. O robô espera 45 segundos,
+              usa a resposta aprovada e deixa o resto com a equipe. Roubo, urgência, reclamação, valores e cancelamento
+              ficam sempre com a equipe, e onde o atendente desligou o robô ele não fala.
+            </p>
+            {ASSUNTOS_SIMPLES.map((a) => {
+              const ligados = lerAssuntosSimples(settings?.robo_simples_assuntos);
+              return (
+                <div key={a.key} className="flex items-start gap-2">
+                  <Switch
+                    checked={ligados.includes(a.key)}
+                    onCheckedChange={(v) => patchSettings({ robo_simples_assuntos: v ? [...ligados, a.key] : ligados.filter((k) => k !== a.key) })}
+                  />
+                  <div>
+                    <span className="text-sm">{a.nome}</span>
+                    <p className="text-xs text-muted-foreground">{a.exemplo}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
           <AgendamentoRobo settings={settings} patchSettings={patchSettings} />
           <Ensinos />
