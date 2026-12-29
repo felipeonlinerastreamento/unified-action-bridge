@@ -3,6 +3,7 @@ import { estaApagada, opcoesDeApagar, type ModoApagar } from "@/lib/apagar-mensa
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 import { BotaoInterno } from "@/components/central/botao-interno";
+import { passaFiltroContato, situacaoDaConversa } from "@/lib/situacao-conversa";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { BotaoTesteInstalacao } from "@/components/robo/botao-teste-instalacao";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
@@ -983,9 +984,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       const phone = (chat.contact?.number || chat.contact?.secondaryName || "").toLowerCase();
       if (!name.includes(searchTerm.toLowerCase()) && !phone.includes(searchTerm.toLowerCase())) return false;
     }
-    // Clientes × internos
-    if (contatoFilter === "clientes" && (chat as any).interno) return false;
-    if (contatoFilter === "internos" && !(chat as any).interno) return false;
+    // Clientes × internos × fornecedores
+    if (!passaFiltroContato(contatoFilter, situacaoDaConversa((chat as any).interno, (chat as any).internoMotivo))) return false;
     // Status filter
     if (statusFilter !== "all") {
       const statusNum = parseInt(statusFilter);
@@ -3909,9 +3909,10 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                         <SelectValue placeholder="Contatos" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="all">Clientes e internos</SelectItem>
+                        <SelectItem value="all">Todos os contatos</SelectItem>
                         <SelectItem value="clientes">Só clientes</SelectItem>
                         <SelectItem value="internos">Só internos (equipe, técnicos, parceiros)</SelectItem>
+                        <SelectItem value="fornecedores">Só fornecedores</SelectItem>
                       </SelectContent>
                     </Select>
                     <MultiSelectFilter

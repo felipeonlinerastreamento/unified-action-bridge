@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2, Users, MessageSquare, ArrowUp, ArrowDown, AlertTriangle, Star, Clock } from "lucide-react";
 import { useFloatingChats } from "./floating-chats-context";
+import { situacaoDaConversa } from "@/lib/situacao-conversa";
 import { isGroupChat } from "@/lib/chat-utils";
 
 
@@ -456,9 +457,15 @@ function ChatListItem({
           {/* Row 5: Tags */}
           {chat.interno && (
             <div className="mt-1">
-              <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-sky-500/50 text-sky-700 dark:text-sky-300" title={chat.internoMotivo ? `Interno: ${chat.internoMotivo}` : "Conversa interna"}>
-                Interno
-              </Badge>
+              {situacaoDaConversa(chat.interno, chat.internoMotivo) === "fornecedor" ? (
+                <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-amber-500/50 text-amber-700 dark:text-amber-300" title="Conversa de fornecedor">
+                  Fornecedor
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-sky-500/50 text-sky-700 dark:text-sky-300" title={chat.internoMotivo ? `Interno: ${chat.internoMotivo}` : "Conversa interna"}>
+                  Interno
+                </Badge>
+              )}
             </div>
           )}
           {tags.length > 0 && (

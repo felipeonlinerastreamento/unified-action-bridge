@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ExternalLink, Loader2 } from "lucide-react";
+import { NOME_SITUACAO, situacaoDaConversa, type SituacaoConversa } from "@/lib/situacao-conversa";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,7 +11,7 @@ import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
 
 const db = supabase as any;
 
-type Resposta = { id: string; chat_id: string; text: string; created_at: string; cliente?: string | null; contato?: string | null; interno?: boolean };
+type Resposta = { id: string; chat_id: string; text: string; created_at: string; cliente?: string | null; contato?: string | null; situacao?: SituacaoConversa };
 
 /**
  * "Avaliar respostas do robô": as mensagens automáticas dos últimos dias numa lista só, com a pergunta do cliente
@@ -32,7 +33,7 @@ export function AvaliarRespostasRobo() {
       const chats = [...new Set(lista.map((m) => m.chat_id))];
       if (!chats.length) return [];
       const [{ data: infos }, { data: dosClientes }] = await Promise.all([
-        db.from("zapi_chats").select("id, contact_name, phone, interno").in("id", chats),
+        db.from("zapi_chats").select("id, contact_name, phone, interno, interno_motivo").in("id", chats),
         db.from("zapi_messages").select("chat_id, text, created_at").in("chat_id", chats).eq("from_me", false)
           .gte("created_at", new Date(new Date(desde).getTime() - 86_400_000).toISOString()).order("created_at").limit(3000),
       ]);
@@ -45,7 +46,7 @@ export function AvaliarRespostasRobo() {
       return lista.map((m) => {
         const antes = (porChat.get(m.chat_id) ?? []).filter((c) => c.created_at < m.created_at);
         const c = info.get(m.chat_id);
-        return { ...m, cliente: antes.length ? antes[antes.length - 1].text : null, contato: c?.contact_name || c?.phone || null, interno: c?.interno === true };
+        return { ...m, cliente: antes.length ? antes[antes.length - 1].text : null, contato: c?.contact_name || c?.phone || null, situacao: situacaoDaConversa(c?.interno, c?.interno_motivo) };
       });
     },
   });
@@ -101,7 +102,7 @@ export function AvaliarRespostasRobo() {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span>
                     <span className="font-medium text-foreground">{r.contato ?? "Contato"}</span>
-                    {r.interno && " · interno"} · {new Date(r.created_at).toLocaleString("pt-BR")}
+                    {r.situacao && r.situacao !== "cliente" && ` · ${NOME_SITUACAO[r.situacao].toLowerCase()}`} · {new Date(r.created_at).toLocaleString("pt-BR")}
                   </span>
                   <Link to="/central" search={{ chat: r.chat_id } as any} className="inline-flex items-center gap-1 text-primary underline">
                     <ExternalLink className="h-3 w-3" /> Abrir conversa
