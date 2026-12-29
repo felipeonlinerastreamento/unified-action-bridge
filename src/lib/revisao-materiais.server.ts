@@ -474,7 +474,7 @@ async function conferirRespostasManus(dono: { coluna: "revisao_id" | "conversa_i
  * as revisões feitas nela, a conversa até aqui e o anexo desta mensagem. O Manus usa uma tarefa por conversa
  * (guardada em revisao_salas_conversas.manus_task_id) e é conferido por atualizarSalaManus.
  */
-export async function responderSala(conversaId: string, mensagemId: string, pedidas: Provedor[]): Promise<{ iniciadas: Provedor[]; semChave: Provedor[] }> {
+export async function responderSala(conversaId: string, mensagemId: string, pedidas: Provedor[], usuario?: { token: string; userId: string }): Promise<{ iniciadas: Provedor[]; semChave: Provedor[] }> {
   const [{ data: conv }, { data: msg }] = await Promise.all([
     db.from("revisao_salas_conversas").select("*, revisao_salas(nome, descricao, geral)").eq("id", conversaId).maybeSingle(),
     db.from("revisao_materiais_mensagens").select("*").eq("id", mensagemId).eq("conversa_id", conversaId).maybeSingle(),
@@ -544,7 +544,9 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
       const pedido = `${instr}${nota}\n\nConversa até agora:\n${transcricao}`;
       let s: Saida;
       try {
-        s = p === "claude" ? await chamarClaude(pedido, arquivos, false, RECURSO_SALA)
+        s = p === "claude" ? (usuario
+            ? await (await import("@/lib/revisao-consultas.server")).claudeComConsultas({ pedido, arquivos, usuario, recurso: RECURSO_SALA })
+            : await chamarClaude(pedido, arquivos, false, RECURSO_SALA))
           : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_SALA }, pedido, arquivos)
           : p === "muse" ? await chamarCompletions({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video && cfg.muse!.recebeVideo ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos)
           : await (async () => {

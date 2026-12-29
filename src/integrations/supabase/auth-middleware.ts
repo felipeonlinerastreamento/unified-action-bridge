@@ -82,6 +82,8 @@ export const requireSupabaseAuth = createMiddleware({ type: 'function' })
         supabase,
         userId: data.claims.sub,
         claims: data.claims,
+        // Token do login, para consultas que rodam depois da resposta com a mesma permissão (salas da Revisão de materiais).
+        accessToken: token,
       },
     })
   }
