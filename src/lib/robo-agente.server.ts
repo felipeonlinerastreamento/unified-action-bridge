@@ -26,6 +26,8 @@ import {
   lerCoordenadas,
   lerDecisao,
   mensagemAoChamarOperador,
+  mensagemParcial,
+  resumoDaParcial,
   precisaEscalar,
   precisaSegundoAviso,
   destinosSegundoAviso,
@@ -584,7 +586,7 @@ async function situacaoDoVeiculo(entrada: any, cliente: NonNullable<ClienteIdent
 }
 
 /** Executa uma ferramenta de consulta. Tudo só leitura e só do cliente identificado. */
-async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado, chat: any): Promise<unknown> {
+async function executarFerramenta(nome: string, entrada: any, cliente: ClienteIdentificado, chat: any, escuta = false): Promise<unknown> {
   if (!cliente) return { erro: "Cliente não identificado pelo telefone. Peça o CNPJ e use identificar_por_cnpj; sem isso não informe dados." };
   if (cliente.porCnpj && FERRAMENTAS_SO_PELO_TELEFONE.has(nome)) {
     return { erro: "Cliente identificado só pelo CNPJ digitado: posição, placas e dados do cadastro ficam com a equipe. Chame o operador com o pedido." };
@@ -639,6 +641,8 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
     if (!cliente.cnpj) return { erro: "Empresa sem CNPJ/CPF cadastrado." };
     const escolha = escolherNota(await notasDoGsystem(cliente.cnpj), entrada?.numero);
     if ("erro" in escolha) return escolha;
+    // Na escuta nada sai para o cliente: a simulação segue como se o PDF tivesse ido (28/12).
+    if (escuta) return { enviado: true, numero: escolha.numero, arquivo: nomeArquivoNota(escolha.numero) };
     return enviarNotaAoCliente(chat, escolha);
   }
   if (nome === "chamados_abertos") {
@@ -704,7 +708,7 @@ const FERRAMENTAS_AGENDA_BASE = () => [...FERRAMENTAS_AGENTE] as any[];
 
 type DecisaoFinal = DecisaoAgente | { acao: "agendar"; ficha: FichaAgendamento; taxa: Taxa; deslocamento: NonNullable<EstadoAgente["deslocamento"]>; mensagemAoCliente: string; clienteNome: string | null };
 
-async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], clienteInicial: ClienteIdentificado, estado: EstadoAgente, emp: ContextoEmpresa): Promise<DecisaoFinal> {
+async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa[], clienteInicial: ClienteIdentificado, estado: EstadoAgente, emp: ContextoEmpresa, escuta = false): Promise<DecisaoFinal> {
   let cliente = clienteInicial;
   const agendar = !!cfg.agendamento_ativo;
   // Outra empresa: só as ferramentas de agendamento e as finais (as consultas são de clientes da Online).
@@ -819,7 +823,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
               saida = { ok: true, empresa: achada.name, aviso: "Identificado pelo CNPJ: pode tratar de faturas, chamados e agendamento. Posição, placas e acessos ficam com a equipe." };
             }
           }
-        } else saida = await executarFerramenta(u.name, u.input, cliente, chat);
+        } else saida = await executarFerramenta(u.name, u.input, cliente, chat, escuta);
       }
       catch (e) { saida = { erro: e instanceof Error ? e.message : String(e) }; }
       resultados.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(saida).slice(0, 8000) });
@@ -892,7 +896,7 @@ async function enviarAoCliente(chat: any, texto: string): Promise<void> {
 }
 
 /** Pop-up para quem vai assumir: o responsável da conversa; sem responsável, quem o setor indicar; senão a gestão. */
-async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado, avisoAoCliente: string | null, urgente = false): Promise<string[]> {
+async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "chamar_operador" }>, cliente: ClienteIdentificado, avisoAoCliente: string | null, urgente = false, parcial = false): Promise<string[]> {
   if (d.setor && !chat.assigned_to) await assignIfNeeded(chat.id, d.setor);
   const { data: atual } = await db.from("zapi_chats").select("assigned_to").eq("id", chat.id).maybeSingle();
   let destinos: string[] = atual?.assigned_to ? [atual.assigned_to] : [];
@@ -901,7 +905,8 @@ async function chamarOperador(chat: any, d: Extract<DecisaoAgente, { acao: "cham
     destinos = [...new Set(((gestao ?? []) as any[]).map((g) => g.user_id))];
   }
   const quem = cliente?.nome || chat.contact_name || chat.phone;
-  const aviso = avisoAoCliente ? `\nO cliente recebeu: "${avisoAoCliente}"` : "\nO cliente não recebeu mensagem agora (já tinha recebido o aviso de espera neste atendimento).";
+  // A resposta parcial pode trazer linha digitável e Pix: o pop-up fica com o resumo do que foi e do que falta.
+  const aviso = parcial ? "\nO cliente já sabe que o restante está sendo visto." : avisoAoCliente ? `\nO cliente recebeu: "${avisoAoCliente}"` : "\nO cliente não recebeu mensagem agora (já tinha recebido o aviso de espera neste atendimento).";
   const mensagem = [`Motivo: ${d.motivo}`, d.resumo ? `\n${d.resumo}` : "", aviso, "\nAo entrar na conversa, você decide se devolve ao robô ou segue no atendimento."].join("");
   if (destinos.length) {
     await db.from("notifications").insert(destinos.map((user_id) => ({
@@ -1166,7 +1171,7 @@ export async function processarAgente(chatId: string): Promise<void> {
     const transferir = sobreRobo === "transferir";
     let decisao: DecisaoFinal = transferir
       ? { acao: "chamar_operador", motivo: "Cliente pediu para falar com um atendente", resumo: "", setor: null, mensagemAoCliente: avisoDeTransferencia(chatId) }
-      : await decidir(cfg, chat, mensagens, cliente, { ...limpo, nota_unica: notaUnica }, emp);
+      : await decidir(cfg, chat, mensagens, cliente, { ...limpo, nota_unica: notaUnica }, emp, escuta);
     if ((limpo.respostas ?? 0) >= max && decisao.acao === "responder") {
       decisao = { acao: "chamar_operador", motivo: `Conversa longa (${max} respostas do robô)`, resumo: "", setor: null, mensagemAoCliente: "" };
     }
@@ -1196,12 +1201,16 @@ export async function processarAgente(chatId: string): Promise<void> {
       decisao = { acao: "chamar_operador", motivo: "O robô não soube responder", resumo: "", setor: null, mensagemAoCliente: "" };
     }
 
+    // Mais de um pedido e só parte com resposta: o cliente recebe essa parte e a equipe fica com o resto (28/12).
+    const parcial = decisao.acao === "chamar_operador" ? decisao.parcial : null;
+    const textoParcial = mensagemParcial(parcial, mensagens, cumprimentado);
+
     if (escuta) {
       if (decisao.acao !== "responder") await gravarEstado(chatId, { ...limpo, simulou_chamada_em: new Date().toISOString() });
       else if (limpo.cumprimentou_em === agoraIso || limpo.pediu_texto_em === agoraIso) await gravarEstado(chatId, limpo);
       await registrar(chat, textoCliente, "simulated", {
         detected_intent: decisao.acao === "responder" ? "Robô (conversa)" : decisao.acao === "agendar" ? "Agendamento (ficha pronta)" : `Chamaria o operador: ${decisao.motivo}`,
-        reply_text: decisao.acao === "responder" ? decisao.texto : decisao.acao === "agendar" ? resumoFicha(decisao.ficha, decisao.taxa, cliente?.nome ?? null) : decisao.resumo || null,
+        reply_text: decisao.acao === "responder" ? decisao.texto : decisao.acao === "agendar" ? resumoFicha(decisao.ficha, decisao.taxa, cliente?.nome ?? null) : [textoParcial ? `Responderia ao cliente: ${textoParcial}` : "", resumoDaParcial(parcial, decisao.resumo, !!textoParcial)].filter(Boolean).join("\n\n") || null,
       });
       return;
     }
@@ -1220,7 +1229,7 @@ export async function processarAgente(chatId: string): Promise<void> {
 
     // Cliente nunca fica no silêncio: um aviso curto de espera, no máximo um por atendimento.
     // Quem aceitou o atendente sempre ouve que a equipe já foi chamada.
-    const aviso = transferir ? decisao.mensagemAoCliente : mensagemAoChamarOperador(limpo, mensagens[0]?.created_at ?? null, decisao.mensagemAoCliente);
+    const aviso = transferir ? decisao.mensagemAoCliente : textoParcial ?? mensagemAoChamarOperador(limpo, mensagens[0]?.created_at ?? null, decisao.mensagemAoCliente);
     let avisoEnviado: string | null = null;
     if (aviso) {
       try {
@@ -1230,18 +1239,21 @@ export async function processarAgente(chatId: string): Promise<void> {
         console.error("[robo-agente] aviso de espera falhou", chatId, e);
       }
     }
+    const parcialEnviada = !!textoParcial && avisoEnviado === textoParcial;
+    decisao = { ...decisao, resumo: resumoDaParcial(parcial, decisao.resumo, parcialEnviada) };
     const pausadoEm = new Date().toISOString();
     await gravarEstado(chatId, {
       ...limpo, pausado: true, chamou_operador: true, motivo: decisao.motivo, resumo: decisao.resumo || null, pausado_em: pausadoEm, escalado_em: null, escalado_gestao_em: null,
+      ...(parcialEnviada && !cumprimentado && comecaComCumprimento(textoParcial) ? { cumprimentou_em: pausadoEm } : {}),
       aviso_espera_em: avisoEnviado ? pausadoEm : (limpo.aviso_espera_em ?? null),
     });
-    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente, avisoEnviado, transferir);
+    const notificados = await chamarOperador(chat, emp.setor ? { ...decisao, setor: emp.setor } : decisao, cliente, avisoEnviado, transferir, parcialEnviada);
     const { agente: depois } = await lerEstado(chatId);
     await gravarEstado(chatId, { ...depois, notificados });
     await registrar(chat, textoCliente, "handoff", {
       detected_intent: `Chamou o operador: ${decisao.motivo}`,
       reply_text: decisao.resumo || null,
-      collected_data: { setor: decisao.setor, cliente: cliente?.nome ?? null },
+      collected_data: { setor: decisao.setor, cliente: cliente?.nome ?? null, ...(parcialEnviada ? { resposta_parcial: textoParcial } : {}) },
     });
   } finally {
     emAndamento.delete(chatId);
