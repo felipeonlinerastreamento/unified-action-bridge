@@ -68,3 +68,8 @@ export function oportunidadesResumo(
     listadas: Math.min(f.limite, filtradas.length),
   };
 }
+
+/** O serviço recusou o pedido por causa das ferramentas (modelo sem suporte): segue sem consultas. */
+export function recusouFerramentas(status: number, mensagem: string): boolean {
+  return (status === 400 || status === 404 || status === 422) && /\b(tools?|tool_choice|function[ _-]?call(ing)?|functions)\b/i.test(String(mensagem ?? ""));
+}

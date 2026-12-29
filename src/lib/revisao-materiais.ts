@@ -362,7 +362,7 @@ export function pedidoConversa(p: {
   const pend = textoPendencias(p.pendencias);
   return `Você é ${NOME_PROVEDOR[p.provedor]} e participa de uma conversa com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""} sobre a peça "${p.titulo.trim()}" (anexa).
 ${minha}
-${p.sala ? `\n${blocoSala(p.sala)}\n` : ""}${pend ? `\n${pend}\n` : ""}
+${p.sala ? `\n${blocoSala(p.provedor === "manus" ? salaParaManus(p.sala) : p.sala)}\n` : ""}${pend ? `\n${pend}\n` : ""}
 Como responder:
 - Responda à última mensagem da equipe, em português do Brasil, de forma curta e direta (até uns 8 parágrafos curtos ou uma lista).
 - Pode concordar ou discordar das outras IAs pelo nome, sempre com base no que aparece na peça. Não invente.
@@ -427,7 +427,17 @@ export function notaAudio(p: { nome: string | null | undefined; transcricao: str
 
 // ------------------------------------------------------------------ salas (projetos)
 
-export type SalaContexto = { nome: string; descricao?: string | null; contextoGeral?: string | null };
+export type SalaContexto = {
+  nome: string; descricao?: string | null; contextoGeral?: string | null;
+  /** Versão curta para o Manus (limite de ~5 mil tokens): descrição da sala primeiro e o contexto geral resumido. */
+  curto?: boolean;
+};
+
+/** Quanto do Contexto geral vai para o Manus (o resto do texto da sala vem antes e não é cortado). */
+export const MAX_CONTEXTO_MANUS = 3_000;
+
+/** A sala no formato que vai para o Manus (descrição primeiro, contexto geral cortado). */
+export const salaParaManus = <S extends SalaContexto | null | undefined>(s: S): S => (s ? ({ ...s, curto: true } as S) : s);
 
 /**
  * Bloco da sala no pedido: primeiro o contexto geral da empresa (aba Contexto geral, igual para todas as salas),
@@ -437,7 +447,13 @@ export function blocoSala(s: SalaContexto): string {
   const g = String(s.contextoGeral ?? "").trim();
   const d = String(s.descricao ?? "").trim();
   const sala = `Sala (projeto): ${s.nome.trim()}.${d ? `\nDescrição e orientações da sala (siga em tudo o que responder):\n${d}` : ""}`;
-  return g ? `Contexto geral da empresa (leia antes de tudo; vale para todas as salas):\n${g}\n\n${sala}` : sala;
+  if (!g) return sala;
+  if (s.curto) {
+    // Manus: a sala vem primeiro e inteira; o contexto geral vai resumido, para tudo caber no limite dele.
+    const resumo = g.length > MAX_CONTEXTO_MANUS ? `${g.slice(0, MAX_CONTEXTO_MANUS).trimEnd()} … (trecho do contexto geral; o resto foi omitido por limite de tamanho)` : g;
+    return `${sala}\n\nContexto geral da empresa (vale para todas as salas):\n${resumo}`;
+  }
+  return `Contexto geral da empresa (leia antes de tudo; vale para todas as salas):\n${g}\n\n${sala}`;
 }
 
 // ------------------------------------------------------------------ menção @sala (especialista de outra sala)
@@ -596,7 +612,7 @@ export function pedidoSala(p: {
   const pend = textoPendencias(p.pendencias);
   const revs = (p.revisoes ?? []).slice(0, 10);
   return `Você é ${NOME_PROVEDOR[p.provedor]} e participa da conversa "${p.conversa.trim()}" com a equipe da Online Rastreamento${outros.length ? ` e com outras IAs (${outros.join(", ")})` : ""}, dentro de uma sala de trabalho.
-${blocoSala(p.sala)}
+${blocoSala(p.provedor === "manus" ? salaParaManus(p.sala) : p.sala)}
 ${pend ? `\nMemória da sala — ${pend}\n` : ""}${revs.length ? `\nMateriais já revisados nesta sala: ${revs.map((r) => `"${r.titulo}" (${r.nota != null ? `nota ${r.nota}, ` : ""}${r.problemas} problema(s))`).join("; ")}.\n` : ""}${blocoConvidados(p.convidadas ?? [])}${(p.outrasSalas ?? []).length ? `\nOutras salas da empresa (a equipe pode chamar com @): ${(p.outrasSalas ?? []).map((n) => `@${apelidoSala(n)}`).join(", ")}. Se a pergunta for de outro setor, sugira chamar a sala certa.\n` : ""}
 ${blocoRodada(p.rodada ?? [], !!p.ultima)}${(p.chamadas ?? []).length ? `\nNesta mensagem a equipe chamou com @ só: ${(p.chamadas ?? []).map((x) => NOME_PROVEDOR[x]).join(", ")}. Você foi chamado: responda agora, sem esperar as outras IAs.\n` : ""}
 Como responder:

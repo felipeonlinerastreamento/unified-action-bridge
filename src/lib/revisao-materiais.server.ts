@@ -9,7 +9,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
-import { textoParaManus, notaAudio,
+import { salaParaManus, textoParaManus, notaAudio,
   destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoCurtoManus, pedidoSala, pedidoRevisao, respostaManusDesde, iasDaVez, PROVEDORES, salasMencionadas, type RespostaRodada, type SalaConvidada, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
@@ -128,6 +128,20 @@ async function chamarCompletions(p: { url: string; chave: string; modelo: string
   } catch (e) {
     return { ok: false, texto: "", modelo: p.modelo, custo: null, erro: erroDe(e, p.quem) };
   }
+}
+
+/**
+ * ChatGPT/Muse numa sala: com o login de quem perguntou, podem consultar o sistema (mesmas consultas do Claude);
+ * sem login ou quando o modelo não aceita ferramentas, seguem como antes.
+ */
+async function completionsSala(p: Parameters<typeof chamarCompletions>[0], pedido: string, arquivos: Arquivo[], usuario?: { token: string; userId: string }): Promise<Saida> {
+  if (usuario) {
+    const { completionsComConsultas } = await import("@/lib/revisao-consultas.server");
+    const partes = [{ type: "text", text: pedido }, ...arquivos.map(parteArquivo), ...(p.videos ?? []).map((url) => ({ type: "video_url", video_url: { url } }))];
+    const r = await completionsComConsultas({ url: p.url, chave: p.chave, modelo: p.modelo, provedorUso: p.provedorUso, quem: p.quem, extras: p.extras, recurso: p.recurso ?? RECURSO, partes, usuario });
+    if (!r.semFerramentas) return { ok: r.ok, texto: r.texto, modelo: r.modelo, custo: r.custo, erro: r.erro };
+  }
+  return chamarCompletions(p, pedido, arquivos);
 }
 
 const MANUS = "https://api.manus.ai/v2";
@@ -296,6 +310,8 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
   const { data: conf } = await db.from("revisao_materiais_config").select("regras_marca, dados_corretos").eq("id", 1).maybeSingle();
   const sala = await salaDe(rev.sala_id);
   const pedido = pedidoRevisao({ titulo: rev.titulo, contexto: rev.contexto, verificacoes: rev.verificacoes ?? [], regrasMarca: conf?.regras_marca, dadosCorretos: conf?.dados_corretos, sala });
+  // Manus: mesma revisão, com a descrição da sala primeiro e o contexto geral resumido (limite de ~5 mil tokens).
+  const pedidoManus = sala ? pedidoRevisao({ titulo: rev.titulo, contexto: rev.contexto, verificacoes: rev.verificacoes ?? [], regrasMarca: conf?.regras_marca, dadosCorretos: conf?.dados_corretos, sala: salaParaManus(sala) }) : pedido;
 
   void (async () => {
     let arq: Arquivo;
@@ -309,7 +325,8 @@ export async function iniciarRevisao(revisaoId: string, pedidas: Provedor[]): Pr
       let s: Saida;
       // Vídeo: Claude e ChatGPT conferem a folha de quadros; Muse e Manus recebem também o vídeo.
       const recebeVideo = video && ((p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus");
-      const pedidoP = video ? `${pedido}\n\n${notaVideo({ duracao: rev.video_duracao, recebeVideo })}` : pedido;
+      const base = p === "manus" ? pedidoManus : pedido;
+      const pedidoP = video ? `${base}\n\n${notaVideo({ duracao: rev.video_duracao, recebeVideo })}` : base;
       try {
         s = p === "claude" ? await chamarClaude(pedidoP, [arq])
           : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: true }, pedidoP, [arq])
@@ -547,8 +564,8 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
         s = p === "claude" ? (usuario
             ? await (await import("@/lib/revisao-consultas.server")).claudeComConsultas({ pedido, arquivos, usuario, recurso: RECURSO_SALA })
             : await chamarClaude(pedido, arquivos, false, RECURSO_SALA))
-          : p === "chatgpt" ? await chamarCompletions({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_SALA }, pedido, arquivos)
-          : p === "muse" ? await chamarCompletions({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video && cfg.muse!.recebeVideo ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos)
+          : p === "chatgpt" ? await completionsSala({ url: "https://api.openai.com/v1/chat/completions", chave: cfg.openai!.chave, modelo: cfg.openai!.modelo, provedorUso: "openai", quem: "a OpenAI", jsonNativo: false, recurso: RECURSO_SALA }, pedido, arquivos, usuario)
+          : p === "muse" ? await completionsSala({ url: cfg.muse!.url, chave: cfg.muse!.chave, modelo: cfg.muse!.modelo, provedorUso: cfg.muse!.fonte === "meta" ? "meta" : "openrouter", quem: cfg.muse!.quem, jsonNativo: false, extras: { "X-Title": "Gestao Online - Salas" }, recurso: RECURSO_SALA, videos: video && cfg.muse!.recebeVideo ? [await linkAssinado(video)].filter(Boolean) as string[] : [] }, pedido, arquivos, usuario)
           : await (async () => {
             const extras = video ? [await videoParaManus(cfg.manus!.chave, video, msg.anexo_nome || "video.mp4")].filter(Boolean) : [];
             // A tarefa do Manus já tem o contexto e as orientações: a mensagem seguinte vai curta (o Manus recusa acima de ~5 mil tokens).

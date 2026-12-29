@@ -15,9 +15,11 @@ import getTicket from "@/lib/mcp/tools/get-ticket";
 import crmLembretes from "@/lib/mcp/tools/crm-lembretes";
 import { supabaseForUser } from "@/lib/mcp/supabase";
 import { iaComFerramentas } from "@/lib/ia.server";
+import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
+import { ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 import { lerDataUri } from "@/lib/ia-anthropic";
 import { custoTokensUsd } from "@/lib/custos-sistema";
-import { MAX_RESULTADO_CONSULTA, MAX_RODADAS_CONSULTA, MODELO_CLAUDE_SALA_PADRAO, cortarResultado, oportunidadesResumo, textoFinalClaude } from "@/lib/revisao-consultas";
+import { MAX_RESULTADO_CONSULTA, MAX_RODADAS_CONSULTA, MODELO_CLAUDE_SALA_PADRAO, cortarResultado, oportunidadesResumo, recusouFerramentas, textoFinalClaude } from "@/lib/revisao-consultas";
 
 /** Quem está perguntando: o mesmo formato que as ferramentas do conector esperam (ToolContext). */
 export type Usuario = { token: string; userId: string };
@@ -150,4 +152,64 @@ export async function claudeComConsultas(p: { pedido: string; arquivos: { dataUr
     mensagens.push({ role: "user", content: resultados });
   }
   return { ok: false, texto: "", modelo, custo: custo || null, erro: "o Claude não terminou a resposta" };
+}
+
+
+// ------------------------------------------------------------------ ChatGPT e Muse (formato chat completions)
+
+const FERRAMENTAS_COMPLETIONS = () => CONSULTAS.map((c) => ({ type: "function", function: { name: c.nome, description: c.descricao.slice(0, 1000), parameters: esquema(c.shape) } }));
+
+/**
+ * ChatGPT (OpenAI) e Muse (Meta ou OpenRouter) com as mesmas consultas, no formato "tools" do chat completions.
+ * Quando o serviço recusa ferramentas (modelo sem suporte), devolve semFerramentas para quem chamou seguir sem consultas.
+ */
+export async function completionsComConsultas(p: {
+  url: string; chave: string; modelo: string; provedorUso: string; quem: string; extras?: Record<string, string>;
+  recurso: string; partes: any[]; usuario: Usuario;
+}): Promise<{ ok: boolean; texto: string; modelo: string; custo: number | null; erro?: string; semFerramentas?: boolean }> {
+  if (await iaBloqueadaPeloLimite()) return { ok: false, texto: "", modelo: p.modelo, custo: null, erro: ERRO_LIMITE_IA };
+  const mensagens: any[] = [{ role: "system", content: SISTEMA.replace("Você é o Claude", "Você é uma IA") }, { role: "user", content: p.partes }];
+  let custo = 0;
+  let modeloVisto = p.modelo;
+  for (let rodada = 0; rodada < MAX_RODADAS_CONSULTA; rodada++) {
+    const ultima = rodada === MAX_RODADAS_CONSULTA - 1;
+    const corpo: Record<string, unknown> = { model: p.modelo, messages: mensagens, tools: FERRAMENTAS_COMPLETIONS(), tool_choice: ultima ? "none" : "auto" };
+    if (p.provedorUso === "openai") corpo.max_completion_tokens = 16000;
+    else corpo.max_tokens = 8000;
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 240_000);
+    let res: Response;
+    let json: any;
+    try {
+      res = await fetch(p.url, { method: "POST", headers: { Authorization: `Bearer ${p.chave}`, "Content-Type": "application/json", ...(p.extras ?? {}) }, body: JSON.stringify(corpo), signal: ctl.signal });
+      json = await res.json().catch(() => ({}));
+    } catch (e: any) {
+      return { ok: false, texto: "", modelo: modeloVisto, custo: custo || null, erro: e?.name === "AbortError" ? `${p.quem} demorou demais` : `${p.quem}: ${e?.message ?? e}` };
+    } finally {
+      clearTimeout(t);
+    }
+    const entrada = Number(json?.usage?.prompt_tokens ?? 0);
+    const saida = Number(json?.usage?.completion_tokens ?? 0);
+    modeloVisto = String(json?.model || p.modelo);
+    if (entrada || saida) void registrarUsoIa({ recurso: p.recurso, modelo: p.modelo, provedor: p.provedorUso, entrada, saida });
+    custo += typeof json?.usage?.cost === "number" ? json.usage.cost : (custoTokensUsd(p.modelo, entrada, saida) ?? 0);
+    if (!res.ok) {
+      const m = String(json?.error?.message || `erro ${res.status}`);
+      if (rodada === 0 && recusouFerramentas(res.status, m)) return { ok: false, texto: "", modelo: modeloVisto, custo: custo || null, semFerramentas: true };
+      return { ok: false, texto: "", modelo: modeloVisto, custo: custo || null, erro: res.status === 401 ? `${p.quem} recusou a chave (${m})` : res.status === 402 || res.status === 429 ? `${p.quem} sem crédito ou no limite agora (${m})` : `${p.quem}: ${m}` };
+    }
+    const msg = json?.choices?.[0]?.message ?? {};
+    const chamadas: any[] = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    if (!chamadas.length) {
+      const texto = String(msg.content ?? "").trim();
+      return texto ? { ok: true, texto, modelo: modeloVisto, custo: custo || null } : { ok: false, texto: "", modelo: modeloVisto, custo: custo || null, erro: `${p.quem} não respondeu` };
+    }
+    mensagens.push({ role: "assistant", content: msg.content ?? null, tool_calls: chamadas });
+    for (const c of chamadas) {
+      let entradaFn: unknown = {};
+      try { entradaFn = JSON.parse(String(c?.function?.arguments || "{}")); } catch { entradaFn = {}; }
+      mensagens.push({ role: "tool", tool_call_id: c.id, content: await rodarConsulta(String(c?.function?.name ?? ""), entradaFn, p.usuario) });
+    }
+  }
+  return { ok: false, texto: "", modelo: modeloVisto, custo: custo || null, erro: `${p.quem} não terminou a resposta` };
 }

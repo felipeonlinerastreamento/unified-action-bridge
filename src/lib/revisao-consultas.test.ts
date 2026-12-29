@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cortarResultado, MODELO_CLAUDE_SALA_PADRAO, oportunidadesResumo, situacaoOportunidade, textoFinalClaude } from "./revisao-consultas";
+import { recusouFerramentas, cortarResultado, MODELO_CLAUDE_SALA_PADRAO, oportunidadesResumo, situacaoOportunidade, textoFinalClaude } from "./revisao-consultas";
 
 const etapas = [
   { id: "e1", name: "Prospecção", position: 1, is_won: false, is_lost: false },
@@ -35,4 +35,11 @@ describe("consultas do Claude nas salas", () => {
     expect(cortarResultado("ok", 10)).toBe("ok");
     expect(textoFinalClaude([{ type: "tool_use", name: "x" }, { type: "text", text: " Resposta " }])).toBe("Resposta");
   });
+});
+
+test("modelo sem ferramentas: segue sem consultas só quando o erro fala de tools", () => {
+  expect(recusouFerramentas(400, "This model does not support tools")).toBe(true);
+  expect(recusouFerramentas(400, "Unsupported parameter: 'tool_choice'")).toBe(true);
+  expect(recusouFerramentas(400, "Invalid image")).toBe(false);
+  expect(recusouFerramentas(429, "tools quota")).toBe(false);
 });
