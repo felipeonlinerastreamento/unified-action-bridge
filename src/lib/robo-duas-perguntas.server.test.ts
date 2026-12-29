@@ -171,6 +171,23 @@ describe("primeiro contato: cliente só cumprimentou, com o robô desligado na c
     expect(t.notifications[0].message).toContain(textos[0]);
     expect(t.bot_auto_reply_log.map((l) => l.outcome)).toEqual(["sent", "handoff"]);
   }));
+  test("robô ligado sozinho pelo sistema também passa; ligado por uma pessoa, segue conduzindo", () => noExpediente(async () => {
+    respostasIa = [];
+    const ligado = async (texto: string | null, por: string | null) => {
+      if (texto) t.zapi_messages.push({ chat_id: "c1", from_me: false, text: texto, created_at: new Date(Date.now() - 9000).toISOString() });
+      Object.assign(t.zapi_chats[0], { robo_ativo: true, robo_ativo_por: por, bot_state: { agente: { ...(t.zapi_chats[0].bot_state?.agente ?? {}), pendente_ate: 1 } } });
+      await processarAgente("c1");
+    };
+    await ligado("Boa tarde", null); await ligado(null, null);
+    expect(textos).toHaveLength(1);
+    expect(agente()).toMatchObject({ pausado: true, chamou_operador: true, simples: ["cumprimento"] });
+    expect(t.notifications).toHaveLength(1);
+    t.zapi_messages = []; t.zapi_chats[0].bot_state = {}; t.notifications = []; textos = [];
+    await ligado("Boa tarde", "u9"); await ligado(null, "u9");
+    expect(textos).toHaveLength(1);
+    expect(agente().chamou_operador).toBeFalsy();
+    expect(t.notifications).toHaveLength(0);
+  }));
   test("quieto se o cliente já disse o que precisa, se é conversa interna ou com a chave desligada", () => noExpediente(async () => {
     const ia = () => { respostasIa = [{ nome: "chamar_operador", input: { motivo: "x", resumo: "", setor: "Atendimento" } }]; };
     ia(); await passo("Oi, quero agendar uma manutenção");

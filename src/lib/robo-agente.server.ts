@@ -1239,8 +1239,16 @@ export async function processarAgente(chatId: string): Promise<void> {
           return;
         }
         await enviarAoCliente(chat, texto);
-        await gravarEstado(chatId, { ...marcado, respostas: (limpo.respostas ?? 0) + 1 });
+        // Robô que o sistema ligou sozinho numa espera anterior (ninguém o escolheu): mesma regra do primeiro contato
+        // das outras conversas da Online, passa para a equipe em seguida (29/12). Ligado por uma pessoa, segue conduzindo.
+        const passar = !geral && !emp.outra && !chat.robo_ativo_por && chat.interno !== true
+          && lerAssuntosSimples(cfg.robo_simples_assuntos).includes("cumprimento");
+        await gravarEstado(chatId, {
+          ...marcado, respostas: (limpo.respostas ?? 0) + 1,
+          ...(passar ? { simples: ["cumprimento"], simples_em: marcado.cumprimentou_em } : {}),
+        });
         await registrar(chat, textoCliente, "sent", { reply_text: texto });
+        if (passar) await passarDepoisDoCumprimento(chat, textoCliente, texto);
         return;
       }
       // Só fotos/arquivos mesmo depois da espera: pergunta uma vez o que precisa; depois fica quieto.
