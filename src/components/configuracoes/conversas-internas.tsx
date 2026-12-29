@@ -20,7 +20,7 @@ import type { TableColumn } from "@/lib/table-columns";
 const db = supabase as any;
 
 type Linha = {
-  id: string; contato: string; telefone: string; grupo: boolean; canal: string; setor: string;
+  id: string; contato: string; telefone: string; grupo: boolean; canal: string; canalId: string | null; setor: string;
   interno: boolean; motivo: string; manual: boolean | null; ultima: string | null;
 };
 
@@ -63,6 +63,7 @@ export function ConversasInternas() {
         telefone: ehGrupo(String(c.phone ?? "")) ? "Grupo" : String(c.phone ?? ""),
         grupo: ehGrupo(String(c.phone ?? "")),
         canal: nomeCanal.get(c.channel_id) ?? "",
+        canalId: c.channel_id ?? null,
         setor: c.sector_name ?? "",
         interno: c.interno === true,
         motivo: c.interno ? (c.interno_motivo ?? "") : "",
@@ -171,7 +172,7 @@ export function ConversasInternas() {
                     <TableCell><Checkbox checked={selecionadas.has(l.id)} onCheckedChange={() => alternar(l.id)} aria-label={`Selecionar ${l.contato}`} /></TableCell>
                     {visivel("contato") && (
                       <TableCell>
-                        <Link to="/central" search={{ chat: l.id } as any} className="hover:underline">{l.contato || "—"}</Link>
+                        <Link to="/central" search={{ chat: l.id, channel: l.canalId ?? undefined } as any} className="hover:underline">{l.contato || "—"}</Link>
                       </TableCell>
                     )}
                     {visivel("telefone") && <TableCell className="whitespace-nowrap text-muted-foreground">{l.telefone || "—"}</TableCell>}
