@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   ehAudio,
+  blocoSala,
+  salaParaManus,
+  MAX_CONTEXTO_MANUS,
   textoParaManus,
   MAX_TEXTO_MANUS,
   notaAudio,
@@ -325,5 +328,26 @@ describe("IA marcada continua na conversa", () => {
     expect(iasDaVez("@muse sua vez", ["@manus oi"])).toEqual({ todos: false, ias: ["muse"], continua: false });
     expect(iasDaVez("oi", [])).toBeNull();
     expect(iasDaVez("e agora?", ["@manus oi", "@financeiro veja isso"])?.ias).toEqual(["manus"]);
+  });
+});
+
+describe("sala no Manus", () => {
+  const sala = { nome: "Financeiro", descricao: "Gestor financeiro da empresa.", contextoGeral: `INICIO ${"x".repeat(15_000)} FIM-DO-CONTEXTO` };
+  test("as outras IAs recebem o contexto geral inteiro antes da sala", () => {
+    const b = blocoSala(sala);
+    expect(b.indexOf("Contexto geral")).toBeLessThan(b.indexOf("Sala (projeto)"));
+    expect(b).toContain("FIM-DO-CONTEXTO");
+  });
+  test("o Manus recebe a sala primeiro e o contexto geral resumido", () => {
+    const b = blocoSala(salaParaManus(sala));
+    expect(b.startsWith("Sala (projeto): Financeiro.")).toBe(true);
+    expect(b).toContain("Gestor financeiro da empresa.");
+    expect(b).not.toContain("FIM-DO-CONTEXTO");
+    expect(b.length).toBeLessThan(MAX_CONTEXTO_MANUS + 500);
+  });
+  test("pedidoSala usa a versão curta só para o Manus", () => {
+    const base = { sala, conversa: "Teste", participantes: ["claude", "manus"] as any, pendencias: [], temAnexoNovo: false };
+    expect(pedidoSala({ ...base, provedor: "manus" })).not.toContain("FIM-DO-CONTEXTO");
+    expect(pedidoSala({ ...base, provedor: "claude" })).toContain("FIM-DO-CONTEXTO");
   });
 });
