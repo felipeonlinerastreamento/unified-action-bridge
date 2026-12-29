@@ -1,12 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { MargemTab } from "@/components/financeiro/margem-tab";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Wallet, Loader2, Lock } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
 import { useAuth } from "@/hooks/use-auth";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { useFinanceAccess, useFinData } from "@/components/financeiro/use-fin";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { lancamentosDaEmpresa, useFinanceAccess, useFinData } from "@/components/financeiro/use-fin";
 import { PainelTab } from "@/components/financeiro/painel-tab";
 import { LancamentosTab } from "@/components/financeiro/lancamentos-tab";
 import { ComprovantesTab } from "@/components/financeiro/comprovantes-tab";
@@ -41,7 +43,12 @@ function FinanceiroContent() {
   const { canAccess, isLoading } = useFinanceAccess();
   const search = Route.useSearch();
   const [tab, setTab] = useState(search.tab ?? "painel");
-  const data = useFinData(canAccess);
+  const tudo = useFinData(canAccess);
+  const [empresa, setEmpresa] = useState<string | null>(null);
+  const principal = tudo.empresas.find((e) => e.principal)?.id ?? null;
+  const data = useMemo(() => ({ ...tudo, lancamentos: lancamentosDaEmpresa(tudo.lancamentos, tudo.empresas, empresa) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tudo.lancamentos, tudo.categorias, tudo.empresas, tudo.contas, tudo.isLoading, tudo.error, empresa]);
 
   if (isLoading) return <Loader2 className="h-5 w-5 animate-spin" />;
   if (!canAccess) {
@@ -58,9 +65,23 @@ function FinanceiroContent() {
   const aAprovar = data.lancamentos.filter((l) => l.tipo === "pagar" && l.aprovacao === "pendente" && l.status !== "cancelado").length;
   return (
     <div className="space-y-4">
-      <div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+       <div>
         <h1 className="text-2xl font-bold flex items-center gap-2"><Wallet className="h-6 w-6" /> Financeiro</h1>
         <p className="text-sm text-muted-foreground">Contas a pagar e a receber, comprovantes, fluxo de caixa, DRE e conciliação bancária.</p>
+       </div>
+        {tudo.empresas.length > 1 && (
+          <div className="w-64 space-y-1">
+            <Label className="text-xs">Empresa</Label>
+            <Select value={empresa ?? principal ?? "todas"} onValueChange={setEmpresa}>
+              <SelectTrigger className="h-9" aria-label="Empresa"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {tudo.empresas.map((e) => <SelectItem key={e.id} value={e.id}>{e.nome}</SelectItem>)}
+                <SelectItem value="todas">Todas as empresas</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
       {data.error && <p className="text-sm text-destructive">Não foi possível carregar os dados: {data.error.message}</p>}
       <Tabs value={tab} onValueChange={setTab}>

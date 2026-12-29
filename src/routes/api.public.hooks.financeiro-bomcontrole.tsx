@@ -3,7 +3,7 @@ import { cronAutorizado, isAuthorizedCronRequest, safeEqual, unauthorizedCronRes
 
 /**
  * Importação do Bom Controle em segundo plano: o pg_cron (job "financeiro-bomcontrole", a cada minuto,
- * só enquanto há importação ativa) chama este hook com o cabeçalho x-fin-cron-token.
+ * só enquanto há importação ativa; e "financeiro-bomcontrole-diario", com {diaria: true}, que a inicia) chama este hook com o cabeçalho x-fin-cron-token.
  */
 async function tokenOk(request: Request): Promise<boolean> {
   const enviado = request.headers.get("x-fin-cron-token");
@@ -19,8 +19,9 @@ export const Route = createFileRoute("/api/public/hooks/financeiro-bomcontrole")
       POST: async ({ request }) => {
         if (!(await cronAutorizado(request)) && !(await tokenOk(request))) return unauthorizedCronResponse();
         try {
-          const { rodadaBomControle } = await import("@/lib/finance-bomcontrole.server");
-          const r = await rodadaBomControle(45_000);
+          const corpo = await request.json().catch(() => ({}));
+          const { iniciarImportacaoDiaria, rodadaBomControle } = await import("@/lib/finance-bomcontrole.server");
+          const r = corpo?.diaria === true ? await iniciarImportacaoDiaria() : await rodadaBomControle(45_000);
           return new Response(JSON.stringify(r), { status: 200, headers: { "Content-Type": "application/json" } });
         } catch (e: any) {
           return new Response(JSON.stringify({ ok: false, error: String(e?.message ?? e) }), { status: 500, headers: { "Content-Type": "application/json" } });

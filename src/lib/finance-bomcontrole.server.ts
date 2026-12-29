@@ -5,7 +5,7 @@
  * mensal, para caber no tempo da requisição; a tela repete até acabar.
  */
 import {
-  converterParcela, ehDuplicataGsystem, semAcento, somarResumo,
+  ausenciasSuspeitas, converterParcela, ehDuplicataGsystem, empresaDaParcela, mudancasDoBomControle, semAcento, somarResumo,
   type LancamentoBomControle, type LinhaResumo, type RecebivelGsystem,
 } from "./finance-bomcontrole";
 import { formatarDocumento } from "./finance-gsystem";
@@ -148,26 +148,28 @@ export async function processarPaginaBomControle(opts: {
 
   const ids = convertidos.map((l) => l.parcelaId);
   const { data: existentes, error: e1 } = ids.length
-    ? await db.from("fin_lancamentos").select("id, bomcontrole_parcela_id, status, duplicado_de").in("bomcontrole_parcela_id", ids)
+    ? await db.from("fin_lancamentos").select("id, bomcontrole_parcela_id, status, duplicado_de, separado_tipo, valor, vencimento, empresa_id, bomcontrole_dados").in("bomcontrole_parcela_id", ids)
     : { data: [], error: null };
   if (e1) throw new Error(`${e1.message}. Confira se as migrações 0068 e 0069 foram aplicadas.`);
   const porId = new Map<string, any>((existentes || []).map((e: any) => [String(e.bomcontrole_parcela_id).toLowerCase(), e]));
 
   const [{ data: cats }, { data: empresas }, { data: contas }] = await Promise.all([
     db.from("fin_categorias").select("id, nome, tipo"),
-    db.from("fin_empresas").select("id, codigo, nome, cnpj"),
+    db.from("fin_empresas").select("id, codigo, nome, cnpj, principal, apelidos"),
     db.from("fin_contas_bancarias").select("id, nome, banco, conta"),
   ]);
   const catPorNome = new Map<string, string>((cats || []).map((c: any) => [semAcento(c.nome), c.id]));
   const empPorDoc = new Map<string, string>((empresas || []).filter((e: any) => e.cnpj).map((e: any) => [String(e.cnpj).replace(/\D/g, ""), e.id]));
-  const empPadrao = (empresas || []).find((e: any) => e.codigo === "OR")?.id ?? null;
+  const empPrincipal = (empresas || []).find((e: any) => e.principal)?.id ?? null;
+  const empresaDe = (l: LancamentoBomControle) => empresaDaParcela(l, empresas || []);
   const contaDe = (l: LancamentoBomControle): string | null => {
     const num = (l.contaBancaria.conta ?? "").replace(/\D/g, "");
     const nome = semAcento(l.contaBancaria.nome ?? "");
     const c = (contas || []).find((c: any) =>
       (num && String(c.conta ?? "").replace(/\D/g, "").includes(num)) || (nome && semAcento(c.nome) === nome));
     if (c) return c.id;
-    // Pelo banco (Itaú, Bradesco, Inter), só quando há uma conta só daquele banco.
+    // Pelo banco (Itaú, Bradesco, Inter), só quando há uma conta só daquele banco e a parcela é da empresa dessas contas.
+    if (empresaDe(l) !== empPrincipal) return null;
     const banco = semAcento(`${l.contaBancaria.banco ?? ""} ${l.contaBancaria.nome ?? ""}`);
     const doBanco = (contas || []).filter((c: any) => c.banco && banco.includes(semAcento(c.banco)));
     return doBanco.length === 1 ? doBanco[0].id : null;
@@ -184,7 +186,7 @@ export async function processarPaginaBomControle(opts: {
     }
     classificados.push({ l, situacao: porId.has(l.parcelaId) ? "existente" : "novo" });
     if (l.categoria && !catPorNome.has(semAcento(l.categoria))) categoriasNovas.add(`${l.categoria}|${l.categoriaDespesa ? "despesa" : "receita"}`);
-    if (l.empresaDocumento && !empPorDoc.has(l.empresaDocumento)) empresasSemCadastro.add(`${l.empresaNome ?? ""} (${formatarDocumento(l.empresaDocumento)})`);
+    if (l.empresaDocumento && !empPorDoc.has(l.empresaDocumento) && !empresaDe(l)) empresasSemCadastro.add(`${l.empresaNome ?? ""} (${formatarDocumento(l.empresaDocumento)})`);
   }
 
   let novos = 0, atualizados = 0;
@@ -197,12 +199,32 @@ export async function processarPaginaBomControle(opts: {
       if (error) throw error;
       catPorNome.set(semAcento(nome), data.id);
     }
+    if (existentes?.length) {
+      const { error } = await db.from("fin_lancamentos").update({ bomcontrole_visto_em: new Date().toISOString() }).in("id", existentes.map((e: any) => e.id));
+      if (error) throw error;
+    }
     const inserir: any[] = [];
     for (const { l, situacao } of classificados) {
       if (situacao === "gsystem") continue;
       const atual = porId.get(l.parcelaId);
       if (atual) {
-        // Só acompanha a baixa: o que foi editado no nosso Financeiro não é sobrescrito.
+        const empresa_id = empresaDe(l);
+        const novo = { valor: l.valor, vencimento: l.vencimento, empresa_id };
+        const r0 = atual.bomcontrole_dados ?? null;
+        // Tinha sumido do Bom Controle e voltou: volta para as contas daqui também.
+        if (atual.separado_tipo === "fora_bc" && atual.status === "cancelado") {
+          const { error } = await db.from("fin_lancamentos").update({ status: "aberto", separado_tipo: null, separado_motivo: null, separado_status: null, separado_em: null }).eq("id", atual.id);
+          if (error) throw error;
+          atual.status = "aberto"; atualizados++;
+        }
+        const muda = mudancasDoBomControle(atual, r0, novo);
+        const retratoMudou = !r0 || Number(r0.valor) !== novo.valor || (r0.vencimento ?? null) !== novo.vencimento || (r0.empresa_id ?? null) !== novo.empresa_id;
+        if (Object.keys(muda).length || retratoMudou) {
+          const { error } = await db.from("fin_lancamentos").update({ ...muda, bomcontrole_dados: { ...(r0 ?? {}), ...novo } }).eq("id", atual.id);
+          if (error) throw error;
+          if (Object.keys(muda).length) atualizados++;
+        }
+        // Acompanha a baixa: o que foi editado no nosso Financeiro não é sobrescrito.
         if (atual.status === "aberto" && l.status === "pago") {
           const { error } = await db.from("fin_lancamentos")
             .update({ status: "pago", data_pagamento: l.dataPagamento, valor_pago: l.valorPago }).eq("id", atual.id);
@@ -219,7 +241,9 @@ export async function processarPaginaBomControle(opts: {
       }
       inserir.push({
         tipo: l.tipo,
-        empresa_id: (l.empresaDocumento && empPorDoc.get(l.empresaDocumento)) || empPadrao,
+        empresa_id: empresaDe(l),
+        bomcontrole_dados: { valor: l.valor, vencimento: l.vencimento, empresa_id: empresaDe(l) },
+        bomcontrole_visto_em: new Date().toISOString(),
         conta_bancaria_id: contaDe(l),
         categoria_id: l.categoria ? catPorNome.get(semAcento(l.categoria)) ?? null : null,
         contraparte: l.contraparte,
@@ -281,13 +305,14 @@ export async function processarPaginaBomControle(opts: {
 
 export async function registrarImportacao(reg: {
   de: string; ate: string; novos: number; atualizados: number; ignoradosGsystem: number; ignoradosOutros: number;
-  totalPagar: number; totalReceber: number; userId: string;
+  totalPagar: number; totalReceber: number; userId: string; removidos?: number; aviso?: string | null;
 }) {
   const db = await adminDb();
   await db.from("fin_bomcontrole_importacoes").insert({
     de: reg.de, ate: reg.ate, novos: reg.novos, atualizados: reg.atualizados,
     ignorados_gsystem: reg.ignoradosGsystem, ignorados_outros: reg.ignoradosOutros,
     total_pagar: reg.totalPagar, total_receber: reg.totalReceber, created_by: reg.userId,
+    removidos: reg.removidos ?? 0, aviso: reg.aviso ?? null,
   });
 }
 
@@ -335,6 +360,51 @@ export async function pararImportacaoSegundoPlano() {
   await db.from("fin_bomcontrole_sync").update({ ativo: false, atualizado_em: new Date().toISOString(), ultimo_erro: "Interrompida pelo usuário." }).eq("id", 1);
 }
 
+/** Atualização de todo dia: 3 meses para trás e 12 à frente, com as mesmas opções da última importação. */
+export async function iniciarImportacaoDiaria() {
+  const db = await adminDb();
+  const { data: st } = await db.from("fin_bomcontrole_sync").select("*").eq("id", 1).maybeSingle();
+  if (!st || st.ativo || !st.user_id || !(await configBomControle()).chave) return { ok: true, ativo: !!st?.ativo, paginas: 0 };
+  const { janelasImportacao } = await import("@/lib/finance-bomcontrole");
+  const agora = new Date().toISOString();
+  const { error } = await db.from("fin_bomcontrole_sync").update({
+    ativo: true, janelas: janelasImportacao(new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }), 3, 12), idx: 0, pagina: 1, totais: totaisVazios(),
+    iniciado_em: agora, atualizado_em: agora, concluido_em: null, proximo_em: null, ultimo_erro: null,
+  }).eq("id", 1).eq("ativo", false);
+  if (error) throw new Error(error.message);
+  return rodadaBomControle(45_000);
+}
+
+/**
+ * Contas em aberto do período que não apareceram em nenhuma página desta importação completa: foram excluídas
+ * no Bom Controle. Saem dos totais (nada é apagado) e voltam sozinhas se reaparecerem lá.
+ */
+async function separarAusentes(inicio: string, de: string, ate: string): Promise<{ removidos: number; aviso: string | null }> {
+  const db = await adminDb();
+  const abertas: any[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await db.from("fin_lancamentos").select("id, valor, aprovacao, bomcontrole_visto_em, bomcontrole_dados")
+      .eq("origem", "bomcontrole").eq("status", "aberto").gte("vencimento", de).lte("vencimento", ate).order("id").range(i, i + 999);
+    if (error) throw new Error(error.message);
+    abertas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const ausentes = abertas.filter((l) => !(l.bomcontrole_visto_em && Date.parse(l.bomcontrole_visto_em) >= Date.parse(inicio)) && l.aprovacao !== "aprovado" && !l.bomcontrole_dados?.manter);
+  if (!ausentes.length) return { removidos: 0, aviso: null };
+  if (ausenciasSuspeitas(ausentes.length, abertas.length)) return { removidos: 0, aviso: `${ausentes.length} de ${abertas.length} contas em aberto não vieram do Bom Controle. Nada foi separado: confira se a leitura foi completa.` };
+  let removidos = 0;
+  for (let i = 0; i < ausentes.length; i += 100) {
+    const ids = ausentes.slice(i, i + 100).map((l) => l.id);
+    const { data, error } = await db.from("fin_lancamentos").update({
+      status: "cancelado", separado_tipo: "fora_bc", separado_status: "aberto", separado_em: new Date().toISOString(), separado_motivo: "Não existe mais em aberto no Bom Controle (excluída ou refeita lá).",
+    }).in("id", ids).eq("status", "aberto").select("id");
+    if (error) throw new Error(error.message);
+    removidos += data?.length ?? 0;
+  }
+  await db.from("fin_evidencias").insert({ tipo: "separado", titulo: "Contas que saíram do Bom Controle", descricao: `${removidos} conta(s) em aberto não existem mais no Bom Controle e saíram dos totais.`, dados: { ids: ausentes.map((l) => l.id), de, ate } });
+  return { removidos, aviso: null };
+}
+
 /** Uma rodada: processa páginas até o tempo acabar ou o Bom Controle pedir pausa. */
 export async function rodadaBomControle(tempoMs = 45_000): Promise<{ ok: boolean; ativo: boolean; paginas: number; pausa?: boolean; erro?: string }> {
   const db = await adminDb();
@@ -373,12 +443,17 @@ export async function rodadaBomControle(tempoMs = 45_000): Promise<{ ok: boolean
     }
   }
   if (idx >= janelas.length) {
-    await salvar({ ativo: false, concluido_em: new Date().toISOString(), proximo_em: null });
+    let fim: { removidos: number; aviso: string | null } = { removidos: 0, aviso: null };
+    if (janelas.length && tot.lidos > 0) {
+      try { fim = await separarAusentes(st.iniciado_em, janelas[0].de, janelas[janelas.length - 1].ate); }
+      catch (e: any) { fim.aviso = `Não foi possível conferir as contas excluídas: ${String(e?.message ?? e).slice(0, 300)}`; }
+    }
+    await salvar({ ativo: false, concluido_em: new Date().toISOString(), proximo_em: null, ultimo_erro: fim.aviso });
     if (janelas.length) {
       await registrarImportacao({
         de: janelas[0].de, ate: janelas[janelas.length - 1].ate, novos: tot.novos, atualizados: tot.atualizados,
         ignoradosGsystem: tot.ignoradosGsystem, ignoradosOutros: tot.ignoradosOutros,
-        totalPagar: tot.totalPagar, totalReceber: tot.totalReceber, userId: st.user_id,
+        totalPagar: tot.totalPagar, totalReceber: tot.totalReceber, userId: st.user_id, removidos: fim.removidos, aviso: fim.aviso,
       }).catch(() => {});
     }
     return { ok: true, ativo: false, paginas };

@@ -48,7 +48,7 @@ export type Lanc = {
   nota_chave?: string | null;
   // Repetidas e fora da empresa (migração 0203)
   duplicado_de?: string | null;
-  separado_tipo?: "duplicado" | "nao_pertence" | "nao_cobranca" | "suspeito" | null;
+  separado_tipo?: "duplicado" | "nao_pertence" | "nao_cobranca" | "suspeito" | "fora_bc" | null;
   separado_motivo?: string | null;
   separado_por?: string | null;
   separado_em?: string | null;
@@ -60,7 +60,7 @@ export type Lanc = {
   promessa_pagamento?: string | null;
 };
 export type Cat = { id: string; nome: string; tipo: "despesa" | "receita"; grupo_dre: string; ativo: boolean; ordem: number };
-export type Emp = { id: string; codigo: string; nome: string; cnpj: string | null; ativo: boolean };
+export type Emp = { id: string; codigo: string; nome: string; cnpj: string | null; ativo: boolean; principal?: boolean };
 export type Conta = { id: string; nome: string; banco: string | null; empresa_id: string | null; saldo_inicial: number; saldo_inicial_data?: string | null; ativo: boolean };
 
 /** Acesso ao Financeiro: só quem está em fin_acesso (Felipe e Patrícia). */
@@ -77,6 +77,14 @@ export function useFinanceAccess() {
     },
   });
   return { canAccess: q.data === true, isLoading: q.isLoading };
+}
+
+/** Lançamentos de uma empresa. Na principal entram os sem empresa, menos os do Bom Controle (lá, sem empresa = empresa desconhecida). */
+export function lancamentosDaEmpresa(lancs: Lanc[], empresas: Emp[], sel: string | null): Lanc[] {
+  const principal = empresas.find((e) => e.principal)?.id ?? null;
+  const id = sel ?? principal;
+  if (!id || id === "todas") return lancs;
+  return lancs.filter((l) => l.empresa_id === id || (id === principal && !l.empresa_id && l.origem !== "bomcontrole"));
 }
 
 export function useFinData(enabled = true) {
