@@ -34,8 +34,53 @@ export const decidirAprovacaoFn = createServerFn({ method: "POST" })
     await assertFinance(supabase);
     if (data.decisao === "reprovado" && !data.obs) throw new Error("Informe o motivo da reprovação.");
     const { decidirAprovacao } = await import("@/lib/finance-fornecedores.server");
-    for (const id of data.ids) await decidirAprovacao(id, data.decisao, data.obs || null, userId);
-    return { ok: true, total: data.ids.length };
+    let repetidas = 0;
+    for (const id of data.ids) repetidas += (await decidirAprovacao(id, data.decisao, data.obs || null, userId)).repetidas;
+    return { ok: true, total: data.ids.length, repetidas };
+  });
+
+const ids = z.array(z.string().uuid()).min(1).max(200);
+
+/** Junta lançamentos que são a mesma conta: fica o principal, os outros saem da fila (dá para devolver). */
+export const juntarCobrancasFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ principal: z.string().uuid(), copias: ids }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertFinance(supabase);
+    const { juntarCobrancas } = await import("@/lib/finance-fornecedores.server");
+    return { total: await juntarCobrancas(data.principal, data.copias, "Mesma conta, juntada na conferência.", userId) };
+  });
+
+export const marcarDistintasFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ ids: z.array(z.string().uuid()).min(2).max(50) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertFinance(supabase);
+    const { marcarDistintas } = await import("@/lib/finance-fornecedores.server");
+    return marcarDistintas(data.ids, userId);
+  });
+
+/** Tira da fila o que não é conta da empresa, com motivo e autor. */
+export const separarLancamentosFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ ids, tipo: z.enum(["nao_pertence", "nao_cobranca", "suspeito"]), motivo: z.string().trim().min(3).max(500) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertFinance(supabase);
+    const { separarLancamentos } = await import("@/lib/finance-fornecedores.server");
+    return { total: await separarLancamentos(data.ids, data.tipo, data.motivo, userId) };
+  });
+
+export const devolverSeparadoFn = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context as any;
+    await assertFinance(supabase);
+    const { devolverSeparado } = await import("@/lib/finance-fornecedores.server");
+    return devolverSeparado(data.id, userId);
   });
 
 export const lerEmailAgoraFn = createServerFn({ method: "POST" })

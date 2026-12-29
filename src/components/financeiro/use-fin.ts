@@ -46,6 +46,13 @@ export type Lanc = {
   aprovacao_obs?: string | null;
   dda_chave?: string | null;
   nota_chave?: string | null;
+  // Repetidas e fora da empresa (migração 0203)
+  duplicado_de?: string | null;
+  separado_tipo?: "duplicado" | "nao_pertence" | "nao_cobranca" | "suspeito" | null;
+  separado_motivo?: string | null;
+  separado_por?: string | null;
+  separado_em?: string | null;
+  pagador_documento?: string | null;
   // Agenda de pagamentos (migração 0066)
   data_programada?: string | null;
   // Inadimplência (migração 0070)
