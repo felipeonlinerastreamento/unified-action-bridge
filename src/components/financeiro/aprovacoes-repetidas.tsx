@@ -16,7 +16,7 @@ import { TablePagination } from "@/components/data-table/table-pagination";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { usePagination } from "@/components/data-table/use-pagination";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
-import type { TableColumn } from "@/lib/table-columns";
+import { ordenarPorNome, type TableColumn } from "@/lib/table-columns";
 import { formatBRL, formatDataBR } from "@/lib/finance";
 import { gruposDuplicados, SEPARADO_LABEL, type GrupoCobranca } from "@/lib/finance-duplicidade";
 import { devolverSeparadoFn, juntarCobrancasFn, marcarDistintasFn, separarLancamentosFn } from "@/lib/finance-fornecedores.functions";
@@ -56,7 +56,7 @@ export function RepetidasCard({ lancamentos }: { lancamentos: Lanc[] }) {
       return new Set<string>((data || []).flatMap((e: any) => e.dados?.pares ?? []));
     },
   });
-  const grupos = useMemo(() => (pares ? gruposDuplicados(lancamentos, pares) : []), [lancamentos, pares]);
+  const grupos = useMemo(() => (pares ? ordenarPorNome(gruposDuplicados(lancamentos, pares), (g) => g.principal.contraparte) : []), [lancamentos, pares]);
   const certos = grupos.filter((g) => !g.alerta && g.copias.some((c) => c.certeza === "certa"));
 
   const executar = async (chave: string, acao: () => Promise<string>) => {
@@ -158,15 +158,15 @@ export function SeparadasCard({ lancamentos }: { lancamentos: Lanc[] }) {
   const colunas = useMemo<TableColumn<Lanc>[]>(() => [
     { id: "fornecedor", label: "Fornecedor", value: (l) => l.contraparte ?? "" },
     { id: "valor", label: "Valor", value: (l) => Number(l.valor || 0) },
-    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento) },
+    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento), ordem: (l) => l.vencimento },
     { id: "tipo", label: "Situação", value: (l) => SEPARADO_LABEL[l.separado_tipo!] },
     { id: "motivo", label: "Motivo", value: (l) => l.separado_motivo ?? "" },
     { id: "quem", label: "Separada por", value: quem },
-    { id: "quando", label: "Quando", value: (l) => (l.separado_em ? new Date(l.separado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "") },
+    { id: "quando", label: "Quando", value: (l) => (l.separado_em ? new Date(l.separado_em).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : ""), ordem: (l) => l.separado_em },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [autores.data]);
-  const tabela = useTableColumns("fin-separadas", colunas, lista);
-  const pag = usePagination(tabela.filteredRows);
+  const tabela = useTableColumns("fin-separadas", colunas, lista, { ordemInicial: { coluna: "fornecedor", direcao: "asc" } });
+  const pag = usePagination(tabela.filteredRows, { resetKeys: [tabela.filters, tabela.ordem] });
   if (!lista.length) return null;
   const voltar = async (id: string) => {
     setBusy(true);

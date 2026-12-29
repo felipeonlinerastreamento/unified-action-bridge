@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { formatBRL, formatDataBR, parseValorBR, TIPOS_DOCUMENTO } from "@/lib/finance";
 import { lerComprovanteUpload } from "@/lib/finance.functions";
+import { ordenarPorNome } from "@/lib/table-columns";
 import { fin, useFinInvalidate, type Cat, type Emp, type Lanc } from "./use-fin";
 import { useAbrirAnexo } from "./lancamentos-tab";
 import { LancamentoDialog } from "./lancamento-dialog";
@@ -23,7 +24,7 @@ export function ComprovantesTab({ lancamentos, categorias, empresas }: { lancame
   const [enviando, setEnviando] = useState(0);
   const [edit, setEdit] = useState<Lanc | null>(null);
   const [rascunho, setRascunho] = useState<Record<string, any>>({});
-  const fila = lancamentos.filter((l) => !l.revisado).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const fila = ordenarPorNome(lancamentos.filter((l) => !l.revisado).sort((a, b) => b.created_at.localeCompare(a.created_at)), (l) => l.contraparte);
 
   const enviar = async (files: FileList | null) => {
     if (!files?.length) return;

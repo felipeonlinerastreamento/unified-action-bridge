@@ -118,3 +118,53 @@ import { valoresAoAplicar as _vaa } from "./table-columns";
     expect(_vaa(ops, new Set(ops.map((o) => o.value)), "ZZZ0000")).toEqual({ texto: "ZZZ0000" });
   });
 }
+
+import { OPCOES_ORDEM, ordenarLinhas, ordenarPorNome, tipoOrdem } from "./table-columns";
+
+type Conta = { id: number; nome: string | null; valor: number | null; venc: string | null };
+const contas: Conta[] = [
+  { id: 1, nome: "Volpato", valor: 100, venc: "2026-02-01" },
+  { id: 2, nome: "água Mineral", valor: 1000, venc: "2025-12-31" },
+  { id: 3, nome: null, valor: null, venc: null },
+  { id: 4, nome: "Óleo Bom", valor: 20.5, venc: "2026-01-15" },
+  { id: 5, nome: "ALGAR", valor: -3, venc: "2027-01-01" },
+  { id: 6, nome: "volpato", valor: 9, venc: "2026-02-02" },
+];
+const br = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
+const colsConta: TableColumn<Conta>[] = [
+  { id: "nome", label: "Fornecedor", value: (c) => c.nome ?? "" },
+  { id: "valor", label: "Valor", value: (c) => c.valor },
+  { id: "venc", label: "Vencimento", value: (c) => br(c.venc), ordem: (c) => c.venc },
+  { id: "acoes", label: "", value: () => "", data: false },
+];
+const ids = (l: Conta[]) => l.map((c) => c.id);
+const por = (coluna: string, direcao: "asc" | "desc") => ids(ordenarLinhas(contas, colsConta, { coluna, direcao }));
+
+describe("classificação das tabelas", () => {
+  it("A a Z e Z a A sem diferenciar acento e maiúscula, com vazio no fim e empate na ordem recebida", () => {
+    assert.deepEqual(por("nome", "asc"), [2, 5, 4, 1, 6, 3]);
+    assert.deepEqual(por("nome", "desc"), [1, 6, 4, 5, 2, 3]);
+  });
+  it("valor ordena como número, com vazio no fim nos dois sentidos", () => {
+    assert.deepEqual(por("valor", "desc"), [2, 1, 4, 6, 5, 3]);
+    assert.deepEqual(por("valor", "asc"), [5, 6, 4, 1, 2, 3]);
+  });
+  it("data escrita dd/mm/aaaa ordena como data", () => {
+    assert.deepEqual(por("venc", "asc"), [2, 4, 1, 6, 5, 3]);
+    assert.deepEqual(por("venc", "desc"), [5, 6, 1, 4, 2, 3]);
+  });
+  it("sem ordem, com coluna desconhecida ou de ações devolve a mesma lista e nunca altera a recebida", () => {
+    assert.equal(ordenarLinhas(contas, colsConta, null), contas);
+    assert.equal(ordenarLinhas(contas, colsConta, { coluna: "x", direcao: "asc" }), contas);
+    assert.equal(ordenarLinhas(contas, colsConta, { coluna: "acoes", direcao: "asc" }), contas);
+    assert.deepEqual(ids(contas), [1, 2, 3, 4, 5, 6]);
+  });
+  it("as opções acompanham o tipo da coluna", () => {
+    assert.deepEqual(colsConta.slice(0, 3).map((c) => tipoOrdem(c, contas)), ["texto", "numero", "data"]);
+    assert.equal(tipoOrdem(colsConta[1], []), "texto");
+    assert.deepEqual(OPCOES_ORDEM.numero.map((o) => o.label), ["Maior para o menor", "Menor para o maior"]);
+  });
+  it("listas sem tabela também saem em ordem alfabética", () => {
+    assert.deepEqual(ids(ordenarPorNome(contas, (c) => c.nome)), [2, 5, 4, 1, 6, 3]);
+  });
+});

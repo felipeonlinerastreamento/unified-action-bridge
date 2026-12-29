@@ -53,11 +53,11 @@ export async function todas(tabela: string, filtro: (q: any) => any): Promise<an
 }
 
 /** Tabela padrão: filtro em cada coluna, colunas à escolha, Excel e páginas de 50/100/Todos. */
-export function Tabela<T extends { id: string }>({ chave, colunas, linhas, celulas = {}, vazio, acoes }: {
-  chave: string; colunas: TableColumn<T>[]; linhas: T[]; celulas?: Record<string, (l: T) => React.ReactNode>; vazio: string; acoes?: (l: T) => React.ReactNode;
+export function Tabela<T extends { id: string }>({ chave, colunas, linhas, ordemPor, celulas = {}, vazio, acoes }: {
+  chave: string; colunas: TableColumn<T>[]; linhas: T[]; /** Coluna do nome: a tabela abre em ordem alfabética por ela. */ ordemPor: string; celulas?: Record<string, (l: T) => React.ReactNode>; vazio: string; acoes?: (l: T) => React.ReactNode;
 }) {
-  const t = useTableColumns(chave, colunas, linhas);
-  const pag = usePagination(t.filteredRows, { storageKey: chave, resetKeys: [t.filters] });
+  const t = useTableColumns(chave, colunas, linhas, { ordemInicial: { coluna: ordemPor, direcao: "asc" } });
+  const pag = usePagination(t.filteredRows, { storageKey: chave, resetKeys: [t.filters, t.ordem] });
   return (
     <div className="space-y-2">
       <TableToolbar state={t} fileName={chave} count={t.filteredRows.length} />
@@ -136,8 +136,8 @@ export function AuditoriaTab() {
     { id: "precos", label: "Preços", kind: "number", value: (f) => tarifas.filter((t) => t.fornecedor_id === f.id && !t.vigencia_fim).length }, { id: "pend", label: "Pendências", kind: "number", value: (f) => pendencias.filter((p) => p.f.id === f.id).length },
   ], [tarifas, pendencias]);
   const colM = useMemo<TableColumn<Medicao>[]>(() => [
-    { id: "fornecedor", label: "Fornecedor", value: (m) => nome(m.fornecedor_id) }, { id: "mes", label: "Competência", value: (m) => mesBR(m.competencia) },
-    { id: "periodo", label: "Período", value: (m) => `${formatDataBR(m.periodo_inicio)} a ${formatDataBR(m.periodo_fim)}` },
+    { id: "fornecedor", label: "Fornecedor", value: (m) => nome(m.fornecedor_id) }, { id: "mes", label: "Competência", value: (m) => mesBR(m.competencia), ordem: (m) => m.competencia },
+    { id: "periodo", label: "Período", value: (m) => `${formatDataBR(m.periodo_inicio)} a ${formatDataBR(m.periodo_fim)}`, ordem: (m) => m.periodo_inicio },
     { id: "nota", label: "Valor integral da NF", kind: "number", value: (m) => (m.valor_nota == null ? null : Number(m.valor_nota)) }, { id: "itens", label: "Soma dos itens", kind: "number", value: (m) => Number(m.valor_itens) },
     { id: "cobrados", label: "Itens cobrados", kind: "number", value: (m) => m.resumo.cobrados }, { id: "aconferir", label: "A conferir", kind: "number", value: (m) => m.resumo.a_conferir },
     { id: "vconferir", label: "Valor a conferir", kind: "number", value: (m) => m.resumo.valor_a_conferir }, { id: "naocob", label: "Ativos não cobrados", kind: "number", value: (m) => m.resumo.nao_cobrados },
@@ -159,16 +159,16 @@ export function AuditoriaTab() {
         <TabsContent value="conclusoes" className="mt-3"><Conclusoes /></TabsContent>
         <TabsContent value="pendencias" className="mt-3 space-y-2">
           <div className="flex justify-end"><Button size="sm" variant="outline" onClick={() => setNova(true)} disabled={!auditados.length}><Plus className="mr-1 h-4 w-4" />Nova pendência</Button></div>
-          <Tabela chave="fin-auditoria-pendencias" colunas={colP} linhas={pendencias} vazio={auditados.length ? "Nenhuma pendência." : "Comece importando a base de custos."}
+          <Tabela chave="fin-auditoria-pendencias" colunas={colP} linhas={pendencias} ordemPor="fornecedor" vazio={auditados.length ? "Nenhuma pendência." : "Comece importando a base de custos."}
             acoes={(l) => l.manual ? <Button size="sm" variant="outline" onClick={() => setConcluir(l.manual!)}>Concluir</Button> : <><Button size="sm" variant="outline" onClick={() => (l.chave.startsWith("medicao-") ? setConferir(l.f) : setEditar(l.f))}>{l.chave.startsWith("medicao-") ? "Conferir" : "Informar"}</Button><Button size="sm" variant="ghost" onClick={() => dispensar(l)}>Não se aplica</Button></>} />
         </TabsContent>
         <TabsContent value="conferencias" className="mt-3">
-          <Tabela chave="fin-auditoria-conferencias" colunas={colM} linhas={medicoes} vazio="Nenhuma medição conferida."
+          <Tabela chave="fin-auditoria-conferencias" colunas={colM} linhas={medicoes} ordemPor="fornecedor" vazio="Nenhuma medição conferida."
             celulas={{ nota: (m) => (m.valor_nota == null ? "—" : formatBRL(Number(m.valor_nota))), itens: (m) => <>{formatBRL(Number(m.valor_itens))}{!!m.resumo.diferenca_nota && Math.abs(m.resumo.diferenca_nota) > 0.01 && <div className="text-xs text-amber-700">nota difere em {formatBRL(m.resumo.diferenca_nota)}</div>}</>, vconferir: (m) => formatBRL(m.resumo.valor_a_conferir) }}
             acoes={(m) => <><Button size="sm" variant="outline" onClick={() => setAberta(m)}>Ver itens</Button><Button size="icon" variant="ghost" className="h-8 w-8" aria-label="Excluir conferência" onClick={() => excluirMedicao(m)}><Trash2 className="h-4 w-4" /></Button></>} />
         </TabsContent>
         <TabsContent value="fornecedores" className="mt-3">
-          <Tabela chave="fin-auditoria-fornecedores" colunas={colF} linhas={auditados} vazio="Comece importando a base de custos."
+          <Tabela chave="fin-auditoria-fornecedores" colunas={colF} linhas={auditados} ordemPor="nome" vazio="Comece importando a base de custos."
             acoes={(f) => <Button size="sm" variant="outline" onClick={() => setEditar(f)}><Pencil className="mr-1 h-3 w-3" />Editar</Button>} />
         </TabsContent>
       </Tabs>
@@ -246,7 +246,7 @@ function EditarFornecedor({ f, tarifas, onClose, onSalvo }: { f: FornecedorAudit
             {semVigencia.length > 0 && <><div><Label className="text-xs">{semVigencia.length} sem início de vigência</Label><Input type="date" className="h-8" value={desde} onChange={(e) => setDesde(e.target.value)} /></div>
               <Button size="sm" variant="outline" disabled={!desde} onClick={() => gravarPreco(fin.from("fin_fornecedor_tarifas").update({ vigencia_inicio: desde }).eq("fornecedor_id", f.id).is("vigencia_inicio", null))}>Aplicar a todos</Button></>}
           </div>
-          <Tabela chave="fin-auditoria-precos" colunas={colT} linhas={tarifas as (Tarifa & { id: string })[]} vazio="Nenhum preço cadastrado."
+          <Tabela chave="fin-auditoria-precos" colunas={colT} linhas={tarifas as (Tarifa & { id: string })[]} ordemPor="servico" vazio="Nenhum preço cadastrado."
             celulas={{ valor: faixa, ini: (t) => (t.vigencia_inicio ? formatDataBR(t.vigencia_inicio) : <Falta />), fim: (t) => (t.vigencia_fim ? formatDataBR(t.vigencia_fim) : "em vigor") }}
             acoes={(t) => <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Excluir preço" onClick={() => confirm(`Excluir o preço de ${t.servico}?`) && gravarPreco(fin.from("fin_fornecedor_tarifas").delete().eq("id", t.id))}><Trash2 className="h-4 w-4" /></Button>} />
           <div className="grid items-end gap-2 sm:grid-cols-5">
@@ -382,7 +382,7 @@ function ItensDaMedicao({ m, nome, onClose }: { m: Medicao; nome: string; onClos
           {([["Soma dos itens", formatBRL(Number(m.valor_itens))], ["Conferidos", String(m.resumo.conferido)], ["A conferir", `${m.resumo.a_conferir} · ${formatBRL(m.resumo.valor_a_conferir)}`], ["Ativos não cobrados", String(m.resumo.nao_cobrados)]] as const).map(([r, v]) => <Card key={r}><CardContent className="p-3"><div className="text-xs text-muted-foreground">{r}</div><div className="text-lg font-semibold">{v}</div></CardContent></Card>)}
         </div>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={soDiv} onChange={(e) => setSoDiv(e.target.checked)} />Só o que precisa de atenção</label>
-        {q.error ? <p className="text-sm text-destructive">{(q.error as Error).message}</p> : q.isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Tabela chave="fin-auditoria-itens" colunas={col} linhas={linhas} vazio="Nenhum item." celulas={{
+        {q.error ? <p className="text-sm text-destructive">{(q.error as Error).message}</p> : q.isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Tabela chave="fin-auditoria-itens" colunas={col} linhas={linhas} ordemPor="cliente" vazio="Nenhum item." celulas={{
           valor: (i) => (i.resultado === "nao_cobrado" ? "—" : formatBRL(Number(i.valor))), resultado: (i) => <Badge variant={i.resultado === "ok" ? "secondary" : i.resultado === "nao_verificado" || i.resultado === "nao_cobrado" ? "outline" : "destructive"}>{RESULTADO_LABEL[i.resultado] ?? i.resultado}</Badge>,
           tratativa: (i) => <Select value={i.tratativa} onValueChange={(v) => tratar(i, v as Item["tratativa"])}><SelectTrigger className="h-8 w-[120px]"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(TRATATIVA).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>,
         }} />}

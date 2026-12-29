@@ -64,7 +64,7 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
 
   const conferenciaTxt = (l: Lanc) => { const c = l.conferencia; return !c || c.status === "sem_regra" ? "sem regra" : c.status === "ok" ? "confere" : c.status === "acima" ? "acima do esperado" : "abaixo do esperado"; };
   const colunas = useMemo<TableColumn<Lanc>[]>(() => [
-    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento) },
+    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento), ordem: (l) => l.vencimento },
     { id: "fornecedor", label: "Fornecedor", value: (l) => fornNome(l.fornecedor_id) ?? l.contraparte ?? "" },
     { id: "cobrado", label: "Cobrado", value: (l) => Number(l.valor || 0) },
     { id: "esperado", label: "Esperado", value: (l) => (l.valor_esperado != null ? Number(l.valor_esperado) : null) },
@@ -72,7 +72,7 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
     { id: "alertas", label: "Alertas", value: (l) => [guiaSuspeita(l) ? "Não pague: sinal de golpe" : "", ...(evidPorLanc[l.id] ?? []).filter(ehAlerta).map((e: any) => TIPO_EVIDENCIA[e.tipo] ?? e.tipo)].filter(Boolean).join(", ") },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [forn.data, evidPorLanc]);
-  const tabela = useTableColumns("fin-aprovacoes", colunas, pend);
+  const tabela = useTableColumns("fin-aprovacoes", colunas, pend, { ordemInicial: { coluna: "fornecedor", direcao: "asc" } });
   const lista = tabela.filteredRows;
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 

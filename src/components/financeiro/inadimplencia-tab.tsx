@@ -31,7 +31,7 @@ import { ColumnFilterHeader } from "@/components/data-table/column-filter-header
 import { TableToolbar } from "@/components/data-table/table-toolbar";
 import { usePagination } from "@/components/data-table/use-pagination";
 import { TablePagination } from "@/components/data-table/table-pagination";
-import type { TableColumn } from "@/lib/table-columns";
+import { ordenarPorNome, type TableColumn } from "@/lib/table-columns";
 
 const TIPOS_ACAO: Record<string, string> = {
   contato: "Contato", promessa: "Promessa de pagamento", acordo: "Acordo / parcelamento", nota: "Anotação",
@@ -167,11 +167,12 @@ function ListaClientes({ lista, onAbrir }: { lista: ClienteInadimplente[]; onAbr
   const [faixa, setFaixa] = useState<"todas" | Faixa>("todas");
   const [soSemAcao, setSoSemAcao] = useState(false);
   const q = busca.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-  const filtrada = lista.filter((c) =>
+  // Memorizada: uma lista nova a cada desenho devolvia a paginação para a página 1.
+  const filtrada = useMemo(() => lista.filter((c) =>
     (situacao === "todos" || c.situacao === situacao) &&
     (faixa === "todas" || c.faixa === faixa) &&
     (!soSemAcao || !c.ultimaAcao || c.ultimaAcao.tipo === "regua") &&
-    (!q || c.nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().includes(q) || (c.documento ?? "").includes(q.replace(/\D/g, "") || "§")));
+    (!q || c.nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().includes(q) || (c.documento ?? "").includes(q.replace(/\D/g, "") || "§"))), [lista, situacao, faixa, soSemAcao, q]);
   const sinais = (c: ClienteInadimplente) => [
     c.promessa ? (c.promessa.quebrada ? "Promessa vencida" : "Promessa") : "",
     c.acordo ? "Acordo" : "",
@@ -189,9 +190,9 @@ function ListaClientes({ lista, onAbrir }: { lista: ClienteInadimplente[]; onAbr
     { id: "contato", label: "Último contato", value: (c) => (c.ultimaAcao ? TIPOS_ACAO[c.ultimaAcao.tipo] ?? c.ultimaAcao.tipo : "") },
     { id: "sinais", label: "Sinais", value: sinais },
   ];
-  const tabela = useTableColumns("fin-inadimplencia", colunas, filtrada);
+  const tabela = useTableColumns("fin-inadimplencia", colunas, filtrada, { ordemInicial: { coluna: "cliente", direcao: "asc" } });
   const visiveis = tabela.filteredRows;
-  const paginacao = usePagination(visiveis, { storageKey: "fin-inadimplencia", resetKeys: [tabela.filters, filtrada] });
+  const paginacao = usePagination(visiveis, { storageKey: "fin-inadimplencia", resetKeys: [tabela.filters, tabela.ordem, filtrada] });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   const total = visiveis.reduce((s, c) => s + c.valor, 0);
   return (
@@ -256,7 +257,7 @@ function Sugestoes({ lista, cfg, onAbrir }: { lista: ClienteInadimplente[]; cfg:
   return (
     <div className="grid gap-3 lg:grid-cols-2">
       {grupos.map((g) => {
-        const itens = lista.filter((c) => c.sugestoes.includes(g.chave));
+        const itens = ordenarPorNome(lista.filter((c) => c.sugestoes.includes(g.chave)), (c) => c.nome);
         const Icone = g.icone;
         return (
           <Card key={g.chave}>
@@ -264,7 +265,7 @@ function Sugestoes({ lista, cfg, onAbrir }: { lista: ClienteInadimplente[]; cfg:
               <span className="ml-auto font-normal text-muted-foreground">{formatBRL(itens.reduce((s, c) => s + c.valor, 0))}</span></CardTitle>
               <CardDescription>{g.desc}</CardDescription></CardHeader>
             <CardContent className="space-y-1 max-h-72 overflow-y-auto">
-              {itens.slice(0, 50).map((c) => (
+              {itens.map((c) => (
                 <button key={c.chave} className="w-full flex justify-between text-sm py-1 border-b last:border-0 hover:bg-muted/50 px-1 rounded text-left" onClick={() => onAbrir(c.chave)}>
                   <span className="truncate">{c.nome}</span><span className="tabular-nums shrink-0 ml-2">{formatBRL(c.valor)} · {c.diasMaisAntigo} d</span>
                 </button>
@@ -336,13 +337,13 @@ function Regua({ cfg }: { cfg: any }) {
   const canaisEmail = useQuery({ queryKey: ["fin-canais-email"], queryFn: async () => (await fin.from("email_channels").select("id, email_address").order("email_address")).data ?? [] });
   const envios = useQuery({ queryKey: ["fin-cobranca-envios"], queryFn: async () => (await fin.from("fin_cobranca_envios").select("*").order("created_at", { ascending: false }).limit(500)).data ?? [], retry: false });
   const colEnvios: TableColumn<any>[] = [
-    { id: "quando", label: "Quando", value: (e) => dataHora(e.created_at) },
-    { id: "passo", label: "Passo", value: (e) => (Number(e.passo) < 0 ? `${-Number(e.passo)} dia(s) antes` : `D+${e.passo}`) },
+    { id: "quando", label: "Quando", value: (e) => dataHora(e.created_at), ordem: (e) => e.created_at },
+    { id: "passo", label: "Passo", value: (e) => (Number(e.passo) < 0 ? `${-Number(e.passo)} dia(s) antes` : `D+${e.passo}`), ordem: (e) => Number(e.passo) },
     { id: "canal", label: "Canal", value: (e) => (e.canal === "whatsapp" ? "WhatsApp" : "E-mail") },
     { id: "destino", label: "Destino", value: (e) => e.destino ?? "" },
     { id: "situacao", label: "Situação", value: (e) => (e.status === "enviado" ? "Enviado" : e.status === "sem_contato" ? "Sem contato" : "Erro") },
   ];
-  const tabEnvios = useTableColumns("fin-cobranca-envios", colEnvios, (envios.data ?? []) as any[]);
+  const tabEnvios = useTableColumns("fin-cobranca-envios", colEnvios, (envios.data ?? []) as any[], { ordemInicial: { coluna: "quando", direcao: "desc" } });
   const thE = (id: string) => <ColumnFilterHeader column={colEnvios.find((c) => c.id === id)!} state={tabEnvios} />;
 
   const salvar = async () => {

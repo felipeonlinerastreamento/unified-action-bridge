@@ -22,7 +22,7 @@ import { fin, type Lanc } from "./use-fin";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
-import type { TableColumn } from "@/lib/table-columns";
+import { ordenarPorNome, type TableColumn } from "@/lib/table-columns";
 
 export type CriterioNeg = { diasMinimo: number; valorMinimo: number; prazoDiasUteis: number };
 
@@ -64,7 +64,7 @@ export function ProtestoSerasaTab({ lancamentos, lista, criterio, onAbrirCliente
   const lancs = useMemo(() => mapaLancs(lancamentos), [lancamentos]);
   const avaliadas = useMemo(() => negs.map((n) => ({ n, a: avaliarNegativacao(n, lancs, hoje, criterio.prazoDiasUteis) })), [negs, lancs, hoje, criterio.prazoDiasUteis]);
   const ind = useMemo(() => indicadoresNegativacao(negs, lancs, hoje, criterio.prazoDiasUteis), [negs, lancs, hoje, criterio.prazoDiasUteis]);
-  const candidatos = useMemo(() => candidatosNegativacao(lista, negs, hoje, criterio), [lista, negs, hoje, criterio]);
+  const candidatos = useMemo(() => ordenarPorNome(candidatosNegativacao(lista, negs, hoje, criterio), (c) => c.nome), [lista, negs, hoje, criterio]);
   const [orgao, setOrgao] = useState<"todos" | Orgao>("todos");
   const [sit, setSit] = useState<"abertos" | "todos" | SituacaoVisivel>("abertos");
   const [novo, setNovo] = useState<ClienteInadimplente | null | "vazio">(null);
@@ -84,10 +84,10 @@ export function ProtestoSerasaTab({ lancamentos, lista, criterio, onAbrirCliente
     { id: "orgao", label: "Órgão", value: ({ n }) => NOME_ORGAO[n.orgao] },
     { id: "situacao", label: "Situação", value: ({ a }) => VISIVEL[a.visivel].texto },
     { id: "valor", label: "Valor", value: ({ n }) => Number(n.valor) },
-    { id: "datas", label: "Datas", value: ({ n }) => [n.data_envio && `Envio ${formatDataBR(n.data_envio)}`, n.data_inclusao && `Inclusão ${formatDataBR(n.data_inclusao)}`, n.data_baixa && `Baixa ${formatDataBR(n.data_baixa)}`].filter(Boolean).join(" · ") },
+    { id: "datas", label: "Datas", value: ({ n }) => [n.data_envio && `Envio ${formatDataBR(n.data_envio)}`, n.data_inclusao && `Inclusão ${formatDataBR(n.data_inclusao)}`, n.data_baixa && `Baixa ${formatDataBR(n.data_baixa)}`].filter(Boolean).join(" · "), ordem: ({ n }) => n.data_baixa || n.data_inclusao || n.data_envio },
     { id: "protocolo", label: "Protocolo", value: ({ n }) => [n.protocolo, n.cartorio].filter(Boolean).join(" · ") },
   ];
-  const tabela = useTableColumns("fin-negativacoes", colunas, filtrados);
+  const tabela = useTableColumns("fin-negativacoes", colunas, filtrados, { ordemInicial: { coluna: "cliente", direcao: "asc" } });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   if (q.error) return <Card className="border-amber-500"><CardContent className="pt-4 text-sm">Aplique a migração 0071 no Lovable para usar esta parte.</CardContent></Card>;
@@ -171,7 +171,7 @@ export function ProtestoSerasaTab({ lancamentos, lista, criterio, onAbrirCliente
           <span className="ml-auto font-normal text-muted-foreground">{formatBRL(candidatos.reduce((s, c) => s + c.valor, 0))}</span></CardTitle>
           <CardDescription>Atraso de {criterio.diasMinimo} dias ou mais e saldo a partir de {formatBRL(criterio.valorMinimo)}, sem registro em andamento, sem promessa em dia e sem acordo nos últimos 30 dias. Antes de incluir, confira se a cobrança foi feita e se o contrato prevê a negativação.</CardDescription></CardHeader>
         <CardContent className="space-y-1 max-h-80 overflow-y-auto">
-          {candidatos.slice(0, 100).map((c) => (
+          {candidatos.map((c) => (
             <div key={c.chave} className="flex flex-wrap items-center gap-2 text-sm border-b last:border-0 py-1">
               <button className="font-medium hover:underline text-left" onClick={() => onAbrirCliente(c.chave)}>{c.nome}</button>
               {c.situacao === "inativo" && <Badge variant="outline" className="border-red-500 text-red-700">Inativo</Badge>}

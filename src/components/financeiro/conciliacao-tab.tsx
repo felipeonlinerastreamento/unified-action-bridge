@@ -49,16 +49,16 @@ export function ConciliacaoTab({ lancamentos, contas, empresas }: { lancamentos:
     return s2 ? `Sugestão: ${s2.contraparte ?? s2.descricao ?? "—"}` : "Sem correspondência";
   };
   const colunas = useMemo<TableColumn<Item>[]>(() => [
-    { id: "data", label: "Data", value: (i) => formatDataBR(i.data) },
+    { id: "data", label: "Data", value: (i) => formatDataBR(i.data), ordem: (i) => i.data },
     { id: "historico", label: "Histórico do banco", value: (i) => i.descricao ?? "" },
     { id: "valor", label: "Valor", value: (i) => Number(i.valor) },
     { id: "sentido", label: "Sentido", value: (i) => (Number(i.valor) < 0 ? "Saída" : "Entrada") },
     { id: "lancamento", label: "Lançamento", value: lancTxt },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [lancById, candidatos]);
-  const tabela = useTableColumns("fin-conciliacao", colunas, base);
+  const tabela = useTableColumns("fin-conciliacao", colunas, base, { ordemInicial: { coluna: "historico", direcao: "asc" } });
   const visiveis = tabela.filteredRows;
-  const paginacao = usePagination(visiveis, { storageKey: "fin-conciliacao", resetKeys: [tabela.filters, base] });
+  const paginacao = usePagination(visiveis, { storageKey: "fin-conciliacao", resetKeys: [tabela.filters, tabela.ordem, base] });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const criarConta = async () => {

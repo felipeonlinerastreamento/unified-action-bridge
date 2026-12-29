@@ -1,33 +1,36 @@
 import { useMemo, useState } from "react";
-import { Filter } from "lucide-react";
+import { ArrowDown, ArrowUp, Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { contemTexto, distinctOptions, isFilterActive, valoresAoAplicar, type TableColumn } from "@/lib/table-columns";
+import { contemTexto, distinctOptions, isFilterActive, OPCOES_ORDEM, tipoOrdem, valoresAoAplicar, type TableColumn } from "@/lib/table-columns";
 import type { TableColumnsState } from "./use-table-columns";
 import { cn } from "@/lib/utils";
 
 const MAX_OPTIONS = 300;
 
-/** Column title with an Excel-like filter: "contém" text + checkbox list of values. */
+/** Column title with an Excel-like filter: sort (when the table allows it), "contém" text + checkbox list of values. */
 export function ColumnFilterHeader<T>({ column, state }: { column: TableColumn<T>; state: TableColumnsState<T> }) {
   const current = state.filters[column.id];
   const active = isFilterActive(current);
   const [open, setOpen] = useState(false);
 
   if (column.data === false) return <span>{column.label}</span>;
+  const ordem = state.ordenavel && state.ordem?.coluna === column.id ? state.ordem.direcao : null;
+  const Seta = ordem === "desc" ? ArrowDown : ArrowUp;
 
   return (
     <div className="flex items-center gap-1 whitespace-nowrap">
       <span>{column.label}</span>
+      {ordem && <Seta className="h-3 w-3 text-primary" aria-label={ordem === "desc" ? "Ordem decrescente" : "Ordem crescente"} />}
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
             size="icon"
             className={cn("h-6 w-6", active ? "text-primary" : "text-muted-foreground")}
-            aria-label={`Filtrar ${column.label}`}
+            aria-label={state.ordenavel ? `Classificar e filtrar ${column.label}` : `Filtrar ${column.label}`}
           >
             <Filter className={cn("h-3.5 w-3.5", active && "fill-current")} />
           </Button>
@@ -91,6 +94,24 @@ function FilterBody<T>({ column, state, onClose }: { column: TableColumn<T>; sta
 
   return (
     <div className="space-y-2">
+      {state.ordenavel && (
+        <div className="space-y-1 border-b pb-2">
+          <p className="text-xs font-medium text-muted-foreground">Classificar “{column.label}”</p>
+          <div className="grid grid-cols-2 gap-2">
+            {OPCOES_ORDEM[tipoOrdem(column, state.rows)].map((o) => {
+              const ativa = state.ordem?.coluna === column.id && state.ordem.direcao === o.direcao;
+              const Seta = o.direcao === "desc" ? ArrowDown : ArrowUp;
+              return (
+                <Button key={o.direcao} size="sm" variant={ativa ? "default" : "outline"} aria-pressed={ativa}
+                  className="h-auto min-h-8 justify-start whitespace-normal px-2 py-1 text-left text-xs"
+                  onClick={() => { state.setOrdem({ coluna: column.id, direcao: o.direcao }); onClose(); }}>
+                  <Seta className="mr-1 h-3.5 w-3.5 shrink-0" />{o.label}
+                </Button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <p className="text-xs font-medium text-muted-foreground">Filtrar “{column.label}”</p>
       {column.kind && (
         <div className="grid grid-cols-2 gap-2">

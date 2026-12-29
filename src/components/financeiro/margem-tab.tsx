@@ -57,8 +57,8 @@ export function MargemTab() {
     { id: "margem", label: "Margem", value: (l) => l.margem },
     { id: "risco", label: "Risco", value: (l) => l.risco_nota ?? null },
   ], []);
-  const tabela = useTableColumns("fin-margem", colunas, linhas);
-  const paginacao = usePagination(tabela.filteredRows, { storageKey: "fin-margem", resetKeys: [tabela.filters, linhas] });
+  const tabela = useTableColumns("fin-margem", colunas, linhas, { ordemInicial: { coluna: "cliente", direcao: "asc" } });
+  const paginacao = usePagination(tabela.filteredRows, { storageKey: "fin-margem", resetKeys: [tabela.filters, tabela.ordem, linhas] });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const tot = useMemo(() => {

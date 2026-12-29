@@ -27,7 +27,7 @@ export function CadastrosTab({ categorias, empresas }: { categorias: Cat[]; empr
   const [nova, setNova] = useState({ nome: "", tipo: "despesa", grupo_dre: "Despesas operacionais" });
   const [emp, setEmp] = useState({ codigo: "", nome: "" });
 
-  const tabela = useTableColumns("fin-categorias", COLUNAS_CAT, categorias);
+  const tabela = useTableColumns("fin-categorias", COLUNAS_CAT, categorias, { ordemInicial: { coluna: "nome", direcao: "asc" } });
   const th = (id: string) => <ColumnFilterHeader column={COLUNAS_CAT.find((c) => c.id === id)!} state={tabela} />;
 
   const upd = async (tabela: string, id: string, patch: any) => {
