@@ -10,6 +10,10 @@ import {
   contarServicos, lerXmlNota, normalizarRegras, soDigitos, type CanalServico, type ItemDda, type NotaXml, type ServicoConcluido, valorDeConferencia, valorIntegral,
 } from "@/lib/finance-fornecedores";
 
+import {
+  completarPrincipal, guiaSuspeita, mesmaCobranca, parDistinto, SEPARADO_LABEL, triarDocumento, type TipoSeparado,
+} from "@/lib/finance-duplicidade";
+
 const db = supabaseAdmin as any;
 const brl = (n: number | null | undefined) => (Number(n) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -108,8 +112,12 @@ export async function conferirLancamento(lancId: string, userId: string | null =
 
 // ------------------------------------------------------------------ aprovação
 export async function decidirAprovacao(id: string, decisao: "aprovado" | "reprovado", obs: string | null, userId: string) {
-  const { data: l } = await db.from("fin_lancamentos").select("id, valor, valor_esperado, conferencia, fornecedor_id, contraparte, vencimento, aprovacao").eq("id", id).maybeSingle();
+  const { data: l } = await db.from("fin_lancamentos").select("id, status, descricao, linha_digitavel, valor, valor_esperado, conferencia, fornecedor_id, contraparte, vencimento, aprovacao").eq("id", id).maybeSingle();
   if (!l) throw new Error("Lançamento não encontrado.");
+  // Selecionada em lote e já juntada a outra aprovada há pouco.
+  if (l.status === "cancelado") return { ok: true, repetidas: 0 };
+  const golpe = decisao === "aprovado" ? guiaSuspeita(l) : null;
+  if (golpe) throw new Error(`${l.contraparte ?? "Guia"} ${brl(l.valor)}: ${golpe}`);
   const { data: perfil } = await db.from("profiles").select("name").eq("user_id", userId).maybeSingle();
   const { error } = await db.from("fin_lancamentos").update({ aprovacao: decisao, aprovado_por: userId, aprovado_em: new Date().toISOString(), aprovacao_obs: obs, revisado: true }).eq("id", id);
   if (error) throw new Error(error.message);
@@ -119,11 +127,100 @@ export async function decidirAprovacao(id: string, decisao: "aprovado" | "reprov
     descricao: `${perfil?.name ?? "Usuário"} ${decisao === "aprovado" ? "aprovou" : "reprovou"} ${l.contraparte ?? ""} ${brl(l.valor)}${l.valor_esperado != null ? ` (esperado ${brl(l.valor_esperado)})` : ""}${obs ? ` — ${obs}` : ""}.`,
     dados: { valor: l.valor, esperado: l.valor_esperado, conferencia: l.conferencia, anterior: l.aprovacao, vencimento: l.vencimento },
   });
+  return { ok: true, repetidas: decisao === "aprovado" ? await juntarCertas(id, userId) : 0 };
+}
+
+// ------------------------------------------------------------------ repetidas e fora da empresa
+const COLS_COBRANCA = "id, tipo, status, origem, valor, vencimento, data_emissao, created_at, documento_contraparte, contraparte, numero_documento, linha_digitavel, aprovacao, arquivo_nome";
+
+/** Contas a pagar recentes (ou sem vencimento) que ainda valem, para comparar com uma cobrança. */
+const cobrancasRecentes = () => {
+  const desde = new Date(Date.now() - 180 * 86_400_000).toISOString().slice(0, 10);
+  return lerTudo("fin_lancamentos", COLS_COBRANCA, (q) => q.eq("tipo", "pagar").neq("status", "cancelado").or(`vencimento.gte.${desde},vencimento.is.null`).order("id"));
+};
+
+async function paresDistintos(): Promise<Set<string>> {
+  const ev = await lerTudo("fin_evidencias", "id, dados", (q) => q.eq("tipo", "duplicidade").eq("dados->>distintas", "true").order("id"));
+  return new Set(ev.flatMap((e) => (e.dados?.pares ?? []) as string[]));
+}
+
+/** Tira lançamentos da fila e dos totais sem apagar: ficam cancelados, com o motivo e a situação anterior. */
+export async function separarLancamentos(ids: string[], tipo: TipoSeparado, motivo: string, userId: string | null, duplicadoDe: string | null = null) {
+  const { data: ls, error } = await db.from("fin_lancamentos").select("id, tipo, status, valor, contraparte, fornecedor_id, vencimento, origem, aprovacao").in("id", ids);
+  if (error) throw new Error(error.message);
+  if ((ls || []).some((l: any) => l.tipo !== "pagar")) throw new Error("Só contas a pagar podem ser separadas.");
+  if ((ls || []).some((l: any) => l.status === "pago")) throw new Error("Há conta já paga na seleção. Desfaça a baixa antes de separar.");
+  let total = 0;
+  for (const l of (ls || []).filter((x: any) => x.status === "aberto")) {
+    const { data: ok, error: e } = await db.from("fin_lancamentos").update({
+      status: "cancelado", separado_tipo: tipo, separado_motivo: motivo, separado_status: "aberto", separado_por: userId, separado_em: new Date().toISOString(), duplicado_de: duplicadoDe,
+    }).eq("id", l.id).eq("status", "aberto").select("id");
+    if (e) throw new Error(e.message);
+    if (!ok?.length) continue;
+    total++;
+    // Quem apontava para este passa a apontar para o que ficou.
+    if (duplicadoDe) await db.from("fin_lancamentos").update({ duplicado_de: duplicadoDe }).eq("duplicado_de", l.id);
+    await evidencia({
+      fornecedor_id: l.fornecedor_id, lancamento_id: l.id, tipo: tipo === "duplicado" ? "duplicidade" : tipo === "suspeito" ? "risco_golpe" : "separado", user_id: userId,
+      titulo: `Separada da fila: ${SEPARADO_LABEL[tipo]}`, descricao: `${l.contraparte ?? "?"} ${brl(l.valor)} — ${motivo}`,
+      dados: { valor: l.valor, vencimento: l.vencimento, origem: l.origem, aprovacao: l.aprovacao, duplicado_de: duplicadoDe },
+    });
+  }
+  return total;
+}
+
+/** Junta cópias em um lançamento só: o que fica herda o boleto, o PDF e a categoria que faltarem. */
+export async function juntarCobrancas(principalId: string, copiaIds: string[], motivo: string, userId: string | null) {
+  const ids = copiaIds.filter((i) => i !== principalId);
+  const { data: ls, error } = await db.from("fin_lancamentos").select("*").in("id", [principalId, ...ids]);
+  if (error) throw new Error(error.message);
+  const principal = (ls || []).find((l: any) => l.id === principalId);
+  if (!principal || principal.tipo !== "pagar" || principal.status === "cancelado") throw new Error("A conta que ficaria valendo não está mais ativa. Atualize a tela.");
+  const copias = (ls || []).filter((l: any) => l.id !== principalId && l.status === "aberto");
+  if (!copias.length) return 0;
+  const completa = completarPrincipal(principal, copias);
+  if (Object.keys(completa).length) {
+    const { error: e } = await db.from("fin_lancamentos").update(completa).eq("id", principalId);
+    if (e) throw new Error(e.message);
+  }
+  const total = await separarLancamentos(copias.map((c: any) => c.id), "duplicado", motivo, userId, principalId);
+  await evidencia({
+    fornecedor_id: principal.fornecedor_id, lancamento_id: principalId, tipo: "duplicidade", user_id: userId, titulo: "Cobranças repetidas juntadas",
+    descricao: `${principal.contraparte ?? "?"} ${brl(principal.valor)}: ${total} lançamento(s) da mesma conta saíram da fila.`, dados: { copias: copias.map((c: any) => c.id), completado: completa },
+  });
+  return total;
+}
+
+/** Ao aprovar uma conta, as cópias certas dela (mesmo boleto ou mesma nota e valor) saem da fila junto. */
+async function juntarCertas(id: string, userId: string | null) {
+  const [todas, distintas] = await Promise.all([cobrancasRecentes(), paresDistintos()]);
+  const l = todas.find((x) => x.id === id);
+  if (!l) return 0;
+  const copias = todas.filter((x) => x.status === "aberto" && x.aprovacao !== "aprovado" && !distintas.has(parDistinto(x.id, id)) && mesmaCobranca(x, l)?.certeza === "certa");
+  return copias.length ? juntarCobrancas(id, copias.map((c) => c.id), "Mesma conta já aprovada.", userId) : 0;
+}
+
+/** Registra que as contas de um grupo são diferentes, para o aviso não voltar. */
+export async function marcarDistintas(ids: string[], userId: string) {
+  const pares = ids.flatMap((a, i) => ids.slice(i + 1).map((b) => parDistinto(a, b)));
+  await evidencia({ tipo: "duplicidade", user_id: userId, titulo: "Contas conferidas como diferentes", descricao: `${ids.length} lançamentos parecidos não são repetidos.`, dados: { distintas: true, pares } });
+  return { ok: true };
+}
+
+export async function devolverSeparado(id: string, userId: string) {
+  const { data: l } = await db.from("fin_lancamentos").select("id, status, valor, contraparte, fornecedor_id, separado_tipo, separado_motivo, separado_status, duplicado_de").eq("id", id).maybeSingle();
+  if (!l?.separado_tipo || l.status !== "cancelado") throw new Error("Este lançamento não está separado.");
+  const { error } = await db.from("fin_lancamentos").update({
+    status: l.separado_status ?? "aberto", separado_tipo: null, separado_motivo: null, separado_status: null, separado_por: null, separado_em: null, duplicado_de: null,
+  }).eq("id", id);
+  if (error) throw new Error(error.message);
+  if (l.duplicado_de) await marcarDistintas([id, l.duplicado_de], userId);
+  await evidencia({ fornecedor_id: l.fornecedor_id, lancamento_id: id, tipo: "separado", user_id: userId, titulo: "Devolvida para a fila", descricao: `${l.contraparte ?? "?"} ${brl(l.valor)} (estava como: ${SEPARADO_LABEL[l.separado_tipo as TipoSeparado]}).`, dados: { motivo_anterior: l.separado_motivo } });
   return { ok: true };
 }
 
 // ------------------------------------------------------------------ e-mail do financeiro
-type Leitura = { contraparte: string | null; documento_contraparte: string | null; descricao: string | null; valor: number; valor_bruto: number | null; data_emissao: string | null; vencimento: string | null; tipo_documento: string | null; numero_documento: string | null; linha_digitavel: string | null; categoria: string | null; empresa: string | null; confianca: number };
+type Leitura = { contraparte: string | null; documento_contraparte: string | null; descricao: string | null; valor: number; valor_bruto: number | null; data_emissao: string | null; vencimento: string | null; tipo_documento: string | null; numero_documento: string | null; linha_digitavel: string | null; categoria: string | null; empresa: string | null; natureza?: string | null; pagador_nome?: string | null; pagador_documento?: string | null; confianca: number };
 
 async function lerComIA(base64: string, mime: string, nome: string, categorias: string[], empresas: any[]): Promise<Leitura | null> {
   const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
@@ -166,7 +263,8 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
   ]);
   const nomesCat = (cats || []).map((c: any) => c.nome);
   const nossosCnpj = new Set((emps || []).map((e: any) => soDigitos(e.cnpj)).filter(Boolean));
-  let lidos = 0, lancados = 0, ignorados = 0, erros = 0;
+  let lidos = 0, lancados = 0, ignorados = 0, erros = 0, repetidas = 0, separadas = 0;
+  const [existentes, distintas] = await Promise.all([cobrancasRecentes(), paresDistintos()]);
 
   for (const m of msgs) {
     if (Date.now() - inicio > limiteMs) break;
@@ -188,13 +286,25 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
           if (t) tributosDaNota.set(n, t);
         }
       }
-      const docs = anexos.filter((x) => ext(x.name) !== "xml").sort((a, b) => Number(/boleto|fatura|cobran/i.test(b.name)) - Number(/boleto|fatura|cobran/i.test(a.name)));
+      // Boleto e PDF antes de imagem: imagem costuma ser assinatura do e-mail.
+      const prioridade = (n: string) => (/boleto|fatura|cobran/i.test(n) ? 2 : 0) + (ext(n) === "pdf" ? 1 : 0);
+      const docs = anexos.filter((x) => ext(x.name) !== "xml").sort((a, b) => prioridade(b.name) - prioridade(a.name));
       if (!notas.length && !docs.length) {
         await db.from("fin_email_mensagens").insert({ ...registro, status: "ignorado", anexos: anexos.length, motivo: "sem nota, boleto ou fatura em anexo" });
         ignorados++; continue;
       }
       const nota = notas.find((n) => !n.destinatario_cnpj || !nossosCnpj.size || nossosCnpj.has(n.destinatario_cnpj)) ?? notas[0] ?? null;
       const leitura = docs[0] ? await lerComIA(docs[0].contentBytes, mimeDe(docs[0].name, docs[0].contentType), docs[0].name, nomesCat, emps || []) : null;
+      const triagem = triarDocumento({
+        natureza: leitura?.natureza ?? null, emitente: nota?.emitente_cnpj || leitura?.documento_contraparte || null,
+        pagador: nota?.destinatario_cnpj || leitura?.pagador_documento || null, pagadorNome: leitura?.pagador_nome,
+        valor: leitura?.valor || nota?.valor || 0, tipoDocumento: leitura?.tipo_documento ?? null,
+        soImagem: docs.length > 0 && docs.every((d) => ext(d.name) !== "pdf"), lido: !!leitura, temXml: !!nota, nossosCnpj: nossosCnpj as Set<string>,
+      });
+      if (triagem.acao === "ignorar") {
+        await db.from("fin_email_mensagens").insert({ ...registro, status: "ignorado", anexos: anexos.length, motivo: triagem.motivo });
+        ignorados++; continue;
+      }
       const docForn = nota?.emitente_cnpj || soDigitos(leitura?.documento_contraparte) || null;
       const forn = acharFornecedor(fornecedores, docForn, remetente);
       const valor = leitura?.valor || nota?.vencimentos[0]?.valor || nota?.valor || 0;
@@ -220,7 +330,7 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
         if (d) { await db.from("fin_email_mensagens").insert({ ...registro, status: "duplicado", anexos: anexos.length, lancamento_id: d.id, motivo: "nota já lançada" }); continue; }
       }
       if (linha && linha.length >= 44) {
-        const { data: d } = await db.from("fin_lancamentos").select("id").eq("linha_digitavel", leitura!.linha_digitavel).maybeSingle();
+        const d = existentes.find((x) => soDigitos(x.linha_digitavel) === linha);
         if (d) { await db.from("fin_email_mensagens").insert({ ...registro, status: "duplicado", anexos: anexos.length, lancamento_id: d.id, motivo: "boleto já lançado" }); continue; }
       }
 
@@ -234,12 +344,12 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
       }
       const principal = caminhos.find((p) => docs[0] && p.endsWith(nomeSeguro(docs[0].name))) ?? caminhos[0] ?? null;
       const categoria = forn?.categoria_id ?? (cats || []).find((c: any) => c.nome === leitura?.categoria)?.id ?? null;
-      const empresa = forn?.empresa_id ?? (emps || []).find((e: any) => e.codigo === leitura?.empresa || (nota?.destinatario_cnpj && soDigitos(e.cnpj) === nota.destinatario_cnpj))?.id ?? null;
+      const empresa = triagem.acao === "separar" ? null : forn?.empresa_id ?? (emps || []).find((e: any) => e.codigo === leitura?.empresa || (soDigitos(e.cnpj).length === 14 && soDigitos(e.cnpj).slice(0, 8) === soDigitos(nota?.destinatario_cnpj || leitura?.pagador_documento).slice(0, 8)))?.id ?? null;
       const comp = competenciaDaCobranca(nota?.emissao || leitura?.data_emissao || (m.receivedDateTime ?? "").slice(0, 10), forn?.competencia_ref ?? "anterior");
 
       const linhaLanc: Record<string, unknown> = {
         tipo: "pagar", origem: "email", email_message_id: m.id, fornecedor_id: forn?.id ?? null,
-        empresa_id: empresa, categoria_id: categoria,
+        empresa_id: empresa, categoria_id: categoria, pagador_documento: soDigitos(nota?.destinatario_cnpj || leitura?.pagador_documento) || null,
         contraparte: forn?.nome || nota?.emitente_nome || leitura?.contraparte || remetente,
         documento_contraparte: docForn, descricao: leitura?.descricao || m.subject || "Cobrança recebida por e-mail",
         valor, valor_bruto: valorBruto, data_emissao: nota?.emissao || leitura?.data_emissao || null, vencimento,
@@ -262,6 +372,26 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
         ({ data: novo, error } = await db.from("fin_lancamentos").insert(linhaLanc).select("id").single());
       }
       if (error) throw new Error(error.message);
+
+      // Não é conta nossa, ou é a mesma conta que já está lançada: fica guardada, fora da fila.
+      if (triagem.acao === "separar") {
+        await separarLancamentos([novo.id], triagem.tipo, triagem.motivo, null);
+        await db.from("fin_email_mensagens").insert({ ...registro, status: "ignorado", anexos: anexos.length, lancamento_id: novo.id, motivo: triagem.motivo });
+        separadas++; continue;
+      }
+      const atual = { ...linhaLanc, id: novo.id, status: "aberto", created_at: new Date().toISOString() } as any;
+      const suspeita = guiaSuspeita(atual);
+      if (suspeita) await evidencia({ fornecedor_id: forn?.id ?? null, lancamento_id: novo.id, tipo: "risco_golpe", titulo: "Guia com sinal de golpe", descricao: suspeita, dados: { remetente } });
+      const igual = suspeita ? undefined : existentes.find((x) => x.origem !== "bomcontrole" && !distintas.has(parDistinto(x.id, novo.id)) && mesmaCobranca(x, atual)?.certeza === "certa"
+        // Conta já aprovada não recebe boleto novo sozinha: aí a decisão é de quem confere.
+        && !(x.aprovacao === "aprovado" && linha && !soDigitos(x.linha_digitavel)));
+      if (igual) {
+        await juntarCobrancas(igual.id, [novo.id], `Mesma cobrança recebida de novo por e-mail (${mesmaCobranca(igual, atual)!.motivo}).`, null);
+        if (linha && !igual.linha_digitavel) igual.linha_digitavel = atual.linha_digitavel;
+        await db.from("fin_email_mensagens").insert({ ...registro, status: "duplicado", anexos: anexos.length, lancamento_id: igual.id, motivo: "mesma nota e valor já lançados" });
+        repetidas++; continue;
+      }
+      existentes.push(atual);
       if (forn) await conferirLancamento(novo.id);
       const trib = nota ? tributosDaNota.get(nota) : undefined;
       if (trib?.divergencias.length) {
@@ -278,7 +408,7 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
       await db.from("fin_email_mensagens").insert({ ...registro, status: "erro", motivo: String(e?.message ?? e).slice(0, 500) });
     }
   }
-  const resumo = { em: new Date().toISOString(), lidos, lancados, ignorados, erros, mais: msgs.length === 30 };
+  const resumo = { em: new Date().toISOString(), lidos, lancados, ignorados, repetidas, separadas, erros, mais: msgs.length === 30 };
   await db.from("fin_email_config").update({ ultima_leitura_em: new Date().toISOString(), ultimo_resumo: resumo }).eq("id", 1);
   return { ok: true, ...resumo };
 }

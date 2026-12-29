@@ -148,7 +148,7 @@ export async function processarPaginaBomControle(opts: {
 
   const ids = convertidos.map((l) => l.parcelaId);
   const { data: existentes, error: e1 } = ids.length
-    ? await db.from("fin_lancamentos").select("id, bomcontrole_parcela_id, status").in("bomcontrole_parcela_id", ids)
+    ? await db.from("fin_lancamentos").select("id, bomcontrole_parcela_id, status, duplicado_de").in("bomcontrole_parcela_id", ids)
     : { data: [], error: null };
   if (e1) throw new Error(`${e1.message}. Confira se as migrações 0068 e 0069 foram aplicadas.`);
   const porId = new Map<string, any>((existentes || []).map((e: any) => [String(e.bomcontrole_parcela_id).toLowerCase(), e]));
@@ -208,6 +208,12 @@ export async function processarPaginaBomControle(opts: {
             .update({ status: "pago", data_pagamento: l.dataPagamento, valor_pago: l.valorPago }).eq("id", atual.id);
           if (error) throw error;
           atualizados++;
+        } else if (atual.status === "cancelado" && atual.duplicado_de && l.status === "pago") {
+          // Previsão juntada à cobrança real: a baixa feita no Bom Controle vale para a que ficou.
+          const { data: baixada, error } = await db.from("fin_lancamentos")
+            .update({ status: "pago", data_pagamento: l.dataPagamento, valor_pago: l.valorPago }).eq("id", atual.duplicado_de).eq("status", "aberto").select("id");
+          if (error) throw error;
+          if (baixada?.length) atualizados++;
         }
         continue;
       }

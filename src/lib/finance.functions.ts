@@ -23,6 +23,9 @@ export type LeituraComprovante = {
   linha_digitavel: string | null;
   categoria: string | null;
   empresa: string | null;
+  natureza?: "pagar" | "receber" | "informativo" | null;
+  pagador_nome?: string | null;
+  pagador_documento?: string | null;
   confianca: number;
 };
 
@@ -33,7 +36,9 @@ export function promptLeitura(categorias: string[], empresas: { codigo: string; 
     "descricao (curta, ex.: 'Mensalidade plataforma', 'Almoço com cliente'), valor (número, valor total a pagar), valor_bruto (número, SÓ em nota fiscal: valor integral do serviço ou da nota ANTES dos impostos retidos, ex.: 'Valor da operação / serviço' ou 'Valor total do serviço', nunca o valor líquido; null em boleto), data_emissao (AAAA-MM-DD), vencimento (AAAA-MM-DD; " +
     "para cupom já pago use a data da compra), tipo_documento (um de: " + TIPOS_DOCUMENTO.map((t) => t.key).join(", ") + "), numero_documento, linha_digitavel, " +
     "categoria (exatamente um nome desta lista: " + categorias.join(" | ") + "), empresa (código do pagador: " +
-    empresas.map((e) => `${e.codigo}=${e.nome}${e.cnpj ? ` CNPJ ${e.cnpj}` : ""}`).join("; ") + "; null se não der para saber), " +
+    empresas.map((e) => `${e.codigo}=${e.nome}${e.cnpj ? ` CNPJ ${e.cnpj}` : ""}`).join("; ") + "; null se não der para saber ou se o pagador for outra empresa), " +
+    "pagador_nome e pagador_documento (nome e CNPJ/CPF de quem o documento manda pagar: pagador, sacado, tomador ou destinatário, exatamente como está escrito; null se não aparecer), " +
+    "natureza ('pagar' quando a nossa empresa deve pagar; 'receber' quando é cobrança, medição ou ordem de compra em que a nossa empresa é o fornecedor que recebe; 'informativo' quando não cobra nada: comunicado, recibo de declaração, relatório, assinatura de e-mail), " +
     "confianca (0 a 1). Use null para o que não estiver no documento. Restaurante ou lanchonete com cliente: 'Almoço com cliente' só se o documento indicar; senão 'Alimentação'."
   );
 }
@@ -64,6 +69,9 @@ export function normalizarLeitura(raw: any, categorias: string[]): LeituraCompro
     linha_digitavel: s(raw?.linha_digitavel),
     categoria: catOk,
     empresa: s(raw?.empresa),
+    natureza: (["pagar", "receber", "informativo"] as const).find((n) => n === s(raw?.natureza)?.toLowerCase()) ?? null,
+    pagador_nome: s(raw?.pagador_nome),
+    pagador_documento: s(raw?.pagador_documento),
     confianca: Math.max(0, Math.min(1, Number(raw?.confianca) || 0)),
   };
 }

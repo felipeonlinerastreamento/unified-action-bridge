@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Check, X, Loader2, Mail, RefreshCw, Upload, Paperclip, Calculator, ChevronDown, ChevronRight, Download, ShieldAlert } from "lucide-react";
+import { Check, X, Loader2, Mail, RefreshCw, Upload, Paperclip, Calculator, ChevronDown, ChevronRight, Download, ShieldAlert, Ban } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,8 +26,12 @@ import type { TableColumn } from "@/lib/table-columns";
 import { useAbrirAnexo } from "./lancamentos-tab";
 import { TIPO_EVIDENCIA, useFornecedores } from "./fornecedores-tab";
 
+import { RepetidasCard, SepararDialog, SeparadasCard } from "./aprovacoes-repetidas";
+import { guiaSuspeita } from "@/lib/finance-duplicidade";
 import { DescricaoTela } from "@/components/descricao-tela";
 const dh = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }) : "—");
+
+const ehAlerta = (e: any) => !["aprovacao", "duplicidade", "separado", "risco_golpe"].includes(e.tipo);
 
 export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
   const invalidate = useFinInvalidate();
@@ -41,6 +45,7 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
   const [sel, setSel] = useState<string[]>([]);
   const [aberto, setAberto] = useState<string | null>(null);
   const [reprovar, setReprovar] = useState<string[] | null>(null);
+  const [separar, setSeparar] = useState<string[] | null>(null);
   const [motivo, setMotivo] = useState("");
   const [busy, setBusy] = useState(false);
   const { data: evidPorLanc = {} } = useQuery({
@@ -64,7 +69,7 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
     { id: "cobrado", label: "Cobrado", value: (l) => Number(l.valor || 0) },
     { id: "esperado", label: "Esperado", value: (l) => (l.valor_esperado != null ? Number(l.valor_esperado) : null) },
     { id: "conferencia", label: "Conferência", value: conferenciaTxt },
-    { id: "alertas", label: "Alertas", value: (l) => (evidPorLanc[l.id] ?? []).filter((e: any) => e.tipo !== "aprovacao").map((e: any) => TIPO_EVIDENCIA[e.tipo] ?? e.tipo).join(", ") },
+    { id: "alertas", label: "Alertas", value: (l) => [guiaSuspeita(l) ? "Não pague: sinal de golpe" : "", ...(evidPorLanc[l.id] ?? []).filter(ehAlerta).map((e: any) => TIPO_EVIDENCIA[e.tipo] ?? e.tipo)].filter(Boolean).join(", ") },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [forn.data, evidPorLanc]);
   const tabela = useTableColumns("fin-aprovacoes", colunas, pend);
@@ -73,8 +78,8 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
 
   const aprovar = async (ids: string[]) => {
     setBusy(true);
-    try { await decidir({ data: { ids, decisao: "aprovado" } }); toast.success(`${ids.length} conta(s) aprovada(s) para pagamento.`); setSel([]); invalidate(); }
-    catch (e: any) { toast.error(e?.message ?? "Falha ao aprovar."); }
+    try { const r = await decidir({ data: { ids, decisao: "aprovado" } }); toast.success(`${ids.length} conta(s) aprovada(s) para pagamento.${r.repetidas ? ` ${r.repetidas} repetida(s) saíram da fila.` : ""}`); setSel([]); invalidate(); }
+    catch (e: any) { toast.error(e?.message ?? "Falha ao aprovar."); invalidate(); }
     finally { setBusy(false); }
   };
   const confirmarReprovar = async () => {
@@ -90,12 +95,14 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
 
   return (
     <div className="space-y-4">
+      <RepetidasCard lancamentos={lancamentos} />
       <Card>
         <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
           <CardTitle className="text-sm">Aguardando aprovação para pagamento ({pend.length})</CardTitle>
           <div className="flex gap-2">
             <Button size="sm" disabled={!sel.length || busy} onClick={() => aprovar(sel)}><Check className="h-4 w-4 mr-1" />Aprovar ({sel.length})</Button>
             <Button size="sm" variant="outline" disabled={!sel.length || busy} onClick={() => setReprovar(sel)}><X className="h-4 w-4 mr-1" />Reprovar</Button>
+            <Button size="sm" variant="outline" disabled={!sel.length || busy} onClick={() => setSeparar(sel)}><Ban className="h-4 w-4 mr-1" />Não é da OR</Button>
           </div>
         </CardHeader>
         <div className="px-4 pb-2"><TableToolbar state={tabela} fileName="aprovacoes" semColunas /></div>
@@ -123,11 +130,12 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
                         : c.status === "ok" ? <Badge variant="outline" className="border-emerald-500 text-emerald-700">confere</Badge>
                         : <Badge variant="outline" className={c.status === "acima" ? "border-red-500 text-red-700" : "border-amber-500 text-amber-700"}>{c.status === "acima" ? "↑" : "↓"} {formatBRL(Math.abs(c.diferenca ?? 0))} ({c.pct?.toLocaleString("pt-BR")}%)</Badge>}
                     </TableCell>
-                    <TableCell className="text-xs">{ev.filter((e) => e.tipo !== "aprovacao").map((e) => <Badge key={e.id} variant="outline" className="mr-1 text-[10px] border-red-400 text-red-700" title={e.descricao}><ShieldAlert className="h-3 w-3 mr-0.5" />{TIPO_EVIDENCIA[e.tipo] ?? e.tipo}</Badge>)}</TableCell>
+                    <TableCell className="text-xs">{guiaSuspeita(l) && <Badge variant="destructive" className="mr-1 text-[10px]" title={guiaSuspeita(l)!}><ShieldAlert className="h-3 w-3 mr-0.5" />Não pague: sinal de golpe</Badge>}{ev.filter(ehAlerta).map((e) => <Badge key={e.id} variant="outline" className="mr-1 text-[10px] border-red-400 text-red-700" title={e.descricao}><ShieldAlert className="h-3 w-3 mr-0.5" />{TIPO_EVIDENCIA[e.tipo] ?? e.tipo}</Badge>)}</TableCell>
                     <TableCell className="whitespace-nowrap">
                       {(l.arquivo_path || l.arquivo_url) && <Button size="icon" variant="ghost" className="h-7 w-7" title="Abrir anexo" onClick={() => abrirAnexo(l)}><Paperclip className="h-4 w-4" /></Button>}
                       <Button size="icon" variant="ghost" className="h-7 w-7" title="Aprovar" disabled={busy} onClick={() => aprovar([l.id])}><Check className="h-4 w-4 text-emerald-600" /></Button>
                       <Button size="icon" variant="ghost" className="h-7 w-7" title="Reprovar" disabled={busy} onClick={() => setReprovar([l.id])}><X className="h-4 w-4 text-destructive" /></Button>
+                      <Button size="icon" variant="ghost" className="h-7 w-7" title="Não é da OR ou não é cobrança" disabled={busy} onClick={() => setSeparar([l.id])}><Ban className="h-4 w-4 text-muted-foreground" /></Button>
                     </TableCell>
                   </TableRow>
                   {aberto === l.id && (
@@ -157,7 +165,9 @@ export function AprovacoesTab({ lancamentos }: { lancamentos: Lanc[] }) {
           <span>A leitura do e-mail do financeiro (caixa, conta Microsoft, Ler agora e histórico) fica em <a href="/configuracoes" className="underline text-foreground">Configurações › Integrações</a>.</span>
         </CardContent></Card>
       </div>
+      <SeparadasCard lancamentos={lancamentos} />
       <EvidenciasCard />
+      <SepararDialog ids={separar} onClose={() => setSeparar(null)} onDone={() => { setSeparar(null); setSel([]); invalidate(); }} />
 
       <Dialog open={!!reprovar} onOpenChange={(o) => !o && setReprovar(null)}>
         <DialogContent className="max-w-md">
@@ -205,7 +215,7 @@ export function EmailFinanceiroCard() {
     try {
       const r: any = await ler();
       if (!r.ok) toast.error(r.motivo ?? "Leitura desligada.");
-      else toast.success(`${r.lidos} e-mail(s) lido(s): ${r.lancados} lançado(s), ${r.ignorados} sem cobrança, ${r.erros} com erro${r.mais ? ". Há mais: clique de novo." : "."}`);
+      else toast.success(`${r.lidos} e-mail(s) lido(s): ${r.lancados} lançado(s), ${r.repetidas ?? 0} repetido(s), ${r.separadas ?? 0} de outra empresa ou sem cobrança, ${r.ignorados} ignorado(s), ${r.erros} com erro${r.mais ? ". Há mais: clique de novo." : "."}`);
       qc.invalidateQueries({ queryKey: ["fin-email-msgs"] }); qc.invalidateQueries({ queryKey: ["fin-email-config"] }); invalidate();
     } catch (e: any) { toast.error(e?.message ?? "Falha ao ler o e-mail."); }
     finally { setBusy(null); }
