@@ -5,7 +5,7 @@ import {
   MAX_TEXTO_MANUS,
   notaAudio,
   caminhoArquivo, erroArquivo, extrairJson, juntarApontamentos, lerResultado, lerTarefaManus, notaMedia,
-  pedidoRevisao, situacaoResposta, tamanhoParaIa, ESQUEMA_RESULTADO, iasMencionadas, blocoRodada, pedidoCurtoManus, pedidoSala, salasMencionadas } from "./revisao-materiais";
+  pedidoRevisao, situacaoResposta, tamanhoParaIa, ESQUEMA_RESULTADO, iasMencionadas, iasDaVez, blocoRodada, pedidoCurtoManus, pedidoSala, salasMencionadas } from "./revisao-materiais";
 
 describe("pedidoRevisao", () => {
   test("leva só as verificações escolhidas, dados corretos e regras", () => {
@@ -315,5 +315,15 @@ describe("limite do Manus", () => {
     expect(r.startsWith("ORIENTACOES")).toBe(true);
     expect(r.endsWith("ULTIMA-MENSAGEM")).toBe(true);
     expect(r).toContain("cortada aqui para caber no limite do Manus");
+  });
+});
+
+describe("IA marcada continua na conversa", () => {
+  test("sem @, segue a última IA marcada; @todos ou outra @ troca", () => {
+    expect(iasDaVez("e agora?", ["@manus oi", "certo"])).toEqual({ todos: false, ias: ["manus"], continua: true });
+    expect(iasDaVez("e agora?", ["@manus oi", "@todos opinem"])).toBeNull();
+    expect(iasDaVez("@muse sua vez", ["@manus oi"])).toEqual({ todos: false, ias: ["muse"], continua: false });
+    expect(iasDaVez("oi", [])).toBeNull();
+    expect(iasDaVez("e agora?", ["@manus oi", "@financeiro veja isso"])?.ias).toEqual(["manus"]);
   });
 });

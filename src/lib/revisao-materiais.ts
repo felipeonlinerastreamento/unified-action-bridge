@@ -492,6 +492,21 @@ export function iasMencionadas(texto: string): { todos: boolean; ias: Provedor[]
   return ias.length ? { todos: false, ias } : null;
 }
 
+/**
+ * Quem responde a esta mensagem: a marcação dela (@manus, @todos) ou, sem marcação, a última marcação da
+ * conversa — quem foi chamado continua respondendo e as outras ficam só ouvindo até outro @ ou @todos.
+ * null = ninguém foi marcado na conversa (vale a escolha da tela).
+ */
+export function iasDaVez(textoAtual: string, anteriores: (string | null | undefined)[]): { todos: boolean; ias: Provedor[]; continua: boolean } | null {
+  const agora = iasMencionadas(textoAtual);
+  if (agora) return { ...agora, continua: false };
+  for (let i = anteriores.length - 1; i >= 0; i--) {
+    const m = iasMencionadas(String(anteriores[i] ?? ""));
+    if (m) return m.todos ? null : { ...m, continua: true };
+  }
+  return null;
+}
+
 function ehApelidoDeIa(t: string): boolean {
   const j = t.replace(/-/g, "");
   return APELIDOS_TODOS.includes(j) || PROVEDORES.some((p) => APELIDOS_IA[p].includes(j));

@@ -10,7 +10,7 @@ import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
 import { textoParaManus, notaAudio,
-  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoCurtoManus, pedidoSala, pedidoRevisao, respostaManusDesde, iasMencionadas, PROVEDORES, salasMencionadas, type RespostaRodada, type SalaConvidada, textoDaConversa, transcricaoConversa,
+  destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoCurtoManus, pedidoSala, pedidoRevisao, respostaManusDesde, iasDaVez, PROVEDORES, salasMencionadas, type RespostaRodada, type SalaConvidada, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
 
@@ -484,7 +484,9 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
   const cfg = await configRevisao();
   const disponiveis = provedoresDisponiveis(cfg);
   // @manus, @muse…: só as IAs marcadas respondem; @todos: todas.
-  const marcadas = iasMencionadas(msg.texto ?? "");
+  const { data: anterioresPessoa } = await db.from("revisao_materiais_mensagens").select("texto").eq("conversa_id", conversaId)
+    .eq("autor", "pessoa").lt("created_at", msg.created_at).order("created_at", { ascending: false }).limit(50);
+  const marcadas = iasDaVez(msg.texto ?? "", ((anterioresPessoa ?? []) as any[]).map((m) => m.texto).reverse());
   const quem = marcadas ? marcadas.ias : pedidas;
   const iniciadas = quem.filter((p) => disponiveis.includes(p));
   const semChave = quem.filter((p) => !disponiveis.includes(p));
