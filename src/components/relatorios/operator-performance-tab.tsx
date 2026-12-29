@@ -196,6 +196,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       const { data, error } = await supabase
         .from("zapi_chats")
         .select("id,assigned_to,sector_name,status,created_at,last_message_at")
+        .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .limit(5000);
@@ -252,6 +253,7 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
       const { data, error } = await supabase
         .from("zapi_chats")
         .select("id,assigned_to,sector_name,status,created_at,last_message_at")
+        .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
         .neq("status", "finalizado")
         .limit(2000);
       if (error) throw error;

@@ -39,6 +39,9 @@ interface ChatItem {
   utcDhStartChat?: string;
   utcDhEndChat?: string;
   _agentName?: string;
+  /** Conversa interna (equipe, técnico, parceiro, grupo interno): fica fora dos números do atendimento. */
+  interno?: boolean;
+  internoMotivo?: string | null;
   contact?: {
     id?: string;
     name?: string;
@@ -451,6 +454,13 @@ function ChatListItem({
           )}
 
           {/* Row 5: Tags */}
+          {chat.interno && (
+            <div className="mt-1">
+              <Badge variant="outline" className="text-[9px] px-1 py-0 h-3.5 border-sky-500/50 text-sky-700 dark:text-sky-300" title={chat.internoMotivo ? `Interno: ${chat.internoMotivo}` : "Conversa interna"}>
+                Interno
+              </Badge>
+            </div>
+          )}
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-0.5 mt-1">
               {tags.slice(0, 3).map((tag, i) => (

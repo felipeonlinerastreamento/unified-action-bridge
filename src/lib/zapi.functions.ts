@@ -130,6 +130,9 @@ export const listAllOpenChats = createServerFn({ method: "POST" })
               }
             : undefined,
           utcDhStartChat: r.created_at,
+          interno: r.interno === true,
+          internoMotivo: r.interno_motivo ?? null,
+          internoManual: r.interno_manual ?? null,
           timeInWaiting: r.status === "aguardando" && r.last_message_at
             ? Math.max(0, Math.floor((Date.now() - new Date(r.last_message_at).getTime()) / 1000))
             : 0,

@@ -2,6 +2,7 @@ import { categoriaTravaAResolver, protocoloPadraoAoFinalizar, PROTOCOLO_NOVO } f
 import { estaApagada, opcoesDeApagar, type ModoApagar } from "@/lib/apagar-mensagem";
 import { BotaoTranscrever } from "@/components/robo/botao-transcrever";
 import { AvaliacaoRobo } from "@/components/robo/avaliacao-robo";
+import { BotaoInterno } from "@/components/central/botao-interno";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { BotaoTesteInstalacao } from "@/components/robo/botao-teste-instalacao";
 import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
@@ -459,6 +460,11 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
     if (lista.length < 2) setVariosChamados(false);
   };
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  // Clientes × internos (equipe, técnicos, parceiros): lembrado no navegador.
+  const [contatoFilter, setContatoFilterState] = useState<string>(() => {
+    try { return (typeof window !== "undefined" && localStorage.getItem("central.contatos")) || "all"; } catch { return "all"; }
+  });
+  const setContatoFilter = (v: string) => { setContatoFilterState(v); try { localStorage.setItem("central.contatos", v); } catch { /* sem localStorage */ } };
   const [sectorFilter, setSectorFilter] = useState<string[]>([]);
   const [agentFilter, setAgentFilter] = useState<string[]>([]);
   const [showFilters, setShowFilters] = useState(false);
@@ -977,6 +983,9 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
       const phone = (chat.contact?.number || chat.contact?.secondaryName || "").toLowerCase();
       if (!name.includes(searchTerm.toLowerCase()) && !phone.includes(searchTerm.toLowerCase())) return false;
     }
+    // Clientes × internos
+    if (contatoFilter === "clientes" && (chat as any).interno) return false;
+    if (contatoFilter === "internos" && !(chat as any).interno) return false;
     // Status filter
     if (statusFilter !== "all") {
       const statusNum = parseInt(statusFilter);
@@ -3895,6 +3904,16 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                         <SelectItem value="2">Em atendimento</SelectItem>
                       </SelectContent>
                     </Select>
+                    <Select value={contatoFilter} onValueChange={setContatoFilter}>
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue placeholder="Contatos" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Clientes e internos</SelectItem>
+                        <SelectItem value="clientes">Só clientes</SelectItem>
+                        <SelectItem value="internos">Só internos (equipe, técnicos, parceiros)</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <MultiSelectFilter
                       placeholder="Todos os setores"
                       selected={sectorFilter}
@@ -3913,8 +3932,8 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                           online: u.status === "ONLINE",
                         }))}
                     />
-                    {(statusFilter !== "all" || sectorFilter.length > 0 || agentFilter.length > 0) && (
-                      <Button variant="ghost" size="sm" className="w-full text-xs h-7" onClick={() => { setStatusFilter("all"); setSectorFilter([]); setAgentFilter([]); }}>
+                    {(statusFilter !== "all" || contatoFilter !== "all" || sectorFilter.length > 0 || agentFilter.length > 0) && (
+                      <Button variant="ghost" size="sm" className="w-full text-xs h-7" onClick={() => { setStatusFilter("all"); setContatoFilter("all"); setSectorFilter([]); setAgentFilter([]); }}>
                         <X className="h-3 w-3 mr-1" /> Limpar filtros
                       </Button>
                     )}
@@ -4150,6 +4169,7 @@ export function CentralPage({ modo }: { modo?: "agendamento" } = {}) {
                         )}
                         {selectedChatId && <BotaoRoboConversa chatId={selectedChatId} />}
                         {selectedChatId && !ehOutraEmpresa && <BotaoTesteInstalacao chatId={selectedChatId} />}
+                        {selectedChatId && <BotaoInterno chatId={selectedChatId} />}
                         {selectedChatId && !ehOutraEmpresa && (
                           <MenuAcoesEquipamento
                             chatId={selectedChatId}
