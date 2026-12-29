@@ -151,3 +151,40 @@ export function somarResumo(
   }
   return resumo;
 }
+
+export type EmpresaFin = { id: string; cnpj?: string | null; principal?: boolean | null; apelidos?: string[] | null };
+
+/**
+ * Empresa dona da parcela: CNPJ da empresa no Bom Controle e, como lá várias empresas dividem o mesmo cadastro,
+ * o nome da conta financeira (ex.: "ITAU Outra Empresa"). Empresa desconhecida fica null, nunca vira a principal.
+ */
+export function empresaDaParcela(l: Pick<LancamentoBomControle, "empresaDocumento" | "empresaNome" | "contaBancaria">, empresas: EmpresaFin[]): string | null {
+  const doc = l.empresaDocumento;
+  const porDoc = doc ? empresas.find((e) => (e.cnpj ?? "").replace(/\D/g, "") === doc) : undefined;
+  if (porDoc && !porDoc.principal) return porDoc.id;
+  const porNome = (nome: string | null) => empresas.find((e) => !e.principal && nome && (e.apelidos ?? []).some((a) => a && semAcento(nome).includes(semAcento(a))));
+  const outra = porNome(l.contaBancaria.nome) ?? (porDoc ? undefined : porNome(l.empresaNome));
+  if (outra) return outra.id;
+  return porDoc || !doc ? empresas.find((e) => e.principal)?.id ?? null : null;
+}
+
+export type RetratoBc = { valor?: number | string | null; vencimento?: string | null; empresa_id?: string | null; manter?: boolean };
+
+/**
+ * O que mudou no Bom Controle e pode ser atualizado aqui: só campos que continuam iguais ao último retrato
+ * (o que alguém editou no nosso Financeiro não é sobrescrito). Valor e vencimento só em conta aberta.
+ */
+export function mudancasDoBomControle(atual: { status: string; valor: number | string; vencimento: string | null; empresa_id: string | null }, retrato: RetratoBc | null, novo: { valor: number; vencimento: string | null; empresa_id: string | null }) {
+  const out: { valor?: number; vencimento?: string | null; empresa_id?: string | null } = {};
+  if (!retrato) return out;
+  const v = (x: unknown) => round2(Number(x) || 0);
+  if (atual.status === "aberto") {
+    if (v(atual.valor) === v(retrato.valor) && v(atual.valor) !== v(novo.valor)) out.valor = novo.valor;
+    if (novo.vencimento && (atual.vencimento ?? null) === (retrato.vencimento ?? null) && atual.vencimento !== novo.vencimento) out.vencimento = novo.vencimento;
+  }
+  if (novo.empresa_id && (atual.empresa_id ?? null) === (retrato.empresa_id ?? null) && atual.empresa_id !== novo.empresa_id) out.empresa_id = novo.empresa_id;
+  return out;
+}
+
+/** Trava: muitas ausências de uma vez indicam leitura incompleta, não exclusão no Bom Controle. */
+export const ausenciasSuspeitas = (ausentes: number, abertas: number) => ausentes > 10 && ausentes > abertas * 0.5;

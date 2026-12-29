@@ -169,8 +169,8 @@ export function completarPrincipal(principal: Record<string, any>, copias: Recor
 }
 
 // ------------------------------------------------------------------ o documento é conta nossa?
-export type TipoSeparado = "duplicado" | "nao_pertence" | "nao_cobranca" | "suspeito";
-export const SEPARADO_LABEL: Record<TipoSeparado, string> = { duplicado: "Repetida", nao_pertence: "Não é da empresa", nao_cobranca: "Não é cobrança", suspeito: "Suspeita de golpe" };
+export type TipoSeparado = "duplicado" | "nao_pertence" | "nao_cobranca" | "suspeito" | "fora_bc";
+export const SEPARADO_LABEL: Record<TipoSeparado, string> = { duplicado: "Repetida", nao_pertence: "Não é da empresa", nao_cobranca: "Não é cobrança", suspeito: "Suspeita de golpe", fora_bc: "Saiu do Bom Controle" };
 export type Triagem = { acao: "lancar" } | { acao: "ignorar"; motivo: string } | { acao: "separar"; tipo: TipoSeparado; motivo: string };
 
 export function triarDocumento(x: {

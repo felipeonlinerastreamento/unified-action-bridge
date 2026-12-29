@@ -214,7 +214,7 @@ function Cartao() {
               {resultado.t.clientesGsystem > 0 && <li>{resultado.t.clientesGsystem} recebível(is) de clientes do GSystem sem fatura igual ficaram de fora (ligue a opção acima para incluir).</li>}
               {resultado.t.ignoradosOutros > 0 && <li>{resultado.t.ignoradosOutros} linha(s) ignorada(s) (transferências entre contas ou valor zero).</li>}
               {resultado.t.categoriasNovas.size > 0 && <li>Categorias do Bom Controle que não existem aqui e serão criadas (em "Outras despesas/receitas" no DRE, para você reclassificar): {[...resultado.t.categoriasNovas].join(", ")}.</li>}
-              {resultado.t.empresasSemCadastro.size > 0 && <li>Empresas sem cadastro no Financeiro (lançadas como Online Rastreamento): {[...resultado.t.empresasSemCadastro].join(", ")}.</li>}
+              {resultado.t.empresasSemCadastro.size > 0 && <li>Empresas sem cadastro no Financeiro (ficam sem empresa até você cadastrar): {[...resultado.t.empresasSemCadastro].join(", ")}.</li>}
             </ul>
           </div>
         )}

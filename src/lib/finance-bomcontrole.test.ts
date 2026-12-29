@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { converterParcela, ehDuplicataGsystem, janelasImportacao, somarResumo } from "./finance-bomcontrole";
+import { ausenciasSuspeitas, converterParcela, ehDuplicataGsystem, empresaDaParcela, janelasImportacao, mudancasDoBomControle, somarResumo } from "./finance-bomcontrole";
 
 const base = {
   IdMovimentacaoFinanceiraParcela: "6D330157-9f59-46c6-b4e3-0012d07f1d0d",
@@ -74,4 +74,31 @@ test("resumo por mês", () => {
   assert.equal(r["2026-03"].pagarTotal, 3001);
   assert.equal(r["2026-03"].jaImportados, 1);
   assert.equal(r["2026-03"].ignoradosGsystem, 1);
+});
+
+const emps = [{ id: "P", cnpj: "11.222.333/0001-44", principal: true, apelidos: [] }, { id: "B", cnpj: null, apelidos: ["empresa bê"] }, { id: "C", cnpj: "99.888.777/0001-66", apelidos: ["cê"] }];
+const parc = (x: any) => converterParcela({ ...base, ...x })!;
+
+test("empresa da parcela: CNPJ, depois nome da conta; desconhecida não vira a principal", () => {
+  assert.equal(empresaDaParcela(parc({}), emps), "P");
+  assert.equal(empresaDaParcela(parc({ NomeContaFinanceira: "ITAU Empresa Bê" }), emps), "B");
+  assert.equal(empresaDaParcela(parc({ DocumentoEmpresa: "99.888.777/0001-66" }), emps), "C");
+  assert.equal(empresaDaParcela(parc({ DocumentoEmpresa: "55.555.555/0001-55" }), emps), null);
+  assert.equal(empresaDaParcela(parc({ DocumentoEmpresa: null }), emps), "P");
+});
+
+test("atualiza o que mudou lá sem sobrescrever o que foi editado aqui", () => {
+  const ret = { valor: 100, vencimento: "2026-12-10", empresa_id: "P" };
+  const novo = { valor: 120, vencimento: "2026-12-15", empresa_id: "B" };
+  assert.deepEqual(mudancasDoBomControle({ status: "aberto", ...ret, valor: "100.00" }, ret, novo), novo);
+  assert.deepEqual(mudancasDoBomControle({ status: "aberto", valor: 90, vencimento: "2026-12-11", empresa_id: "C" }, ret, novo), {});
+  assert.deepEqual(mudancasDoBomControle({ status: "pago", ...ret }, ret, novo), { empresa_id: "B" });
+  assert.deepEqual(mudancasDoBomControle({ status: "aberto", ...ret }, null, novo), {});
+  assert.deepEqual(mudancasDoBomControle({ status: "aberto", ...ret }, ret, { ...ret, empresa_id: null }), {});
+});
+
+test("ausência em massa não separa nada", () => {
+  assert.equal(ausenciasSuspeitas(60, 100), true);
+  assert.equal(ausenciasSuspeitas(40, 100), false);
+  assert.equal(ausenciasSuspeitas(3, 4), false);
 });

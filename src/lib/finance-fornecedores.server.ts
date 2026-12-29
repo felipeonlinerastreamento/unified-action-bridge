@@ -208,10 +208,12 @@ export async function marcarDistintas(ids: string[], userId: string) {
 }
 
 export async function devolverSeparado(id: string, userId: string) {
-  const { data: l } = await db.from("fin_lancamentos").select("id, status, valor, contraparte, fornecedor_id, separado_tipo, separado_motivo, separado_status, duplicado_de").eq("id", id).maybeSingle();
+  const { data: l } = await db.from("fin_lancamentos").select("id, status, valor, contraparte, fornecedor_id, separado_tipo, separado_motivo, separado_status, duplicado_de, bomcontrole_dados").eq("id", id).maybeSingle();
   if (!l?.separado_tipo || l.status !== "cancelado") throw new Error("Este lançamento não está separado.");
   const { error } = await db.from("fin_lancamentos").update({
     status: l.separado_status ?? "aberto", separado_tipo: null, separado_motivo: null, separado_status: null, separado_por: null, separado_em: null, duplicado_de: null,
+    // Decisão de quem conferiu: a atualização do Bom Controle não tira esta conta de novo.
+    ...(l.separado_tipo === "fora_bc" ? { bomcontrole_dados: { ...(l.bomcontrole_dados ?? {}), manter: true } } : {}),
   }).eq("id", id);
   if (error) throw new Error(error.message);
   if (l.duplicado_de) await marcarDistintas([id, l.duplicado_de], userId);
@@ -259,7 +261,7 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
   const [fornecedores, { data: cats }, { data: emps }] = await Promise.all([
     lerTudo("fin_fornecedores", "*"),
     db.from("fin_categorias").select("id, nome").eq("ativo", true),
-    db.from("fin_empresas").select("id, codigo, nome, cnpj").eq("ativo", true),
+    db.from("fin_empresas").select("id, codigo, nome, cnpj").eq("principal", true),
   ]);
   const nomesCat = (cats || []).map((c: any) => c.nome);
   const nossosCnpj = new Set((emps || []).map((e: any) => soDigitos(e.cnpj)).filter(Boolean));
