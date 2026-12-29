@@ -4,6 +4,7 @@
 // por faixa horária e CSAT por operador.
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useConversasInternas } from "@/hooks/use-conversas-internas";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -89,7 +90,7 @@ export function TeamQualitySection({
   const matchesDay = (day: string) => dayFilter === "__all__" || day === dayFilter;
 
   // Todas as mensagens da janela (entrada e saída) para TMPR / simultaneidade.
-  const { data: messages = [], isLoading: msgLoading } = useQuery({
+  const { data: todasMensagens = [], isLoading: msgLoading } = useQuery({
     queryKey: ["quality-messages", fromIso, toIso],
     queryFn: async () => {
       const pageSize = 1000;
@@ -117,6 +118,13 @@ export function TeamQualitySection({
       return all;
     },
   });
+
+  // Conversas internas (equipe, técnicos, grupos internos) também ficam fora do TMPR e da simultaneidade.
+  const { data: idsInternos = [], isLoading: internosLoading } = useConversasInternas();
+  const messages = useMemo(() => {
+    const internos = new Set(idsInternos);
+    return todasMensagens.filter((m) => !internos.has(m.chat_id));
+  }, [todasMensagens, idsInternos]);
 
   const { data: chats = [], isLoading: chatsLoading } = useQuery({
     queryKey: ["quality-chats", fromIso, toIso, operatorFilter || ""],
@@ -185,7 +193,7 @@ export function TeamQualitySection({
     },
   });
 
-  const loading = msgLoading || chatsLoading;
+  const loading = msgLoading || chatsLoading || internosLoading;
 
   type Row = {
     userId: string; userName: string;

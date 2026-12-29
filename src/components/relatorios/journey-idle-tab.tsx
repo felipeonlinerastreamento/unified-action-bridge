@@ -3,6 +3,7 @@ import { TeamQualitySection } from "./team-quality-section";
 import { OperationInsights } from "./operation-insights";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useConversasInternas } from "@/hooks/use-conversas-internas";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -274,6 +275,12 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
     },
   });
 
+  // Conversa interna não entra nas contagens (mensagens, fila tratada, assumidos, finalizados). O horário da
+  // mensagem interna continua valendo para jornada e ociosidade: a pessoa estava trabalhando.
+  const { data: idsInternos = [] } = useConversasInternas();
+  const internos = useMemo(() => new Set(idsInternos), [idsInternos]);
+  const mensagensDeClientes = useMemo(() => opMessages.filter((m) => !internos.has(m.chat_id)), [opMessages, internos]);
+
   // Eventos operacionais (assumido / transferido / finalizado) usados no
   // Resumo da Operação.
   const { data: opsEvents = [], isLoading: opsEventsLoading } = useQuery({
@@ -357,7 +364,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
       const attendancesStarted = chats.filter((c) =>
         c.assigned_to === g.userId && brtDay(c.created_at) === g.day
       ).length;
-      const messagesSent = opMessages.filter((m) =>
+      const messagesSent = mensagensDeClientes.filter((m) =>
         m.sent_by_user_id === g.userId && brtDay(m.created_at) === g.day
       ).length;
       out.push({
@@ -402,7 +409,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
       const attendancesStarted = chats.filter((c) =>
         c.assigned_to === g.userId && brtDay(c.created_at) === g.day
       ).length;
-      const messagesSent = opMessages.filter((m) =>
+      const messagesSent = mensagensDeClientes.filter((m) =>
         m.sent_by_user_id === g.userId && brtDay(m.created_at) === g.day
       ).length;
       out.push({
@@ -438,7 +445,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
     return out.sort((a, b) =>
       b.day.localeCompare(a.day) || a.userName.localeCompare(b.userName)
     );
-  }, [presence, opName, chats, opMessages, activityLogs]);
+  }, [presence, opName, chats, opMessages, mensagensDeClientes, activityLogs]);
 
 
 
@@ -721,7 +728,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
       if (!m.sent_by_user_id) return;
       const key = `${m.sent_by_user_id}::${brtDay(m.created_at)}`;
       (msgsByUserDay[key] ||= []).push(new Date(m.created_at).getTime());
-      (chatsByUserDay[key] ||= new Set()).add(m.chat_id);
+      if (!internos.has(m.chat_id)) (chatsByUserDay[key] ||= new Set()).add(m.chat_id);
     });
 
     filteredJourneyRows.forEach((r) => {
@@ -783,6 +790,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
     opsEvents.forEach((e) => {
       const day = brtDay(e.created_at);
       if (!matchesDay(day)) return;
+      if (e.target_id && internos.has(e.target_id)) return;
       const meta = (e.metadata || {}) as any;
       if (e.event_type === "chat.assumido") {
         if (!matchesOperator(e.user_id)) return;
@@ -803,7 +811,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
         workMinutes: Math.max(0, r.onlineMinutes - r.idleMinutes),
       }))
       .sort((a, b) => b.workMinutes - a.workMinutes);
-  }, [filteredJourneyRows, opMessages, opsEvents, opName, threshold, shiftStart, shiftEnd, localOperator, dayFilter]);
+  }, [filteredJourneyRows, opMessages, internos, opsEvents, opName, threshold, shiftStart, shiftEnd, localOperator, dayFilter]);
 
   const summaryTotals = useMemo(() => {
     const t = summaryRows.reduce(

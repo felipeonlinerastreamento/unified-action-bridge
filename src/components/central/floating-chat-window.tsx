@@ -25,6 +25,7 @@ import { MessageMediaContent } from "./message-media";
 import { EmojiPickerButton } from "./emoji-picker-button";
 import { BotaoRoboConversa } from "@/components/robo/botao-robo-conversa";
 import { BotaoTesteInstalacao } from "@/components/robo/botao-teste-instalacao";
+import { BotaoInterno } from "@/components/central/botao-interno";
 
 interface Props {
   state: FloatingChatState;
@@ -440,12 +441,12 @@ export function FloatingChatWindow({ state, onOpenInPanel, onFinalizar, camada }
         </div>
       )}
       {/* Robô da conversa (Habilitar robô / robô de agendamento / devolver ao robô), como na Central */}
-      {!outraEmpresa && (
-        <div className="flex items-center justify-end gap-1 border-b bg-muted/20 px-2 py-1 empty:hidden">
-          <BotaoRoboConversa chatId={chatId} />
-          <BotaoTesteInstalacao chatId={chatId} />
-        </div>
-      )}
+      <div className="flex items-center justify-end gap-1 border-b bg-muted/20 px-2 py-1 empty:hidden">
+        {!outraEmpresa && <BotaoRoboConversa chatId={chatId} />}
+        {!outraEmpresa && <BotaoTesteInstalacao chatId={chatId} />}
+        {/* Interno × Cliente: vale para todo número, inclusive grupos */}
+        <BotaoInterno chatId={chatId} />
+      </div>
       {/* Messages */}
       <div className="relative flex-1 min-h-0 flex flex-col">
       <ScrollArea ref={chatScrollRef} className="flex-1 bg-muted/20"

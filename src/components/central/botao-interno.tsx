@@ -40,6 +40,8 @@ export function BotaoInterno({ chatId }: { chatId: string }) {
       : modo === "cliente" ? "Marcada como conversa de cliente."
         : "Volta a ser decidida pelo sistema (em até 15 minutos).");
     qc.invalidateQueries({ queryKey: ["chat-interno", chatId] });
+    qc.invalidateQueries({ queryKey: ["all-open-chats"] });
+    qc.invalidateQueries({ queryKey: ["conversas-internas"] });
   };
   const item = (modo: "interno" | "cliente" | "auto", texto: string, ativo: boolean) => (
     <DropdownMenuItem onClick={() => marcar(modo)} className="gap-2">
@@ -52,7 +54,8 @@ export function BotaoInterno({ chatId }: { chatId: string }) {
         <Button size="sm" variant={data.interno ? "secondary" : "outline"} className="gap-1 h-8"
           title={data.interno ? `Conversa interna${data.interno_motivo ? ` (${data.interno_motivo})` : ""}` : "Conversa de cliente"}>
           <Building2 className="h-4 w-4" />
-          <span className="hidden @4xl:inline group-data-[aberto=true]/barra:inline">{data.interno ? "Interno" : "Cliente"}</span>
+          {/* O nome fica sempre à vista: só com o ícone a equipe não achava o botão (29/12/2026). */}
+          <span>{data.interno ? "Interno" : "Cliente"}</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
