@@ -120,12 +120,12 @@ export async function conclusoesAuditoria() {
     lerTudo(() => db.from("fin_fornecedores").select("id, nome, documento, dia_vencimento, ativo, auditoria").eq("ativo", true).order("id")),
     lerTudo(() => db.from("fin_fornecedor_tarifas").select("*").order("id")),
     lerTudo(() => db.from("fin_fornecedor_medicoes").select("id, fornecedor_id, competencia, resumo, base_cadastro").order("competencia", { ascending: false }).order("id")),
-    lerTudo(() => db.from("fin_lancamentos").select("id, valor, vencimento, origem, descricao, documento_contraparte").eq("tipo", "pagar").neq("status", "cancelado").not("documento_contraparte", "is", null).gte("vencimento", de).lte("vencimento", ate).order("id")),
+    lerTudo(() => db.from("fin_lancamentos").select("id, valor, valor_bruto, vencimento, origem, descricao, documento_contraparte").eq("tipo", "pagar").neq("status", "cancelado").not("documento_contraparte", "is", null).gte("vencimento", de).lte("vencimento", ate).order("id")),
     lerTudo(() => db.from("fin_cadastro_historico").select("tipo, alvo, status").is("valido_ate", null).order("id")),
   ]);
   const ativos = new Map<string, number>();
   for (const c of cad) if (c.alvo && estaAtivo(c.status, c.tipo === "chip" ? "chip" : "plataforma")) { const k = `${c.tipo}|${chaveNome(c.alvo)}`; ativos.set(k, (ativos.get(k) ?? 0) + 1); }
-  const cobrancas = lancs.map((l) => ({ ...l, valor: Number(l.valor), documento: l.documento_contraparte }));
+  const cobrancas = lancs.map((l) => ({ ...l, valor: Number(l.valor), valor_bruto: l.valor_bruto == null ? null : Number(l.valor_bruto), documento: l.documento_contraparte }));
   return forn.map((f) => ({ ...f, auditoria: lerParametros(f.auditoria) })).filter((f) => f.auditoria.tipo !== null).flatMap((f) => {
     const a = f.auditoria;
     return conclusoesDoFornecedor({

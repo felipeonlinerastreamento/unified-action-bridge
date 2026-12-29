@@ -131,6 +131,14 @@ describe("conclusões", () => {
     expect(conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(184, "2026-12-15"), ativos: 92 })[0].situacao).toBe("ok");
     expect(conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(180, "2026-12-15"), ativos: 92 })[0]).toMatchObject({ situacao: "divergencia", diferenca: -2, valor: -4 });
   });
+  test("usa o valor integral da NF, não o boleto líquido", () => {
+    const c = { ...l(206.47, "2026-12-15"), valor_bruto: 220 };
+    const [r] = conclusoesDoFornecedor({ ...base, f: f(), cobranca: c, ativos: 92 });
+    expect(r).toMatchObject({ cobrado: 110, diferenca: 18, valor: 36 });
+    expect(r.evidencia).toContain("valor integral da NF; no boleto");
+    expect(conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(206.47, "2026-12-15"), ativos: 92 })[0].evidencia).toContain("falta informar o valor integral");
+    expect(cobrancaMensal(f(), [l(300, "2026-12-15"), { ...l(200, "2026-12-15", "bomcontrole"), valor_bruto: 210 }])?.valor).toBe(200);
+  });
   test("diz o que falta em vez de concluir", () => {
     const t = (x: any) => conclusoesDoFornecedor({ ...base, f: f(), cobranca: l(220, "2026-12-15"), ativos: 92, ...x })[0];
     expect(t({ f: f({}, { documento: null }), cobranca: null }).evidencia).toContain("CNPJ");

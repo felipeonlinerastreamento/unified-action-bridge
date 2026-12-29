@@ -309,7 +309,7 @@ export function resumirConferencia(itens: ItemConferido[], valorNota: number | n
 }
 
 // ------------------------------------------------------------------ conclusões
-export type CobrancaLida = { id: string; valor: number; vencimento: string; origem: string | null; descricao: string | null; documento: string | null };
+export type CobrancaLida = { id: string; valor: number; /** Valor integral da NF, antes dos impostos retidos. */ valor_bruto?: number | null; vencimento: string; origem: string | null; descricao: string | null; documento: string | null };
 export type Conclusao = {
   chave: string; situacao: "divergencia" | "ok" | "sem_conclusao"; titulo: string; evidencia: string;
   cobrado: number | null; ativos: number | null; diferenca: number | null; valor: number | null; referencia: string | null;
@@ -324,7 +324,7 @@ export function cobrancaMensal(f: FornecedorAuditado, lancs: CobrancaLida[]): Co
   const l = lancs.filter((x) => String(x.documento ?? "").replace(/\D/g, "").slice(0, 8) === doc.slice(0, 8) && x.vencimento && perto(x.vencimento));
   if (!l.length) return null;
   const mes = l.map((x) => x.vencimento.slice(0, 7)).sort().at(-1)!;
-  const peso = (x: CobrancaLida) => (x.origem === "bomcontrole" ? 0 : 1);
+  const peso = (x: CobrancaLida) => (x.valor_bruto ? 2 : x.origem === "bomcontrole" ? 0 : 1);
   return l.filter((x) => x.vencimento.startsWith(mes)).sort((a, b) => peso(b) - peso(a) || Number(b.valor) - Number(a.valor))[0];
 }
 
@@ -358,14 +358,18 @@ export function conclusoesDoFornecedor(p: {
   const vig = tarifasVigentes(p.tarifas, p.hoje, p.hoje);
   const preco = vig.length === 1 && Number(vig[0].valor_min) === Number(vig[0].valor_max) ? Number(vig[0].valor_min) : null;
   if (c && preco && p.ativos != null) {
-    const n = Math.round((Number(c.valor) / preco) * 10) / 10;
+    // Sempre pelo valor integral da NF: o boleto vem sem os impostos retidos e daria quantidade menor que a cobrada.
+    const base = Number(c.valor_bruto) || Number(c.valor);
+    const n = Math.round((base / preco) * 10) / 10;
     const dif = Math.round((n - p.ativos) * 10) / 10;
-    const fonte = c.origem === "bomcontrole" ? "lançamento do Bom Controle, pode ser previsão" : "cobrança recebida";
+    const retido = c.valor_bruto ? r2(Number(c.valor_bruto) - Number(c.valor)) : 0;
+    const fonte = c.valor_bruto ? `valor integral da NF${retido > 0.01 && c.origem !== "bomcontrole" ? `; no boleto, ${brl(Number(c.valor))} sem os impostos retidos` : ""}`
+      : `ATENÇÃO: valor ${c.origem === "bomcontrole" ? "do Bom Controle, pode ser previsão" : "do boleto"}; falta informar o valor integral da NF`;
     out.push({
       chave: `quantidade:${c.vencimento.slice(0, 7)}`, referencia: c.vencimento, cobrado: n, ativos: p.ativos, diferenca: dif, valor: r2(dif * preco),
       situacao: Math.abs(dif) < 1 ? "ok" : "divergencia",
       titulo: Math.abs(dif) < 1 ? "Quantidade cobrada confere com o cadastro" : dif > 0 ? `Cobrou ${qtd(dif)} a mais que os ativos no cadastro` : `Cobrou ${qtd(-dif)} a menos que os ativos no cadastro`,
-      evidencia: `${brl(Number(c.valor))} ÷ ${brl(preco)} = ${qtd(n)} cobrados (${fonte}, vencimento ${dataBR(c.vencimento)}). ${p.ativos} ativos em "${f.auditoria.alvo}" no GSystem em ${dataBR(p.hoje)}.`,
+      evidencia: `${brl(base)} ÷ ${brl(preco)} = ${qtd(n)} mensalidades cheias (${fonte}; vencimento ${dataBR(c.vencimento)}). ${p.ativos} ativos em "${f.auditoria.alvo}" no GSystem em ${dataBR(p.hoje)}.`,
     });
   }
   if (!out.length) {

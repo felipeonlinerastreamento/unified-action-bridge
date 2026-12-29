@@ -15,6 +15,8 @@ export type Lanc = {
   documento_contraparte: string | null;
   descricao: string | null;
   valor: number;
+  /** Valor integral da nota, antes dos impostos retidos (migração 0201). */
+  valor_bruto?: number | null;
   data_emissao: string | null;
   vencimento: string | null;
   competencia: string | null;

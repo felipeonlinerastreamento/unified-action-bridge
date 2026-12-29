@@ -7,7 +7,7 @@ import { lerTributosRtc, resumoRtc, type TributosRtc } from "@/lib/finance-rtc";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   acharFornecedor, aumentoVsAnteriores, calcularEsperado, casarDda, competenciaDaCobranca, conferirCobranca, contarEquipamentos,
-  contarServicos, lerXmlNota, normalizarRegras, soDigitos, type CanalServico, type ItemDda, type NotaXml, type ServicoConcluido,
+  contarServicos, lerXmlNota, normalizarRegras, soDigitos, type CanalServico, type ItemDda, type NotaXml, type ServicoConcluido, valorDeConferencia, valorIntegral,
 } from "@/lib/finance-fornecedores";
 
 const db = supabaseAdmin as any;
@@ -75,27 +75,32 @@ export async function conferirLancamento(lancId: string, userId: string | null =
   const mes = (l.competencia ? String(l.competencia).slice(0, 7) : null) ?? competenciaDaCobranca(l.data_emissao || l.vencimento || new Date().toISOString().slice(0, 10), f.competencia_ref);
   let esperado: { total: number; itens: any[] } | null = null;
   if (regras.length && mes) esperado = calcularEsperado(regras, await contagensDoMes(mes), mes);
-  const conf = conferirCobranca(Number(l.valor), esperado?.total ?? null, Number(f.tolerancia_pct) || 0);
-  const { data: ant } = await db.from("fin_lancamentos").select("valor, vencimento").eq("fornecedor_id", f.id).eq("tipo", "pagar").neq("status", "cancelado").neq("id", l.id)
+  const base = valorDeConferencia(l);
+  const conf = conferirCobranca(base, esperado?.total ?? null, Number(f.tolerancia_pct) || 0);
+  const { data: ant } = await db.from("fin_lancamentos").select("valor, valor_bruto, vencimento").eq("fornecedor_id", f.id).eq("tipo", "pagar").neq("status", "cancelado").neq("id", l.id)
     .lt("vencimento", l.vencimento || "9999-12-31").order("vencimento", { ascending: false }).limit(6);
-  const aumento = aumentoVsAnteriores(Number(l.valor), (ant || []).map((a: any) => Number(a.valor)), Number(f.tolerancia_pct) || 0);
-  const conferencia = { mes, status: conf.status, diferenca: conf.diferenca, pct: conf.pct, itens: esperado?.itens ?? [], anteriores: aumento, em: new Date().toISOString() };
+  // Compara integral com integral; se as anteriores não têm a nota, compara o que foi pago com o que foi pago.
+  const antBruto = (ant || []).filter((a: any) => a.valor_bruto != null);
+  const usaBruto = l.valor_bruto != null && antBruto.length > 0;
+  const atualCmp = usaBruto ? base : Number(l.valor);
+  const aumento = aumentoVsAnteriores(atualCmp, (usaBruto ? antBruto.map((a: any) => Number(a.valor_bruto)) : (ant || []).map((a: any) => Number(a.valor))), Number(f.tolerancia_pct) || 0);
+  const conferencia = { mes, valor_conferido: base, integral: l.valor_bruto != null, status: conf.status, diferenca: conf.diferenca, pct: conf.pct, itens: esperado?.itens ?? [], anteriores: aumento, em: new Date().toISOString() };
   await db.from("fin_lancamentos").update({ valor_esperado: esperado?.total ?? null, conferencia }).eq("id", l.id);
   const ja = new Set(((await db.from("fin_evidencias").select("tipo").eq("lancamento_id", l.id)).data || []).map((e: any) => e.tipo));
   if ((conf.status === "acima" || conf.status === "abaixo") && !ja.has("valor_divergente")) {
     await evidencia({
       fornecedor_id: f.id, lancamento_id: l.id, tipo: "valor_divergente", user_id: userId,
       titulo: `Cobrança ${conf.status === "acima" ? "acima" : "abaixo"} do esperado`,
-      descricao: `${f.nome}: cobrado ${brl(l.valor)}, esperado ${brl(esperado?.total)} (${conf.pct?.toLocaleString("pt-BR")}%, tolerância ${f.tolerancia_pct}%) — competência ${mes?.split("-").reverse().join("/")}.`,
-      dados: { valor: Number(l.valor), esperado: esperado?.total, itens: esperado?.itens, regras, tolerancia_pct: f.tolerancia_pct, mes },
+      descricao: `${f.nome}: cobrado ${brl(base)}${l.valor_bruto != null ? " (valor integral da NF)" : ""}, esperado ${brl(esperado?.total)} (${conf.pct?.toLocaleString("pt-BR")}%, tolerância ${f.tolerancia_pct}%) — competência ${mes?.split("-").reverse().join("/")}.`,
+      dados: { valor: base, valor_a_pagar: Number(l.valor), esperado: esperado?.total, itens: esperado?.itens, regras, tolerancia_pct: f.tolerancia_pct, mes },
     });
   }
   if (aumento?.aumentou && !ja.has("aumento_valor")) {
     await evidencia({
       fornecedor_id: f.id, lancamento_id: l.id, tipo: "aumento_valor", user_id: userId,
       titulo: "Valor maior que as cobranças anteriores",
-      descricao: `${f.nome}: ${brl(l.valor)} contra média de ${brl(aumento.media)} nas últimas ${(ant || []).length} cobrança(s) (+${aumento.pct.toLocaleString("pt-BR")}%).`,
-      dados: { valor: Number(l.valor), anteriores: ant, media: aumento.media, pct: aumento.pct },
+      descricao: `${f.nome}: ${brl(atualCmp)} contra média de ${brl(aumento.media)} nas últimas ${(ant || []).length} cobrança(s) (+${aumento.pct.toLocaleString("pt-BR")}%).`,
+      dados: { valor: atualCmp, anteriores: ant, media: aumento.media, pct: aumento.pct },
     });
   }
   return conferencia;
@@ -118,7 +123,7 @@ export async function decidirAprovacao(id: string, decisao: "aprovado" | "reprov
 }
 
 // ------------------------------------------------------------------ e-mail do financeiro
-type Leitura = { contraparte: string | null; documento_contraparte: string | null; descricao: string | null; valor: number; data_emissao: string | null; vencimento: string | null; tipo_documento: string | null; numero_documento: string | null; linha_digitavel: string | null; categoria: string | null; empresa: string | null; confianca: number };
+type Leitura = { contraparte: string | null; documento_contraparte: string | null; descricao: string | null; valor: number; valor_bruto: number | null; data_emissao: string | null; vencimento: string | null; tipo_documento: string | null; numero_documento: string | null; linha_digitavel: string | null; categoria: string | null; empresa: string | null; confianca: number };
 
 async function lerComIA(base64: string, mime: string, nome: string, categorias: string[], empresas: any[]): Promise<Leitura | null> {
   const { iaChat, iaConfigurada } = await import("@/lib/ia.server");
@@ -194,6 +199,19 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
       const forn = acharFornecedor(fornecedores, docForn, remetente);
       const valor = leitura?.valor || nota?.vencimentos[0]?.valor || nota?.valor || 0;
       const vencimento = leitura?.vencimento || nota?.vencimentos[0]?.data || null;
+      // Valor integral: XML das notas para nós; sem XML que feche, lê os PDFs das notas (só de fornecedor cadastrado).
+      const notasXml = notas.filter((n) => !n.destinatario_cnpj || !nossosCnpj.size || nossosCnpj.has(n.destinatario_cnpj)).map((n) => ({ numero: n.numero, valor: n.valor_bruto }));
+      let valorBruto = valorIntegral(notasXml, valor);
+      if (valorBruto == null && forn) {
+        const lidas = leitura?.valor_bruto ? [{ numero: leitura.numero_documento, valor: leitura.valor_bruto }] : [];
+        const pdfs = docs.slice(1).filter((d) => ext(d.name) === "pdf" && !/boleto|bol_|cobran/i.test(d.name)).slice(0, 3);
+        for (const d of pdfs) {
+          if (Date.now() - inicio > limiteMs) break;
+          const n = await lerComIA(d.contentBytes, "application/pdf", d.name, nomesCat, emps || []);
+          if (n?.valor_bruto) lidas.push({ numero: n.numero_documento, valor: n.valor_bruto });
+        }
+        valorBruto = valorIntegral(lidas, valor);
+      }
       const linha = soDigitos(leitura?.linha_digitavel) || null;
 
       // Duplicadas: mesma nota ou mesmo boleto já lançados.
@@ -224,7 +242,7 @@ export async function lerEmailFinanceiro(limiteMs = 50_000) {
         empresa_id: empresa, categoria_id: categoria,
         contraparte: forn?.nome || nota?.emitente_nome || leitura?.contraparte || remetente,
         documento_contraparte: docForn, descricao: leitura?.descricao || m.subject || "Cobrança recebida por e-mail",
-        valor, data_emissao: nota?.emissao || leitura?.data_emissao || null, vencimento,
+        valor, valor_bruto: valorBruto, data_emissao: nota?.emissao || leitura?.data_emissao || null, vencimento,
         competencia: comp ? `${comp}-01` : null,
         tipo_documento: linha ? "boleto" : nota ? "nota_fiscal" : leitura?.tipo_documento || "fatura",
         numero_documento: nota?.numero || leitura?.numero_documento || null, linha_digitavel: leitura?.linha_digitavel || null,

@@ -136,6 +136,29 @@ export function aumentoVsAnteriores(valor: number, anteriores: number[], tolPct:
   return { media, pct, aumentou: pct > tolPct };
 }
 
+/**
+ * Valor integral da cobrança: soma das notas distintas que vieram junto (a mesma nota em XML e PDF conta uma vez).
+ * Só aceita quando faz sentido com o que se paga: menor que o boleto = faltou nota; mais de 30% acima =
+ * nota parcelada ou de outra cobrança. Nesses casos devolve null e a pessoa informa na tela.
+ */
+export function valorIntegral(notas: { numero: string | null; valor: number | null }[], aPagar: number): number | null {
+  const vistas = new Set<string>();
+  let soma = 0;
+  for (const n of notas) {
+    const v = Number(n.valor) || 0;
+    if (v <= 0) continue;
+    const k = soDigitos(n.numero).replace(/^0+/, "") || `v${v.toFixed(2)}`;
+    if (vistas.has(k)) continue;
+    vistas.add(k);
+    soma = r2(soma + v);
+  }
+  if (!soma || !(aPagar > 0) || soma < aPagar - 0.01 || aPagar / soma < 0.7) return null;
+  return soma;
+}
+
+/** Valor que vale para conferir o fornecedor: o integral da nota; sem ele, o lançado. */
+export const valorDeConferencia = (l: { valor: number | string; valor_bruto?: number | string | null }) => (Number(l.valor_bruto) > 0 ? Number(l.valor_bruto) : Number(l.valor));
+
 // ------------------------------------------------------------------ fornecedor pelo documento ou remetente
 export type FornecedorBase = { id: string; documento: string | null; emails: string[] | null; ativo?: boolean };
 export function acharFornecedor<T extends FornecedorBase>(lista: T[], documento: string | null | undefined, remetente: string | null | undefined): T | null {
@@ -167,7 +190,10 @@ export type NotaXml = {
   emitente_cnpj: string | null;
   emitente_nome: string | null;
   destinatario_cnpj: string | null;
+  /** Valor a pagar (líquido, quando a nota informa). */
   valor: number;
+  /** Valor integral da nota, antes dos impostos retidos. */
+  valor_bruto: number;
   emissao: string | null;
   vencimentos: { data: string; valor: number }[];
 };
@@ -196,7 +222,7 @@ export function lerXmlNota(xml: string): NotaXml | null {
       tipo: "nfe", chave: id, numero: tag(ide, "nNF"),
       emitente_cnpj: soDigitos(tag(emit, "CNPJ") ?? tag(emit, "CPF")) || null, emitente_nome: tag(emit, "xNome"),
       destinatario_cnpj: soDigitos(tag(dest, "CNPJ") ?? tag(dest, "CPF")) || null,
-      valor: num(tag(total, "vNF")), emissao: dataIso(tag(ide, "dhEmi") ?? tag(ide, "dEmi")), vencimentos,
+      valor: num(tag(total, "vNF")), valor_bruto: num(tag(total, "vNF")), emissao: dataIso(tag(ide, "dhEmi") ?? tag(ide, "dEmi")), vencimentos,
     };
   }
   // NFS-e padrão nacional (infNFSe/emit/valores) ou ABRASF (InfNfse/PrestadorServico/ValoresNfse)
@@ -210,7 +236,7 @@ export function lerXmlNota(xml: string): NotaXml | null {
       tipo: "nfse", chave: id, numero: tag(xml, "nNFSe"),
       emitente_cnpj: soDigitos(tag(emit, "CNPJ") ?? tag(emit, "CPF")) || null, emitente_nome: tag(emit, "xNome"),
       destinatario_cnpj: soDigitos(tag(toma, "CNPJ") ?? tag(toma, "CPF")) || null,
-      valor: num(tag(valores, "vLiq") ?? tag(xml, "vServ")), emissao: dataIso(tag(xml, "dhProc") ?? tag(xml, "dhEmi")), vencimentos: [],
+      valor: num(tag(valores, "vLiq") ?? tag(xml, "vServ")), valor_bruto: num(tag(xml, "vServ") ?? tag(valores, "vLiq")), emissao: dataIso(tag(xml, "dhProc") ?? tag(xml, "dhEmi")), vencimentos: [],
     };
   }
   const inf = bloco(xml, ["InfNfse", "infNfse"]);
@@ -222,7 +248,8 @@ export function lerXmlNota(xml: string): NotaXml | null {
     tipo: "nfse", chave: tag(inf, "CodigoVerificacao"), numero: tag(inf, "Numero"),
     emitente_cnpj: soDigitos(tag(prest, "Cnpj") ?? tag(prest, "Cpf")) || null, emitente_nome: tag(prest, "RazaoSocial"),
     destinatario_cnpj: soDigitos(tag(tomador, "Cnpj") ?? tag(tomador, "Cpf")) || null,
-    valor: num(tag(valores, "ValorLiquidoNfse") ?? tag(valores, "ValorServicos")), emissao: dataIso(tag(inf, "DataEmissao")), vencimentos: [],
+    valor: num(tag(valores, "ValorLiquidoNfse") ?? tag(valores, "ValorServicos")),
+    valor_bruto: num(tag(valores, "ValorServicos") ?? tag(xml, "ValorServicos") ?? tag(valores, "ValorLiquidoNfse")), emissao: dataIso(tag(inf, "DataEmissao")), vencimentos: [],
   };
 }
 
