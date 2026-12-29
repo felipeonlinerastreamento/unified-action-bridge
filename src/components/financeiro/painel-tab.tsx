@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { ordenarPorNome } from "@/lib/table-columns";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatBRL, formatDataBR, hojeSP, mesDe, statusVisivel } from "@/lib/finance";
 import type { Cat, Lanc } from "./use-fin";
@@ -44,7 +45,8 @@ export function PainelTab({ lancamentos, categorias, onRevisar }: { lancamentos:
       pagoMes: sum(pagos.filter((l) => l.tipo === "pagar")),
       recebidoMes: sum(pagos.filter((l) => l.tipo === "receber")),
       aRevisar: lancamentos.filter((l) => !l.revisado).length,
-      proximos: pagar.filter((l) => l.vencimento && l.vencimento <= d7).sort((a, b) => (a.vencimento ?? "").localeCompare(b.vencimento ?? "")).slice(0, 10),
+      // Os 10 mais urgentes, mostrados em ordem alfabética.
+      proximos: ordenarPorNome(pagar.filter((l) => l.vencimento && l.vencimento <= d7).sort((a, b) => (a.vencimento ?? "").localeCompare(b.vencimento ?? "")).slice(0, 10), (l) => l.contraparte ?? l.descricao),
       sum,
     };
   }, [lancamentos, hoje, d7, d30, mes]);
@@ -56,8 +58,8 @@ export function PainelTab({ lancamentos, categorias, onRevisar }: { lancamentos:
       const nome = categorias.find((c) => c.id === l.categoria_id)?.nome ?? "Sem categoria";
       m.set(nome, (m.get(nome) ?? 0) + Number(l.valor || 0));
     }
-    const arr = [...m.entries()].sort((a, b) => b[1] - a[1]);
-    const max = arr[0]?.[1] ?? 1;
+    const arr = ordenarPorNome([...m.entries()], ([nome]) => nome);
+    const max = Math.max(...m.values(), 0) || 1;
     return { arr, max };
   }, [lancamentos, categorias, mes]);
 

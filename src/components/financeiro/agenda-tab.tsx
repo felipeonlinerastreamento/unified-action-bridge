@@ -19,7 +19,7 @@ import { useAbrirAnexo } from "./lancamentos-tab";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
 import { ColumnFilterHeader } from "@/components/data-table/column-filter-header";
 import { TableToolbar } from "@/components/data-table/table-toolbar";
-import type { TableColumn } from "@/lib/table-columns";
+import { ordenarPorNome, type TableColumn } from "@/lib/table-columns";
 
 const DIA_SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const nomeDia = (iso: string) => DIA_SEMANA[new Date(`${iso}T12:00:00Z`).getUTCDay()];
@@ -45,26 +45,36 @@ export function AgendaTab({ lancamentos, contas }: { lancamentos: Lanc[]; contas
   const colunas = useMemo<TableColumn<Lanc>[]>(() => [
     { id: "favorecido", label: "Favorecido", value: (l) => l.contraparte ?? "" },
     { id: "descricao", label: "Descrição", value: (l) => l.descricao ?? "" },
-    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento) },
+    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento), ordem: (l) => l.vencimento },
     { id: "forma", label: "Forma", value: (l) => (l.linha_digitavel ? "boleto" : l.tipo_documento ?? "") },
     { id: "valor", label: "Valor", value: (l) => Number(l.valor || 0) },
     { id: "conta", label: "Conta", value: (l) => contaNome(l.conta_bancaria_id) },
-    { id: "programado", label: "Data programada", value: (l) => formatDataBR(dataPlanejada(l)) },
+    { id: "programado", label: "Data programada", value: (l) => formatDataBR(dataPlanejada(l)), ordem: (l) => dataPlanejada(l) },
   ], [contas]);
-  const tabela = useTableColumns("fin-agenda", colunas, itensBase);
-  const agenda = useMemo(() => {
+  const tabela = useTableColumns("fin-agenda", colunas, itensBase, { ordemInicial: { coluna: "favorecido", direcao: "asc" } });
+  const agendaFiltrada = useMemo(() => {
     if (!tabela.activeFilters) return agendaBase;
     const base = new Set(itensBase.map((l) => l.id));
     const ok = new Set(tabela.filteredRows.map((l) => l.id));
     return montarAgenda(lancamentos.filter((l) => !base.has(l.id) || ok.has(l.id)), per.de, per.ate, hoje);
   }, [agendaBase, itensBase, tabela.activeFilters, tabela.filteredRows, lancamentos, per.de, per.ate, hoje]);
+  // Os dias seguem em sequência (com os totais e o saldo); a classificação vale dentro de cada dia e conta.
+  const agenda = useMemo(() => {
+    const pos = new Map(tabela.filteredRows.map((l, i) => [l.id, i]));
+    const ordenar = (itens: Lanc[]) => [...itens].sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
+    return {
+      ...agendaFiltrada,
+      dias: agendaFiltrada.dias.map((d) => ({ ...d, contas: d.contas.map((c) => ({ ...c, itens: ordenar(c.itens) })) })),
+      aguardando: ordenarPorNome(agendaFiltrada.aguardando, (l) => l.contraparte),
+    };
+  }, [agendaFiltrada, tabela.filteredRows]);
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
   const todos = agenda.dias.flatMap((d) => d.contas.flatMap((c) => c.itens));
   const selecionados = todos.filter((l) => sel.includes(l.id));
   const totalSel = selecionados.reduce((s, l) => s + Number(l.valor || 0), 0);
 
   // Alertas de boleto fora do DDA ou de valor divergente nas contas da agenda.
-  const ids = todos.map((l) => l.id).join(",");
+  const ids = todos.map((l) => l.id).sort().join(",");
   const { data: alertas = {} } = useQuery({
     queryKey: ["fin-agenda-alertas", ids],
     enabled: todos.length > 0,
@@ -235,8 +245,8 @@ export function AgendaTab({ lancamentos, contas }: { lancamentos: Lanc[]; contas
       {(agenda.aguardando.length > 0 || agenda.reprovadas > 0) && (
         <Card className="border-amber-500/50">
           <CardHeader className="pb-2"><CardTitle className="text-sm">Fora da agenda: {agenda.aguardando.length} aguardando aprovação ({formatBRL(agenda.totalAguardando)}){agenda.reprovadas ? ` · ${agenda.reprovadas} reprovada(s)` : ""}</CardTitle></CardHeader>
-          <CardContent className="text-xs space-y-1">
-            {agenda.aguardando.slice(0, 30).map((l) => <div key={l.id}>{formatDataBR(dataPlanejada(l))} · <b>{l.contraparte ?? "—"}</b> · {formatBRL(l.valor)}</div>)}
+          <CardContent className="text-xs space-y-1 max-h-72 overflow-y-auto">
+            {agenda.aguardando.map((l) => <div key={l.id}>{formatDataBR(dataPlanejada(l))} · <b>{l.contraparte ?? "—"}</b> · {formatBRL(l.valor)}</div>)}
             <p className="text-muted-foreground pt-1">Aprove na aba Aprovações para entrarem na agenda.</p>
           </CardContent>
         </Card>

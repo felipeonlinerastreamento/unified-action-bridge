@@ -98,6 +98,7 @@ export function LancamentosTab({ tipo, lancamentos, categorias, empresas }: { ti
       }
       return true;
     });
+    // Desempate dentro do mesmo fornecedor/cliente (a tabela abre em ordem alfabética).
     // Contas a pagar: lançados mais recentemente primeiro.
     if (tipo === "pagar") {
       const ref = (l: Lanc) => String((l as any).created_at || l.vencimento || "");
@@ -116,8 +117,8 @@ export function LancamentosTab({ tipo, lancamentos, categorias, empresas }: { ti
     [lancamentos, tipo, nomePerfil]);
 
   const colunas = useMemo<TableColumn<Lanc>[]>(() => [
-    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento) },
-    { id: "pagamento", label: tipo === "receber" ? "Recebimento" : "Pagamento", value: (l) => (l.data_pagamento ? formatDataBR(l.data_pagamento) : ""), defaultHidden: true },
+    { id: "vencimento", label: "Vencimento", value: (l) => formatDataBR(l.vencimento), ordem: (l) => l.vencimento },
+    { id: "pagamento", label: tipo === "receber" ? "Recebimento" : "Pagamento", value: (l) => (l.data_pagamento ? formatDataBR(l.data_pagamento) : ""), ordem: (l) => l.data_pagamento, defaultHidden: true },
     { id: "contraparte", label: tipo === "pagar" ? "Fornecedor" : "Cliente", value: (l) => l.contraparte ?? "" },
     { id: "documento", label: "CPF/CNPJ", value: (l) => l.documento_contraparte ?? "", defaultHidden: true },
     { id: "descricao", label: "Descrição", value: (l) => l.descricao ?? "" },
@@ -129,13 +130,13 @@ export function LancamentosTab({ tipo, lancamentos, categorias, empresas }: { ti
     ...(tipo === "pagar" ? [{ id: "aprovacao", label: "Aprovação", value: (l: Lanc) => (l.aprovacao ? APROVACAO_LABEL[l.aprovacao] ?? l.aprovacao : "Não exige") }] : []),
     { id: "revisado", label: "Revisado", value: (l) => (l.revisado ? "Sim" : "A revisar"), defaultHidden: true },
     { id: "enviado", label: "Enviado por", value: enviadoPor },
-    { id: "lancado", label: "Lançado em", value: (l) => ((l as any).created_at ? formatDataBR(String((l as any).created_at).slice(0, 10)) : ""), defaultHidden: tipo === "receber" },
+    { id: "lancado", label: "Lançado em", value: (l) => ((l as any).created_at ? formatDataBR(String((l as any).created_at).slice(0, 10)) : ""), ordem: (l) => (l as any).created_at, defaultHidden: tipo === "receber" },
     { id: "acoes", label: "", value: () => "", data: false },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [tipo, catById, empById, hoje, nomePerfil]);
-  const tabela = useTableColumns(`fin-lancamentos-${tipo}`, colunas, rows);
+  const tabela = useTableColumns(`fin-lancamentos-${tipo}`, colunas, rows, { ordemInicial: { coluna: "contraparte", direcao: "asc" } });
   const visiveis = tabela.filteredRows;
-  const paginacao = usePagination(visiveis, { storageKey: `fin-lancamentos-${tipo}`, resetKeys: [tabela.filters, rows] });
+  const paginacao = usePagination(visiveis, { storageKey: `fin-lancamentos-${tipo}`, resetKeys: [tabela.filters, tabela.ordem, rows] });
   const total = visiveis.reduce((s, l) => s + Number(l.valor || 0), 0);
   const ocultosPorStatus = fStatus === "all" ? 0 : lancamentos.filter((l) => l.tipo === tipo).length - lancamentos.filter((l) => {
     if (l.tipo !== tipo) return false;

@@ -49,7 +49,7 @@ export function Conclusoes() {
     <div className="space-y-3">
       <div className="grid gap-2 sm:grid-cols-3">{cards.map(([r, v]) => <Card key={r}><CardContent className="p-3"><div className="text-xs text-muted-foreground">{r}</div><div className="text-lg font-semibold">{v}</div></CardContent></Card>)}</div>
       <p className="text-xs text-muted-foreground">Diferença não é prova de erro: pode ser pro-rata, cadastro desatualizado no GSystem ou item em estoque ainda cobrado. Confira antes de contestar.</p>
-      <Tabela chave="fin-auditoria-conclusoes" colunas={col} linhas={linhas} vazio="Comece importando a base de custos."
+      <Tabela chave="fin-auditoria-conclusoes" colunas={col} linhas={linhas} ordemPor="fornecedor" vazio="Comece importando a base de custos."
         celulas={{
           situacao: (l) => <Badge variant={l.situacao === "divergencia" ? "destructive" : l.situacao === "ok" ? "secondary" : "outline"}>{SITUACAO_LABEL[l.situacao]}</Badge>,
           valor: (l) => (l.valor == null ? "—" : formatBRL(l.valor)), status: (l) => (concluidas.has(l.id) ? <Badge variant="secondary">Concluída</Badge> : l.situacao === "sem_conclusao" ? "—" : <Badge variant="outline" className="border-amber-500 text-amber-700">A concluir</Badge>),

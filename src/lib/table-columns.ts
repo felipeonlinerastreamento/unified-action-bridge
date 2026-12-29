@@ -18,6 +18,11 @@ export type TableColumn<T> = {
    */
   kind?: "number" | "date";
   range?: (row: T) => number | string | null | undefined;
+  /**
+   * Valor usado só para classificar, quando `value` é texto formatado (ex.: data "dd/mm/aaaa" → ISO).
+   * Não muda filtro nem exportação. Padrão: `value`.
+   */
+  ordem?: (row: T) => number | string | null | undefined;
   /** Texto mostrado na lista de valores do filtro (ex.: data ISO → dd/mm/aaaa). Não muda o valor filtrado. */
   optionLabel?: (key: string) => string;
 };
@@ -165,6 +170,58 @@ export function distinctOptions<T>(
       if (b.value === EMPTY_LABEL) return -1;
       return a.value.localeCompare(b.value, "pt-BR", { numeric: true, sensitivity: "base" });
     });
+}
+
+export type OrdemTabela = { coluna: string; direcao: "asc" | "desc" };
+export type TipoOrdem = "texto" | "numero" | "data";
+
+const ALFABETO = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+/** Valor comparado na classificação; vazio e "—" viram null (sempre no fim da lista). */
+function chaveOrdem<T>(c: TableColumn<T>, row: T): number | string | null {
+  const v = c.ordem ? c.ordem(row) : c.value(row);
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const t = cellText(v);
+  return t === "" || t === "—" ? null : t;
+}
+
+function compararChaves(a: number | string | null, b: number | string | null, sinal: 1 | -1): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+  if (typeof a === "number" && typeof b === "number") return (a - b) * sinal;
+  return ALFABETO.compare(String(a), String(b)) * sinal;
+}
+
+/** Texto, número ou data: decide os nomes das opções ("A a Z", "Maior para o menor", "Mais recente primeiro"). */
+export function tipoOrdem<T>(c: TableColumn<T>, rows: T[]): TipoOrdem {
+  if (c.kind) return c.kind === "number" ? "numero" : "data";
+  for (const r of rows) {
+    const k = chaveOrdem(c, r);
+    if (k === null) continue;
+    return typeof k === "number" ? "numero" : /^\d{4}-\d{2}(-\d{2})?/.test(k) && c.ordem ? "data" : "texto";
+  }
+  return "texto";
+}
+
+export const OPCOES_ORDEM: Record<TipoOrdem, { direcao: OrdemTabela["direcao"]; label: string }[]> = {
+  texto: [{ direcao: "asc", label: "A a Z" }, { direcao: "desc", label: "Z a A" }],
+  numero: [{ direcao: "desc", label: "Maior para o menor" }, { direcao: "asc", label: "Menor para o maior" }],
+  data: [{ direcao: "desc", label: "Mais recente primeiro" }, { direcao: "asc", label: "Mais antiga primeiro" }],
+};
+
+/**
+ * Linhas classificadas pela coluna, sem mexer na lista recebida: alfabeto sem diferenciar acento nem
+ * maiúscula, número como número, data como data e vazio sempre no fim. Empate mantém a ordem recebida.
+ */
+export function ordenarLinhas<T>(rows: T[], columns: TableColumn<T>[], ordem: OrdemTabela | null | undefined): T[] {
+  const c = ordem && columns.find((x) => x.id === ordem.coluna && x.data !== false);
+  if (!c) return rows;
+  const sinal = ordem.direcao === "desc" ? -1 : 1;
+  return rows.map((row) => ({ row, k: chaveOrdem(c, row) })).sort((a, b) => compararChaves(a.k, b.k, sinal)).map((x) => x.row);
+}
+
+/** Ordem alfabética para listas que não são tabela (cartões, painéis). */
+export function ordenarPorNome<T>(rows: T[], nome: (row: T) => string | null | undefined): T[] {
+  return ordenarLinhas(rows, [{ id: "nome", label: "", value: nome }], { coluna: "nome", direcao: "asc" });
 }
 
 export function defaultVisibleIds<T>(columns: TableColumn<T>[]): string[] {

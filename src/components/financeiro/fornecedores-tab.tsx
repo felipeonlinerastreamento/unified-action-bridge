@@ -83,11 +83,11 @@ export function FornecedoresTab({ lancamentos, categorias, empresas }: { lancame
     { id: "regra", label: "Como cobra", value: (f) => (f.regras.length ? f.regras.map((r) => TIPO_REGRA_LABEL[r.tipo]).join(" + ") : "sem regra") },
     { id: "categoria", label: "Categoria", value: (f) => catNome(f.categoria_id) },
     { id: "tolerancia", label: "Tolerância", value: (f) => Number(f.tolerancia_pct) },
-    { id: "ultima", label: "Última cobrança", value: (f) => { const u = ultima(f); return u ? formatDataBR(u.vencimento) : ""; } },
+    { id: "ultima", label: "Última cobrança", value: (f) => { const u = ultima(f); return u ? formatDataBR(u.vencimento) : ""; }, ordem: (f) => ultima(f)?.vencimento },
     { id: "ativo", label: "Ativo", value: (f) => (f.ativo ? "Sim" : "Não") },
     // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [lancamentos, categorias]);
-  const tabela = useTableColumns("fin-fornecedores", colunas, fornecedores);
+  const tabela = useTableColumns("fin-fornecedores", colunas, fornecedores, { ordemInicial: { coluna: "fornecedor", direcao: "asc" } });
   const th = (id: string) => <ColumnFilterHeader column={colunas.find((c) => c.id === id)!} state={tabela} />;
 
   const excluir = async (f: Fornecedor) => {
