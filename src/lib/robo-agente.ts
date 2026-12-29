@@ -637,7 +637,13 @@ Como conduzir:
 - Se a equipe pediu um teste ao cliente (ligar o veículo, passar o crachá, mandar foto ou vídeo), quem conclui o diagnóstico é a equipe: não decida que vai haver manutenção; agradeça o retorno e chame o operador.
 - Relatório de posições/percurso: confirme placa, período e o tipo (posições, percurso, paradas, velocidade). Com tudo confirmado, avise o cliente que vai gerar e envie ("Certo, já gero e te envio aqui.") e chame o operador com o resumo do pedido para ele gerar.
 - Chame o operador (chamar_operador) quando: não entender o pedido depois de uma tentativa; o cliente pedir uma pessoa; o cliente estiver irritado ou reclamando; o assunto for cancelamento, contrato, negociação, preço, desconto, bloqueio/desbloqueio, agendamento de visita, ou qualquer coisa que exija decisão ou acesso que você não tem; ou a ferramenta não trouxer o que precisa.
-- Ao chamar o operador porque não entendeu ou não consegue resolver, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
+- Mais de um pedido na mesma vez (numa mensagem só ou em mensagens seguidas): separe os pedidos e trate todos. Consulte as ferramentas para cada um que elas resolvem antes de escolher a ação final.
+  - Sabe responder todos: use responder, com todos na mesma mensagem, na ordem em que o cliente pediu. Se para um deles falta um dado do cliente (placa, período), responda os outros e peça esse dado na mesma mensagem.
+  - Sabe só uma parte e o resto depende da equipe: use chamar_operador com resposta_parcial (só a parte que você sabe, completa), aviso_do_resto (uma frase dizendo que você já está vendo o outro ponto, sem prazo e sem falar em transferir ou chamar alguém), ja_respondido e falta_responder. Nunca use responder deixando um pedido sem menção.
+  - Só entra em resposta_parcial o que veio das ferramentas, destas instruções, das respostas aprovadas ou do que a equipe já disse na conversa. Na dúvida sobre um ponto, ele vai para falta_responder. Não repita o que a conversa já mostra respondido.
+  - Se o que falta é uma nota fiscal que não apareceu ou não foi enviada, deixe aviso_do_resto vazio e não cite a nota ao cliente.
+  - Roubo, furto ou outra urgência, cliente irritado ou reclamando, cliente pedindo uma pessoa, ou pedido que você não entendeu: não use resposta_parcial; chame o operador com tudo.
+- Ao chamar o operador porque não entendeu ou não consegue resolver nenhum dos pedidos, NÃO escreva nada ao cliente (deixe mensagem_ao_cliente vazia). Nunca diga ao cliente que não entendeu, que vai transferir ou que vai chamar alguém.
 - Depois de resolver o pedido você mesmo (ex.: mandou o boleto ou o Pix), termine a resposta perguntando "Posso te ajudar em algo mais?". Se o cliente disser que não, o sistema encerra o atendimento.
 - Termine SEMPRE com uma única ação, usando a ferramenta responder (texto ao cliente) ou chamar_operador. Não escreva a resposta fora da ferramenta.
 
@@ -707,6 +713,10 @@ export const FERRAMENTAS_AGENTE = [
         resumo: { type: "string", description: "Resumo para o operador: quem é, o que pediu, o que já foi respondido e o que falta." },
         setor: { type: "string", enum: [...SETORES_AGENTE] },
         mensagem_ao_cliente: { type: "string", description: "Só quando você entendeu e já coletou tudo (ex.: relatório). Vazio quando não entendeu." },
+        resposta_parcial: { type: "string", description: "Só quando o cliente fez mais de um pedido e você já tem a resposta de parte deles: a resposta dessa parte, no padrão de escrita, sem \"algo mais?\" no fim. Vazio nos outros casos." },
+        aviso_do_resto: { type: "string", description: "Só com resposta_parcial: uma frase curta dizendo que já está vendo o outro ponto (ex.: \"Sobre o valor da câmera, já estou verificando e te retorno por aqui.\")." },
+        ja_respondido: { type: "string", description: "Só com resposta_parcial: para o operador, o que a resposta_parcial já resolve, em poucas palavras." },
+        falta_responder: { type: "string", description: "Só com resposta_parcial: para o operador, o que o cliente pediu e ainda falta responder." },
       },
       required: ["motivo", "resumo"],
     },
@@ -719,7 +729,10 @@ export { ROBO_NOME, ROBO_USUARIO_ID } from "./robo-usuario";
 
 export type DecisaoAgente =
   | { acao: "responder"; texto: string }
-  | { acao: "chamar_operador"; motivo: string; resumo: string; setor: string | null; mensagemAoCliente: string };
+  | { acao: "chamar_operador"; motivo: string; resumo: string; setor: string | null; mensagemAoCliente: string; parcial?: RespostaParcial | null };
+
+/** Cliente fez mais de um pedido e o robô só sabe parte: o que ele responde já e o que fica para a equipe (28/12). */
+export type RespostaParcial = { texto: string; avisoDoResto: string; jaRespondido: string; falta: string };
 
 /** Lê a ação final pedida pela IA. Sem ação válida, chama o operador (nunca fala com o cliente no escuro). */
 export function lerDecisao(nome: string | null | undefined, entrada: any): DecisaoAgente {
@@ -729,12 +742,17 @@ export function lerDecisao(nome: string | null | undefined, entrada: any): Decis
   }
   if (nome === "chamar_operador") {
     const setor = SETORES_AGENTE.find((s) => s === entrada?.setor) ?? null;
+    const campo = (v: unknown) => String(v ?? "").trim();
+    const textoParcial = campo(entrada?.resposta_parcial);
     return {
       acao: "chamar_operador",
       motivo: String(entrada?.motivo ?? "").trim() || "Precisa de atendimento humano",
       resumo: String(entrada?.resumo ?? "").trim(),
       setor,
       mensagemAoCliente: String(entrada?.mensagem_ao_cliente ?? "").trim(),
+      ...(textoParcial ? { parcial: {
+        texto: textoParcial, avisoDoResto: campo(entrada?.aviso_do_resto), jaRespondido: campo(entrada?.ja_respondido), falta: campo(entrada?.falta_responder),
+      } } : {}),
     };
   }
   return { acao: "chamar_operador", motivo: "O robô não chegou a uma resposta", resumo: "", setor: null, mensagemAoCliente: "" };
@@ -784,6 +802,52 @@ const PROIBIDO_AO_CLIENTE =
 
 export function respostaPermitida(texto: string): boolean {
   return !PROIBIDO_AO_CLIENTE.test(texto);
+}
+
+// ---------- Mais de um pedido na mesma vez: responde o que sabe e passa o resto (28/12) ----------
+
+/** Fim da resposta parcial quando a IA não disse o que fica para depois. */
+export const AVISO_DO_RESTO = "Sobre o restante, já estou verificando e te retorno por aqui.";
+
+/** Tira o "Posso te ajudar em algo mais?" do fim: ainda falta responder uma parte. */
+function semPerguntaDeEncerramento(texto: string): string {
+  const linhas = texto.trim().split("\n");
+  const frases = (linhas.pop() ?? "").split(/(?<=[.!?])\s+/);
+  if (perguntaDeEncerramento(frases[frases.length - 1] ?? "")) frases.pop();
+  return [...linhas, frases.join(" ")].join("\n").trim();
+}
+
+/**
+ * Mensagem ao cliente com a parte que o robô sabe e, no fim, o aviso de que o resto está sendo visto.
+ * Null (vale a passagem comum, só com o aviso de espera) quando não há resposta parcial, quando o texto
+ * não pode ir ao cliente (`respostaPermitida`) ou quando o cliente avisou de roubo ou outra urgência.
+ * Não depende de o aviso de espera já ter saído neste atendimento: aqui há resposta nova para o cliente.
+ */
+export function mensagemParcial(
+  parcial: RespostaParcial | null | undefined,
+  mensagens: MensagemConversa[],
+  cumprimentado: boolean,
+): string | null {
+  if (!parcial) return null;
+  if (pendentesDoCliente(mensagens).some((m) => pedidoUrgente(String(m.transcricao || m.text || "")))) return null;
+  let texto = semPerguntaDeEncerramento(ajustarMaiusculas(parcial.texto));
+  if (cumprimentado) texto = tirarCumprimento(texto);
+  if (!texto || !respostaPermitida(texto)) return null;
+  const resto = parcial.avisoDoResto.trim();
+  return `${texto}\n\n${resto && respostaPermitida(resto) ? resto : AVISO_DO_RESTO}`;
+}
+
+/**
+ * Resumo para o operador quando havia resposta parcial: primeiro o que falta, depois o que o cliente já
+ * recebeu. Se a resposta não saiu (barrada ou falha no envio), diz que nada foi respondido, porque o
+ * resumo da IA conta com ela.
+ */
+export function resumoDaParcial(parcial: RespostaParcial | null | undefined, resumo: string, enviada: boolean): string {
+  if (!parcial) return resumo;
+  const linhas = enviada
+    ? [`Falta responder: ${parcial.falta || "o restante do pedido (veja o resumo)"}`, `Já respondido ao cliente: ${parcial.jaRespondido || "parte do pedido (veja a última mensagem do robô)"}`]
+    : ["Atenção: nada foi respondido ainda. Responda todos os pedidos do cliente."];
+  return [linhas.join("\n"), resumo].filter(Boolean).join("\n\n");
 }
 
 /** Variações do telefone para achar o contato (com e sem 55, com e sem o 9º dígito). */

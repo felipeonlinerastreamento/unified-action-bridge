@@ -42,6 +42,7 @@ mock.module("@/integrations/supabase/client.server", () => ({ supabaseAdmin: { f
 mock.module("@/lib/zapi.server", () => ({
   loadZapiChannel: async () => ({}),
   zapiSendText: async (_c: any, _f: string, texto: string) => { if (falharEnvio) throw new Error("fora do ar"); enviados.push(texto); return { messageId: "m" }; },
+  zapiSendMedia: async () => ({}), // o robô de conversa importa os dois; a simulação vale para o processo inteiro
 }));
 const { ESPERA_ANTES_DE_PERGUNTAR, processarRetirada } = await import("./retirada-robo.server");
 ESPERA_ANTES_DE_PERGUNTAR.ms = 5;
