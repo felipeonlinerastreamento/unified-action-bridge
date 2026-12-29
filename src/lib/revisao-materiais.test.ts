@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ehAudio,
+  notaAudio,
   caminhoArquivo, erroArquivo, extrairJson, juntarApontamentos, lerResultado, lerTarefaManus, notaMedia,
   pedidoRevisao, situacaoResposta, tamanhoParaIa, ESQUEMA_RESULTADO, iasMencionadas, blocoRodada, pedidoCurtoManus, pedidoSala, salasMencionadas } from "./revisao-materiais";
 
@@ -275,5 +277,29 @@ describe("@IA e orquestração das respostas", () => {
     const longa = "x".repeat(50_000);
     const m = pedidoCurtoManus({ transcricao: longa, rodada: [{ provedor: "claude", texto: "y".repeat(20_000) }], ultima: true });
     expect(m.length).toBeLessThan(10_000);
+  });
+});
+
+
+describe("áudio no chat", () => {
+  test("aceita áudio só quando o chat pede, e .webm gravado no navegador é áudio", () => {
+    const mb = 1024 * 1024;
+    expect(erroArquivo({ type: "audio/mpeg", size: mb, name: "a.mp3" })).toMatch(/Envie uma imagem/);
+    expect(erroArquivo({ type: "audio/mpeg", size: mb, name: "a.mp3" }, { audio: true })).toBeNull();
+    expect(erroArquivo({ type: "audio/webm", size: mb, name: "gravacao.webm" }, { audio: true })).toBeNull();
+    expect(erroArquivo({ type: "audio/ogg", size: 16 * mb, name: "a.ogg" }, { audio: true })).toMatch(/15 MB/);
+    expect(erroArquivo({ type: "video/webm", size: mb, name: "v.webm" }, { audio: true })).toBeNull();
+    expect(ehAudio({ type: "", name: "nota.m4a" })).toBe(true);
+    expect(ehAudio({ type: "video/mp4", name: "v.mp4" })).toBe(false);
+  });
+
+  test("as IAs leem a transcrição; sem ela, pedem para escrever", () => {
+    expect(notaAudio({ nome: "nota.webm", transcricao: "troca o telefone do rodapé" })).toContain('Transcrição do áudio: "troca o telefone do rodapé"');
+    expect(notaAudio({ nome: "nota.webm", transcricao: null, erro: "Áudio vazio." })).toContain("não foi possível transcrever (Áudio vazio)");
+  });
+
+  test("o histórico mostra o que o áudio disse", () => {
+    const t = transcricaoConversa([{ autor: "pessoa", autor_nome: "Ana", texto: "", anexo_nome: "a.webm", anexo_transcricao: "aumenta o logo", created_at: "2026-12-28T10:00:00Z" }]);
+    expect(t).toContain('mandou o áudio a.webm, que diz: "aumenta o logo"');
   });
 });

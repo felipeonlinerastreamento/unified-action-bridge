@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { AlertTriangle, ClipboardCheck, ClipboardList, FileText, Loader2, MessageSquare, Paperclip, Plus, Send, Trash2, X, XCircle } from "lucide-react";
+import { AlertTriangle, ClipboardCheck, ClipboardList, FileText, Loader2, MessageSquare, Mic, Paperclip, Plus, Send, Square, Trash2, X, XCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { APELIDOS_IA, apelidoSala, iasMencionadas } from "@/lib/revisao-materiais";
 import { atualizarRevisaoFn, atualizarSalaFn, responderConversaFn, responderSalaFn } from "@/lib/revisao-materiais.functions";
-import { caminhoArquivo, ehVideo, erroArquivo, NOME_PROVEDOR, PROVEDORES, situacaoResposta, type Provedor, type StatusResposta } from "@/lib/revisao-materiais";
+import { caminhoArquivo, ehAudio, ehVideo, erroArquivo, NOME_PROVEDOR, PROVEDORES, situacaoResposta, type Provedor, type StatusResposta } from "@/lib/revisao-materiais";
 import { copiaParaIa } from "@/components/revisao-materiais/arquivo";
 
 const db = supabase as any;
@@ -20,7 +20,7 @@ const hora = (v: string) => new Date(v).toLocaleString("pt-BR", { timeZone: "Ame
 
 type Mensagem = {
   id: string; autor: "pessoa" | Provedor; autor_nome: string | null; texto: string | null; anexo_path: string | null; anexo_nome: string | null;
-  anexo_mime: string | null; status: StatusResposta; erro: string | null; modelo: string | null; created_at: string; created_by: string | null;
+  anexo_mime: string | null; anexo_transcricao?: string | null; status: StatusResposta; erro: string | null; modelo: string | null; created_at: string; created_by: string | null;
 };
 export type Pendencia = {
   id: string; texto: string; categoria: string | null; origem: string; status: "pendente" | "conferido";
@@ -68,6 +68,16 @@ function Anexo({ m }: { m: Mensagem }) {
   if (!m.anexo_path) return null;
   if (!q.data) return <Loader2 className="h-3.5 w-3.5 animate-spin" />;
   if (m.anexo_mime?.startsWith("video/")) return <video src={q.data} controls className="mt-1 max-h-48 rounded border" />;
+  if (m.anexo_mime?.startsWith("audio/")) {
+    return (
+      <div className="mt-1 space-y-1">
+        <audio src={q.data} controls className="h-9 max-w-full" />
+        {m.anexo_transcricao
+          ? <div className="text-xs text-muted-foreground italic whitespace-pre-wrap">Transcrição: {m.anexo_transcricao}</div>
+          : <div className="text-xs text-muted-foreground">A transcrição aparece aqui quando as IAs começarem a responder.</div>}
+      </div>
+    );
+  }
   return m.anexo_mime?.startsWith("image/")
     ? <a href={q.data} target="_blank" rel="noreferrer"><img src={q.data} alt={m.anexo_nome ?? ""} className="mt-1 max-h-40 rounded border object-contain" /></a>
     : <a href={q.data} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-primary text-xs"><FileText className="h-3.5 w-3.5" />{m.anexo_nome}</a>;
@@ -99,7 +109,7 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
     queryKey: ["revisao-mensagens", coluna, chave],
     queryFn: async () => {
       const { data, error } = await db.from("revisao_materiais_mensagens")
-        .select("id, autor, autor_nome, texto, anexo_path, anexo_nome, anexo_mime, status, erro, modelo, created_at, created_by")
+        .select("id, autor, autor_nome, texto, anexo_path, anexo_nome, anexo_mime, anexo_transcricao, status, erro, modelo, created_at, created_by")
         .eq(coluna, chave).order("created_at");
       if (error) throw error;
       return (data ?? []) as Mensagem[];
@@ -132,10 +142,41 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
 
   const escolherAnexo = (f: File | null | undefined) => {
     if (!f) return;
-    const e = erroArquivo(f);
+    const e = erroArquivo(f, { audio: true });
     if (e) { toast.error(e); return; }
     setAnexo(f);
   };
+
+  // Gravar áudio pelo microfone (vira anexo, como um áudio do WhatsApp).
+  const gravador = useRef<MediaRecorder | null>(null);
+  const [gravando, setGravando] = useState(false);
+  const gravar = async () => {
+    if (gravando) { gravador.current?.stop(); return; }
+    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) { toast.error("Este navegador não grava áudio."); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const tipo = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"].find((t) => MediaRecorder.isTypeSupported?.(t)) ?? "";
+      const rec = new MediaRecorder(stream, tipo ? { mimeType: tipo } : undefined);
+      const partes: Blob[] = [];
+      rec.ondataavailable = (e) => { if (e.data.size) partes.push(e.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setGravando(false);
+        const mime = (rec.mimeType || tipo || "audio/webm").split(";")[0];
+        const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
+        const blob = new Blob(partes, { type: mime });
+        if (!blob.size) { toast.error("A gravação ficou vazia."); return; }
+        const agora = new Date().toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo" }).replace(/:/g, "-");
+        escolherAnexo(new File([blob], `audio-${agora}.${ext}`, { type: mime }));
+      };
+      gravador.current = rec;
+      rec.start();
+      setGravando(true);
+    } catch (e: any) {
+      toast.error(e?.name === "NotAllowedError" ? "O navegador não liberou o microfone." : `Não consegui gravar (${e?.message ?? e}).`);
+    }
+  };
+  useEffect(() => () => { if (gravador.current?.state === "recording") gravador.current.stop(); }, []);
 
   const enviar = async () => {
     const t = texto.trim();
@@ -148,7 +189,14 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
     const enviados: string[] = [];
     try {
       const linha: Record<string, unknown> = { [coluna]: chave, texto: t || null };
-      if (anexo) {
+      if (anexo && ehAudio(anexo)) {
+        // Áudio: vai só o original; o servidor transcreve e as IAs leem o texto.
+        const original = caminho(anexo.name, `chat-${crypto.randomUUID().slice(0, 8)}`);
+        const up = await db.storage.from(BUCKET).upload(original, anexo, { contentType: anexo.type || "audio/mpeg" });
+        if (up.error) throw new Error(`Não consegui enviar o áudio (${up.error.message}).`);
+        enviados.push(original);
+        Object.assign(linha, { anexo_path: original, anexo_nome: anexo.name, anexo_mime: anexo.type || "audio/mpeg", anexo_ia_path: null, anexo_ia_mime: null });
+      } else if (anexo) {
         const copia = await copiaParaIa(anexo);
         const msgId = crypto.randomUUID();
         const original = caminho(anexo.name, `chat-${msgId.slice(0, 8)}`);
@@ -236,6 +284,7 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
               );
             })}
           </div>
+          {gravando && <div className="flex items-center gap-1 text-xs text-destructive"><span className="h-2 w-2 animate-pulse rounded-full bg-destructive" />Gravando… clique no quadrado para parar e anexar.</div>}
           {anexo && (
             <div className="flex items-center gap-1 text-xs"><Paperclip className="h-3.5 w-3.5" />{anexo.name}
               <button type="button" onClick={() => setAnexo(null)} title="Tirar o anexo"><X className="h-3.5 w-3.5" /></button>
@@ -266,10 +315,14 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
             );
           })()}
           <div className="flex items-end gap-2">
-            <label className="shrink-0 cursor-pointer rounded-md border p-2 hover:bg-muted" title="Anexar imagem, PDF ou vídeo (ex.: a versão corrigida)">
-              <input type="file" className="hidden" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,video/mp4,video/webm,video/quicktime" onChange={(e) => { escolherAnexo(e.target.files?.[0]); e.target.value = ""; }} />
+            <label className="shrink-0 cursor-pointer rounded-md border p-2 hover:bg-muted" title="Anexar imagem, PDF, áudio ou vídeo (ex.: a versão corrigida)">
+              <input type="file" className="hidden" accept="image/png,image/jpeg,image/webp,image/gif,application/pdf,audio/*,.mp3,.m4a,.ogg,.opus,.wav,.aac,video/mp4,video/webm,video/quicktime" onChange={(e) => { escolherAnexo(e.target.files?.[0]); e.target.value = ""; }} />
               <Paperclip className="h-4 w-4" />
             </label>
+            <Button type="button" variant={gravando ? "destructive" : "outline"} size="icon" className="shrink-0" onClick={gravar}
+              title={gravando ? "Parar e anexar a gravação" : "Gravar áudio"}>
+              {gravando ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </Button>
             <Textarea rows={2} value={texto} onChange={(e) => setTexto(e.target.value)} maxLength={8000} placeholder={(salasMencao ?? []).length ? "Escreva para as IAs… @manus: só ele responde · @todos: todas · @sala: especialista (Enter envia)" : "Escreva para as IAs… @manus: só ele responde · @todos: todas (Enter envia)"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
               onPaste={(e) => { const f = e.clipboardData.files?.[0]; if (f) { e.preventDefault(); escolherAnexo(f); } }} />
