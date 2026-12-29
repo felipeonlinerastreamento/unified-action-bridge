@@ -1347,7 +1347,8 @@ async function contatosQueNaoSaoClientes(): Promise<Map<string, string>> {
     db.from("chat_technicians").select("phone, contact_phone").limit(2000),
     db.from("purchase_supplier_contacts").select("phone").limit(2000),
     db.from("crm_opportunities").select("contact_phone").eq("status", "open").limit(5000),
-    db.from("profiles").select("telefone").not("telefone", "is", null).limit(2000),
+    // profiles não tem telefone: o da equipe fica no RH (antes esta consulta falhava e a equipe não era reconhecida).
+    db.from("rh_colaboradores").select("telefone").not("telefone", "is", null).is("data_desligamento", null).limit(2000),
   ]);
   for (const t of (tec.data ?? []) as any[]) { por(t.phone, "técnico cadastrado"); por(t.contact_phone, "técnico cadastrado"); }
   for (const f of (forn.data ?? []) as any[]) por(f.phone, "fornecedor");

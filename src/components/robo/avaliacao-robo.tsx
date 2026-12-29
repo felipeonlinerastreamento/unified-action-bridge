@@ -22,7 +22,7 @@ export function useAvaliacoesDaConversa(chatId: string | null | undefined) {
 }
 
 /** 👍/👎 do operador numa resposta automática do robô. */
-export function AvaliacaoRobo({ chatId, messageId, texto }: { chatId: string; messageId?: string; texto?: string }) {
+export function AvaliacaoRobo({ chatId, messageId, texto, grande }: { chatId: string; messageId?: string; texto?: string; grande?: boolean }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const { data: lista = [] } = useAvaliacoesDaConversa(chatId);
@@ -43,14 +43,17 @@ export function AvaliacaoRobo({ chatId, messageId, texto }: { chatId: string; me
     if (r.error) toast.error(/bot_avaliacoes/.test(r.error.message) ? "Avaliação ainda não disponível (atualização do banco pendente)." : r.error.message);
     else qc.invalidateQueries({ queryKey: ["bot-avaliacoes", chatId] });
   };
-  const base = "inline-flex h-5 w-5 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50";
+  const base = grande
+    ? "inline-flex h-8 items-center justify-center gap-1 rounded-md border px-2 text-xs hover:bg-muted disabled:opacity-50"
+    : "inline-flex h-5 w-5 items-center justify-center rounded hover:bg-black/10 disabled:opacity-50";
+  const icone = grande ? "h-4 w-4" : "h-3 w-3";
   return (
     <span className="ml-1 inline-flex items-center gap-0.5 align-middle" title="Avalie a resposta do robô">
       <button type="button" disabled={busy} onClick={() => votar(1)} className={base} aria-label="Resposta boa">
-        <ThumbsUp className={`h-3 w-3 ${minha?.voto === 1 ? "fill-current text-emerald-500" : "opacity-60"}`} />
+        <ThumbsUp className={`${icone} ${minha?.voto === 1 ? "fill-current text-emerald-500" : "opacity-60"}`} />{grande && "Boa"}
       </button>
       <button type="button" disabled={busy} onClick={() => votar(-1)} className={base} aria-label="Resposta ruim">
-        <ThumbsDown className={`h-3 w-3 ${minha?.voto === -1 ? "fill-current text-red-500" : "opacity-60"}`} />
+        <ThumbsDown className={`${icone} ${minha?.voto === -1 ? "fill-current text-red-500" : "opacity-60"}`} />{grande && "Ruim"}
       </button>
     </span>
   );

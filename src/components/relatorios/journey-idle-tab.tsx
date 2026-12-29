@@ -218,6 +218,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
         let q = supabase
           .from("zapi_chats")
           .select("id, phone, contact_name, assigned_to, status, created_at, closed_at, last_message_at")
+        .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
           .not("assigned_to", "is", null)
           .or(
             `last_message_at.gte.${fromIso},` +

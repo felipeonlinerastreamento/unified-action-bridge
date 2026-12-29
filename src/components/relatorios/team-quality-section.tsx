@@ -132,6 +132,7 @@ export function TeamQualitySection({
         let q = supabase
           .from("zapi_chats")
           .select("id, assigned_to, status, created_at, closed_at, last_message_at")
+        .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
           .or(
             `last_message_at.gte.${fromIso},` +
             `closed_at.gte.${fromIso},` +

@@ -5,6 +5,7 @@ import { ConversasComRobo } from "@/components/robo/conversas-com-robo";
 import { ModoConversaRobo } from "@/components/robo/modo-conversa";
 import { Aprendizado } from "@/components/robo/aprendizado";
 import { ValidarAvaliacoes } from "@/components/robo/validar-avaliacoes";
+import { AvaliarRespostasRobo } from "@/components/robo/avaliar-respostas";
 import { GraduationCap, Target, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -487,7 +488,7 @@ export function BotAutoReplyConfig() {
 
         <TabsContent value="aprendizado" className="space-y-4"><Aprendizado /></TabsContent>
         <TabsContent value="meta" className="space-y-4"><EvolucaoMeta /></TabsContent>
-        <TabsContent value="avaliacoes" className="space-y-4"><ValidarAvaliacoes /></TabsContent>
+        <TabsContent value="avaliacoes" className="space-y-4"><AvaliarRespostasRobo /><ValidarAvaliacoes /></TabsContent>
 
         {/* ---------------- SUGESTÕES ---------------- */}
         <TabsContent value="sugestoes" className="space-y-4">
