@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { APELIDOS_IA, apelidoSala, iasMencionadas } from "@/lib/revisao-materiais";
+import { APELIDOS_IA, apelidoSala, iasDaVez } from "@/lib/revisao-materiais";
 import { atualizarRevisaoFn, atualizarSalaFn, responderConversaFn, responderSalaFn } from "@/lib/revisao-materiais.functions";
 import { caminhoArquivo, ehAudio, ehVideo, erroArquivo, NOME_PROVEDOR, PROVEDORES, situacaoResposta, type Provedor, type StatusResposta } from "@/lib/revisao-materiais";
 import { copiaParaIa } from "@/components/revisao-materiais/arquivo";
@@ -181,7 +181,7 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
   const enviar = async () => {
     const t = texto.trim();
     // @manus, @muse…: só as marcadas respondem; @todos: todas as que têm chave.
-    const marcadas = iasMencionadas(t);
+    const marcadas = iasDaVez(t, msgs.filter((m) => m.autor === "pessoa").map((m) => m.texto));
     const ias = (marcadas ? marcadas.ias : escolhidas).filter((p) => disponiveis.includes(p)) as Provedor[];
     if (marcadas && !ias.length) { toast.error("A IA marcada com @ está sem chave configurada."); return; }
     if ((!t && !anexo) || !ias.length) return;
@@ -290,6 +290,17 @@ export function ConversaRevisao({ alvo, disponiveis, participantes, pendencias, 
               <button type="button" onClick={() => setAnexo(null)} title="Tirar o anexo"><X className="h-3.5 w-3.5" /></button>
             </div>
           )}
+          {(() => {
+            // Quem está respondendo: a última IA marcada com @ continua; as outras só ouvem até outro @ ou @todos.
+            const vez = iasDaVez("", msgs.filter((m) => m.autor === "pessoa").map((m) => m.texto));
+            if (!vez) return null;
+            return (
+              <div className="text-xs text-muted-foreground">
+                Respondendo agora: <span className="font-medium text-foreground">{vez.ias.map((p) => NOME_PROVEDOR[p]).join(", ")}</span>
+                {" "}— as outras IAs só acompanham. Use @todos para todas ou @ outra IA para trocar.
+              </div>
+            );
+          })()}
           {(() => {
             // "@": mostra quem pode ser chamado — @todos, cada IA (só ela responde) e as salas (especialista).
             const m = /(?:^|\s)@([\p{L}\p{N}_-]*)$/u.exec(texto);
