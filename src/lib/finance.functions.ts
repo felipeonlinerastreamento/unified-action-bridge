@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { valorIntegral } from "@/lib/finance-fornecedores";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { dicasDoNomeArquivo, parseValorBR, TIPOS_DOCUMENTO } from "@/lib/finance";
@@ -14,6 +15,7 @@ export type LeituraComprovante = {
   documento_contraparte: string | null;
   descricao: string | null;
   valor: number;
+  valor_bruto?: number | null;
   data_emissao: string | null;
   vencimento: string | null;
   tipo_documento: string | null;
@@ -28,7 +30,7 @@ export function promptLeitura(categorias: string[], empresas: { codigo: string; 
   return (
     "Você lê comprovantes fiscais e boletos de uma empresa brasileira (rastreamento veicular) e devolve os dados para o contas a pagar. " +
     "Responda SOMENTE um JSON com as chaves: contraparte (quem recebe: fornecedor/beneficiário/estabelecimento), documento_contraparte (CNPJ/CPF dele), " +
-    "descricao (curta, ex.: 'Mensalidade plataforma', 'Almoço com cliente'), valor (número, valor total a pagar), data_emissao (AAAA-MM-DD), vencimento (AAAA-MM-DD; " +
+    "descricao (curta, ex.: 'Mensalidade plataforma', 'Almoço com cliente'), valor (número, valor total a pagar), valor_bruto (número, SÓ em nota fiscal: valor integral do serviço ou da nota ANTES dos impostos retidos, ex.: 'Valor da operação / serviço' ou 'Valor total do serviço', nunca o valor líquido; null em boleto), data_emissao (AAAA-MM-DD), vencimento (AAAA-MM-DD; " +
     "para cupom já pago use a data da compra), tipo_documento (um de: " + TIPOS_DOCUMENTO.map((t) => t.key).join(", ") + "), numero_documento, linha_digitavel, " +
     "categoria (exatamente um nome desta lista: " + categorias.join(" | ") + "), empresa (código do pagador: " +
     empresas.map((e) => `${e.codigo}=${e.nome}${e.cnpj ? ` CNPJ ${e.cnpj}` : ""}`).join("; ") + "; null se não der para saber), " +
@@ -54,6 +56,7 @@ export function normalizarLeitura(raw: any, categorias: string[]): LeituraCompro
     documento_contraparte: s(raw?.documento_contraparte),
     descricao: s(raw?.descricao),
     valor: Math.abs(parseValorBR(raw?.valor)),
+    valor_bruto: Math.abs(parseValorBR(raw?.valor_bruto)) || null,
     data_emissao: data(raw?.data_emissao),
     vencimento: data(raw?.vencimento),
     tipo_documento: TIPOS_DOCUMENTO.some((t) => t.key === tipo) ? tipo : null,
@@ -128,6 +131,7 @@ export const lerComprovanteUpload = createServerFn({ method: "POST" })
         documento_contraparte: leitura.documento_contraparte,
         descricao: leitura.descricao,
         valor: leitura.valor,
+        valor_bruto: valorIntegral([{ numero: leitura.numero_documento, valor: leitura.valor_bruto ?? null }], leitura.valor),
         data_emissao: leitura.data_emissao,
         vencimento: leitura.vencimento,
         tipo_documento: leitura.tipo_documento || dicas.tipoDocumento || null,

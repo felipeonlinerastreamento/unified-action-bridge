@@ -138,7 +138,7 @@ export function AuditoriaTab() {
   const colM = useMemo<TableColumn<Medicao>[]>(() => [
     { id: "fornecedor", label: "Fornecedor", value: (m) => nome(m.fornecedor_id) }, { id: "mes", label: "Competência", value: (m) => mesBR(m.competencia) },
     { id: "periodo", label: "Período", value: (m) => `${formatDataBR(m.periodo_inicio)} a ${formatDataBR(m.periodo_fim)}` },
-    { id: "nota", label: "Valor da nota", kind: "number", value: (m) => (m.valor_nota == null ? null : Number(m.valor_nota)) }, { id: "itens", label: "Soma dos itens", kind: "number", value: (m) => Number(m.valor_itens) },
+    { id: "nota", label: "Valor integral da NF", kind: "number", value: (m) => (m.valor_nota == null ? null : Number(m.valor_nota)) }, { id: "itens", label: "Soma dos itens", kind: "number", value: (m) => Number(m.valor_itens) },
     { id: "cobrados", label: "Itens cobrados", kind: "number", value: (m) => m.resumo.cobrados }, { id: "aconferir", label: "A conferir", kind: "number", value: (m) => m.resumo.a_conferir },
     { id: "vconferir", label: "Valor a conferir", kind: "number", value: (m) => m.resumo.valor_a_conferir }, { id: "naocob", label: "Ativos não cobrados", kind: "number", value: (m) => m.resumo.nao_cobrados },
     { id: "base", label: "Cadastro usado", value: (m) => (m.base_cadastro === "historico" ? "Do período" : "O de quando conferiu") },
@@ -338,7 +338,7 @@ function ConferirMedicao({ fornecedores, inicial, onClose, onFeito }: { forneced
           <div className="grid gap-2 sm:grid-cols-3">
             <div><Label>Fornecedor</Label><Select value={fid} onValueChange={setFid}><SelectTrigger><SelectValue placeholder="Escolha" /></SelectTrigger><SelectContent>{fornecedores.map((x) => <SelectItem key={x.id} value={x.id}>{x.nome}</SelectItem>)}</SelectContent></Select></div>
             <div><Label>Competência</Label><Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} /></div>
-            <div><Label>Valor da nota (R$)</Label><Input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="opcional" /></div>
+            <div><Label>Valor integral da NF (R$)</Label><Input value={nota} onChange={(e) => setNota(e.target.value)} placeholder="sem descontar impostos" /></div>
           </div>
           {periodo && <p className="text-xs text-muted-foreground">Período: {formatDataBR(periodo.de)} a {formatDataBR(periodo.ate)}{periodo.presumido ? " (mês cheio, porque o ciclo está pendente)" : ""}.</p>}
           {f && (!f.auditoria.alvo || !f.auditoria.identificador || f.auditoria.identificador === "placa") && <p className="flex items-center gap-1 text-xs text-amber-700"><AlertTriangle className="h-4 w-4 shrink-0" />{f.auditoria.identificador === "placa" ? "Medição por placa: confere repetidos e preços, ainda não o cadastro." : "Falta informar o nome no GSystem e como o item é identificado: confere só repetidos e preços."}</p>}

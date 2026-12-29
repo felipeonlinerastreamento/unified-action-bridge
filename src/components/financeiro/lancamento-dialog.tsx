@@ -27,7 +27,7 @@ export function LancamentoDialog({
   useEffect(() => {
     if (!open) return;
     setArquivo(null);
-    setF(lanc ? { ...lanc, valor: String(lanc.valor ?? "").replace(".", ",") } : {
+    setF(lanc ? { ...lanc, valor: String(lanc.valor ?? "").replace(".", ","), valor_bruto: lanc.valor_bruto == null ? "" : String(lanc.valor_bruto).replace(".", ",") } : {
       tipo, status: "aberto", valor: "", empresa_id: empresas.find((e) => e.codigo === "OR")?.id ?? null,
     });
   }, [open, lanc, tipo, empresas]);
@@ -38,11 +38,13 @@ export function LancamentoDialog({
   const salvar = async () => {
     const valor = parseValorBR(f.valor);
     if (!valor) { toast.error("Informe o valor."); return; }
+    const bruto = f.tipo === "pagar" ? parseValorBR(f.valor_bruto ?? "") || null : null;
+    if (bruto && bruto < valor) { toast.error("O valor integral da NF não pode ser menor que o valor a pagar."); return; }
     setBusy(true);
     const payload: any = {
       tipo: f.tipo, empresa_id: f.empresa_id || null, categoria_id: f.categoria_id || null,
       contraparte: f.contraparte || null, documento_contraparte: f.documento_contraparte || null,
-      descricao: f.descricao || null, valor, data_emissao: f.data_emissao || null, vencimento: f.vencimento || null,
+      descricao: f.descricao || null, valor, valor_bruto: bruto, data_emissao: f.data_emissao || null, vencimento: f.vencimento || null,
       competencia: f.competencia || null, status: f.status, data_pagamento: f.status === "pago" ? (f.data_pagamento || f.vencimento || null) : null,
       valor_pago: f.status === "pago" ? parseValorBR(f.valor_pago ?? f.valor) || valor : null,
       forma_pagamento: f.forma_pagamento || null, tipo_documento: f.tipo_documento || null,
@@ -145,6 +147,7 @@ export function LancamentoDialog({
             </>
           )}
           <div><Label>Forma de pagamento</Label><Input value={f.forma_pagamento ?? ""} onChange={(e) => set("forma_pagamento", e.target.value)} placeholder="Boleto, Pix, cartão..." /></div>
+          {f.tipo === "pagar" && <div><Label>Valor integral da NF</Label><Input value={f.valor_bruto ?? ""} onChange={(e) => set("valor_bruto", e.target.value)} placeholder="antes dos impostos retidos" /></div>}
           <div><Label>Nº do documento</Label><Input value={f.numero_documento ?? ""} onChange={(e) => set("numero_documento", e.target.value)} /></div>
           <div className="col-span-2"><Label>Linha digitável</Label><Input value={f.linha_digitavel ?? ""} onChange={(e) => set("linha_digitavel", e.target.value)} /></div>
           <div className="col-span-2">

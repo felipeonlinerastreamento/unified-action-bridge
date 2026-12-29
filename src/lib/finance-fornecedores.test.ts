@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import { strict as assert } from "node:assert";
 import {
   normalizarRegras, contarEquipamentos, contarServicos, competenciaDaCobranca, calcularEsperado, conferirCobranca,
-  aumentoVsAnteriores, acharFornecedor, lerXmlNota, lerPlanilhaDda, casarDda, chaveDda,
+  aumentoVsAnteriores, acharFornecedor, lerXmlNota, valorDeConferencia, valorIntegral, lerPlanilhaDda, casarDda, chaveDda,
 } from "./finance-fornecedores";
 
 describe("regras e contagens", () => {
@@ -139,5 +139,26 @@ describe("DDA", () => {
   });
   it("chave sem linha", () => {
     assert.equal(chaveDda({ linha: null, documento: null, vencimento: "2026-01-01", valor: 10, beneficiario: "Ação Ltda" }), "dv:acao ltda:2026-01-01:10.00");
+  });
+});
+
+describe("valor integral da nota", () => {
+  it("XML: integral antes da retenção, líquido a pagar", () => {
+    const nac = `<NFSe><infNFSe Id="NFS1"><nNFSe>9</nNFSe><emit><CNPJ>11222333000144</CNPJ></emit><valores><vLiq>938.50</vLiq></valores><DPS><infDPS><valores><vServPrest><vServ>1000.00</vServ></vServPrest></valores></infDPS></DPS></infNFSe></NFSe>`;
+    const n = lerXmlNota(nac)!;
+    assert.equal(n.valor, 938.5); assert.equal(n.valor_bruto, 1000);
+    const ab = lerXmlNota(`<CompNfse><Nfse><InfNfse><Numero>1</Numero><ValoresNfse><ValorLiquidoNfse>450.00</ValorLiquidoNfse></ValoresNfse><Servico><Valores><ValorServicos>480.00</ValorServicos></Valores></Servico></InfNfse></Nfse></CompNfse>`)!;
+    assert.equal(ab.valor, 450); assert.equal(ab.valor_bruto, 480);
+  });
+  it("soma notas distintas e recusa o que não combina com o boleto", () => {
+    assert.equal(valorIntegral([{ numero: "9", valor: 1000 }, { numero: "0009", valor: 1000 }], 938.5), 1000);
+    assert.equal(valorIntegral([{ numero: "1", valor: 600 }, { numero: "2", valor: 400 }], 1000), 1000);
+    assert.equal(valorIntegral([{ numero: "2", valor: 400 }], 1000), null); // faltou nota
+    assert.equal(valorIntegral([{ numero: "3", valor: 3000 }], 1000), null); // parcela de uma nota maior
+    assert.equal(valorIntegral([], 1000), null);
+  });
+  it("confere pelo integral; sem ele, pelo lançado", () => {
+    assert.equal(valorDeConferencia({ valor: 938.5, valor_bruto: "1000.00" }), 1000);
+    assert.equal(valorDeConferencia({ valor: "938.50", valor_bruto: null }), 938.5);
   });
 });
