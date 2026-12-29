@@ -178,7 +178,9 @@ export const responderSalaFn = createServerFn({ method: "POST" })
     const { data: msg } = await supabase.from("revisao_materiais_mensagens").select("id, created_by").eq("id", data.mensagemId).eq("conversa_id", data.conversaId).maybeSingle();
     if (!msg || msg.created_by !== userId) throw new Error("Mensagem não encontrada.");
     const { responderSala } = await import("@/lib/revisao-materiais.server");
-    return responderSala(data.conversaId, data.mensagemId, data.provedores as any);
+    // O Claude da sala consulta o sistema com o login de quem perguntou (mesmas permissões da tela).
+    const token = (context as any).accessToken as string | undefined;
+    return responderSala(data.conversaId, data.mensagemId, data.provedores as any, token ? { token, userId } : undefined);
   });
 
 /** Confere no Manus as respostas de uma conversa de sala (a tela chama enquanto alguma está chegando). */

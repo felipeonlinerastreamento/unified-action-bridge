@@ -163,10 +163,12 @@ export async function iaComFerramentas(corpo: {
   toolChoice?: any;
   maxTokens?: number;
   recurso?: string;
+  /** Modelo exato (ex.: Opus nas salas da Revisão de materiais); sem ele, o do nível. */
+  modelo?: string;
 }): Promise<{ ok: boolean; json: any; erro?: string }> {
   if (!iaFerramentasDisponivel()) return { ok: false, json: null, erro: "ANTHROPIC_API_KEY não configurada" };
   if (await iaBloqueadaPeloLimite()) return { ok: false, json: null, erro: ERRO_LIMITE_IA };
-  const modelo = modeloAnthropic(corpo.nivel, process.env);
+  const modelo = corpo.modelo?.trim() || modeloAnthropic(corpo.nivel, process.env);
   try {
     const res = await fetch(ANTHROPIC_URL, {
       method: "POST",
