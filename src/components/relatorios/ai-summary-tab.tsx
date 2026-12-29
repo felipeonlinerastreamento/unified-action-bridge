@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -73,10 +75,11 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
   const { data: ctx } = useQuery({
     queryKey: ["ai-summary-context", dateFrom, dateTo],
     queryFn: async () => {
+      const outros = await buscarCanaisForaDaOnline();
       const [ticketsRes, profilesRes] = await Promise.all([
-        supabase
+        soOnline(supabase
           .from("service_tickets")
-          .select("attendance_id, status, sector, category, assigned_to, created_at, closed_at, plate")
+          .select("attendance_id, status, sector, category, assigned_to, created_at, closed_at, plate"), outros)
           .gte("created_at", `${dateFrom}T00:00:00`)
           .lte("created_at", `${dateTo}T23:59:59`)
           .limit(3000),
@@ -152,10 +155,11 @@ export function AiSummaryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: s
       let abertosTexto = "";
       if (ehPerguntaAbertos(text)) {
         const lista: any[] = [];
+        const outros = await buscarCanaisForaDaOnline();
         for (let de = 0; de < 5000; de += 1000) {
-          const { data, error } = await supabase
+          const { data, error } = await soOnline(supabase
             .from("service_tickets")
-            .select("protocol_number, attendance_id, contact_name, sector, status, assigned_to, created_at")
+            .select("protocol_number, attendance_id, contact_name, sector, status, assigned_to, created_at"), outros)
             .in("status", ["aberto", "em_andamento", "reaberto"] as any)
             .order("created_at", { ascending: true })
             .range(de, de + 999);

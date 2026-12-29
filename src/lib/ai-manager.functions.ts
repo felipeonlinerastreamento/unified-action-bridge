@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { canaisForaDaOnline, soOnline } from "@/lib/relatorio-online";
 
 const ScopeSchema = z.enum(["customers", "operators"]);
 const PeriodSchema = z.union([z.literal(7), z.literal(30), z.literal(90)]);
@@ -36,6 +37,13 @@ async function assertCanAccess(userId: string) {
 // Coleta de agregados a partir do banco
 // ============================================================
 
+/** O Relatório IA também conta só a Online (número do Seu Instalador fica fora). */
+async function lerCanaisForaDaOnline(supabase: ReturnType<typeof getServiceSupabase>): Promise<string[]> {
+  const { data, error } = await supabase.from("channels").select("id, empresa");
+  if (error) throw new Error(error.message);
+  return canaisForaDaOnline(data as any);
+}
+
 type CustomersAggregate = {
   topCustomers: Array<{
     name: string;
@@ -59,10 +67,12 @@ async function collectCustomersAggregate(periodDays: number): Promise<CustomersA
   const since30 = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
   const since60 = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
 
+  const fora = await lerCanaisForaDaOnline(supabase);
+
   // Tickets do período
-  const { data: tickets } = await supabase
+  const { data: tickets } = await soOnline(supabase
     .from("service_tickets")
-    .select("id, contact_phone, contact_name, category, created_at, reopened_at, closed_at")
+    .select("id, contact_phone, contact_name, category, created_at, reopened_at, closed_at"), fora)
     .gte("created_at", since)
     .limit(5000);
 
@@ -117,9 +127,9 @@ async function collectCustomersAggregate(periodDays: number): Promise<CustomersA
   }
 
   // CSAT por telefone
-  const { data: csat } = await supabase
+  const { data: csat } = await soOnline(supabase
     .from("csat_responses")
-    .select("phone, score, created_at")
+    .select("phone, score, created_at"), fora)
     .gte("created_at", since)
     .limit(5000);
   const csatByPhone = new Map<string, number[]>();
@@ -152,9 +162,9 @@ async function collectCustomersAggregate(periodDays: number): Promise<CustomersA
     .sort((a, b) => b.ticketsLast30 - a.ticketsLast30 || b.reopened - a.reopened)
     .slice(0, 20);
 
-  const { count: totalChats } = await supabase
+  const { count: totalChats } = await soOnline(supabase
     .from("zapi_chats")
-    .select("id", { count: "exact", head: true })
+    .select("id", { count: "exact", head: true }), fora)
     .gte("created_at", since);
 
   return {
@@ -192,9 +202,11 @@ async function collectOperatorsAggregate(periodDays: number): Promise<OperatorsA
   const supabase = getServiceSupabase();
   const since = new Date(Date.now() - periodDays * 24 * 3600 * 1000).toISOString();
 
-  const { data: chats } = await supabase
+  const fora = await lerCanaisForaDaOnline(supabase);
+
+  const { data: chats } = await soOnline(supabase
     .from("zapi_chats")
-    .select("id, assigned_to, closed_by_user_id, sector_name, created_at, closed_at, status")
+    .select("id, assigned_to, closed_by_user_id, sector_name, created_at, closed_at, status"), fora)
     .gte("created_at", since)
     .limit(10000);
 
@@ -203,15 +215,15 @@ async function collectOperatorsAggregate(periodDays: number): Promise<OperatorsA
     .select("user_id, name");
   const nameById = new Map((profiles || []).map((p) => [p.user_id, p.name as string]));
 
-  const { data: csat } = await supabase
+  const { data: csat } = await soOnline(supabase
     .from("csat_responses")
-    .select("operator_user_id, score, created_at")
+    .select("operator_user_id, score, created_at"), fora)
     .gte("created_at", since)
     .limit(10000);
 
-  const { data: tickets } = await supabase
+  const { data: tickets } = await soOnline(supabase
     .from("service_tickets")
-    .select("assigned_to, sector, reopened_at, status, created_at")
+    .select("assigned_to, sector, reopened_at, status, created_at"), fora)
     .gte("created_at", since)
     .limit(10000);
 

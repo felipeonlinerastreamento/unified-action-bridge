@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Loader2, Zap, Download } from "lucide-react";
 import { exportToCSV } from "./export-utils";
 import type { TableColumn } from "@/lib/table-columns";
@@ -39,9 +41,9 @@ export function MessageTriggersTab({ dateFrom, dateTo }: Props) {
     queryFn: async () => {
       const from = new Date(`${dateFrom}T00:00:00`).toISOString();
       const to = new Date(`${dateTo}T23:59:59`).toISOString();
-      const { data } = await supabase
+      const { data } = await soOnline(supabase
         .from("message_trigger_logs" as any)
-        .select("*")
+        .select("*"), await buscarCanaisForaDaOnline())
         .gte("triggered_at", from)
         .lte("triggered_at", to)
         .order("triggered_at", { ascending: false })

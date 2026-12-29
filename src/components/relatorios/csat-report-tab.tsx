@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,9 +41,9 @@ export function CsatReportTab({ dateFrom, dateTo, operatorFilter }: Props) {
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ["csat-report", dateFrom, dateTo, operatorFilter],
     queryFn: async () => {
-      let q = supabase
+      let q = soOnline(supabase
         .from("csat_responses" as any)
-        .select("*")
+        .select("*"), await buscarCanaisForaDaOnline())
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .order("created_at", { ascending: false });
