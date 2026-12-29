@@ -37,7 +37,7 @@ export async function transcreverAudioDetalhe(audioUrl: string): Promise<{ texto
     if (buf.byteLength === 0) return { texto: null, erro: "Áudio vazio." };
     if (buf.byteLength > 15 * 1024 * 1024) return { texto: null, erro: "Áudio maior que 15 MB." };
     const tipo = audio.headers.get("content-type") || "audio/ogg";
-    const ext = tipo.includes("mpeg") ? "mp3" : tipo.includes("mp4") || tipo.includes("m4a") ? "m4a" : tipo.includes("wav") ? "wav" : "ogg";
+    const ext = tipo.includes("mpeg") ? "mp3" : tipo.includes("mp4") || tipo.includes("m4a") ? "m4a" : tipo.includes("wav") ? "wav" : tipo.includes("webm") ? "webm" : "ogg";
     const form = new FormData();
     form.append("file", new Blob([buf], { type: tipo }), `audio.${ext}`);
     const modelo = env("TRANSCRICAO_MODELO") || (ehGroq() ? "whisper-large-v3-turbo" : "gpt-4o-mini-transcribe");

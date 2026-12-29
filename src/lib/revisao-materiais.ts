@@ -256,12 +256,26 @@ export function ehVideo(f: { type?: string | null; name?: string | null }): bool
   return /^video\/(mp4|webm|quicktime|x-m4v)$/i.test(String(f.type ?? "")) || /\.(mp4|webm|mov|m4v)$/i.test(String(f.name ?? ""));
 }
 
-/** Tipos aceitos: imagem comum, PDF ou vídeo. */
-export function erroArquivo(f: { type: string; size: number; name: string }): string | null {
+export const MAX_AUDIO_MB = 15;
+
+/** Áudio comum (MP3, M4A, OGG/OPUS, WAV, WEBM de áudio, AAC). Vem antes de ehVideo: um .webm gravado no navegador é áudio. */
+export function ehAudio(f: { type?: string | null; name?: string | null }): boolean {
+  const tipo = String(f.type ?? "");
+  if (tipo) return /^audio\//i.test(tipo);
+  return /\.(mp3|m4a|ogg|oga|opus|wav|aac)$/i.test(String(f.name ?? ""));
+}
+
+/** Tipos aceitos: imagem comum, PDF ou vídeo; com `audio` (só no chat), também áudio, que as IAs recebem transcrito. */
+export function erroArquivo(f: { type: string; size: number; name: string }, opcoes: { audio?: boolean } = {}): string | null {
+  if (opcoes.audio && ehAudio(f)) return f.size > MAX_AUDIO_MB * 1024 * 1024 ? `O áudio passa de ${MAX_AUDIO_MB} MB: grave ou exporte um menor.` : null;
   const ehPdf = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
   const ehImagem = /^image\/(png|jpe?g|webp|gif)$/i.test(f.type);
-  const video = ehVideo(f);
-  if (!ehPdf && !ehImagem && !video) return "Envie uma imagem (PNG, JPG, WEBP), um PDF ou um vídeo (MP4, WEBM, MOV).";
+  const video = ehVideo(f) && !ehAudio(f);
+  if (!ehPdf && !ehImagem && !video) {
+    return opcoes.audio
+      ? "Envie uma imagem (PNG, JPG, WEBP), um PDF, um áudio (MP3, M4A, OGG, WAV) ou um vídeo (MP4, WEBM, MOV)."
+      : "Envie uma imagem (PNG, JPG, WEBP), um PDF ou um vídeo (MP4, WEBM, MOV).";
+  }
   if (video) return f.size > MAX_VIDEO_MB * 1024 * 1024 ? `O vídeo passa de ${MAX_VIDEO_MB} MB: exporte em tamanho menor.` : null;
   if (f.size > MAX_ARQUIVO_MB * 1024 * 1024) return `O arquivo passa de ${MAX_ARQUIVO_MB} MB.`;
   if (ehPdf && f.size > MAX_PDF_IA_MB * 1024 * 1024) return `PDF acima de ${MAX_PDF_IA_MB} MB: as IAs não leem; exporte em tamanho menor.`;
@@ -289,6 +303,8 @@ export type MensagemConversa = {
   autor_nome?: string | null;
   texto?: string | null;
   anexo_nome?: string | null;
+  /** Texto do áudio anexado, quando a mensagem trouxe áudio. */
+  anexo_transcricao?: string | null;
   status?: StatusResposta;
   created_at: string;
 };
@@ -309,7 +325,8 @@ export function transcricaoConversa(msgs: MensagemConversa[], limite = MAX_MENSA
     .slice(-limite)
     .map((m) => {
       const t = String(m.texto ?? "").trim().slice(0, 2500);
-      const anexo = m.anexo_nome ? ` [anexou: ${m.anexo_nome}]` : "";
+      const fala = String(m.anexo_transcricao ?? "").trim();
+      const anexo = m.anexo_nome ? (fala ? ` [mandou o áudio ${m.anexo_nome}, que diz: "${fala.slice(0, 2500)}"]` : ` [anexou: ${m.anexo_nome}]`) : "";
       return `${nomeDoAutor(m)}:${anexo} ${t}`.trim();
     })
     .join("\n\n");
@@ -398,6 +415,14 @@ export function notaVideo(p: { duracao: number | null | undefined; recebeVideo: 
   return p.recebeVideo
     ? `${qual}${dur}: você recebe o vídeo e uma folha com ${QUADROS_VIDEO} quadros em ordem (com o tempo de cada um). Confira também o que só aparece em movimento (legendas que somem rápido, transições, áudio se conseguir ouvir) e diga o tempo de cada problema.`
     : `${qual}${dur}: você recebe uma folha com ${QUADROS_VIDEO} quadros tirados em ordem (o tempo de cada um está marcado no quadro). Confira o que aparece nos quadros, diga o tempo de cada problema e avise que não viu o vídeo inteiro.`;
+}
+
+/** Aviso às IAs sobre o áudio desta mensagem: elas não ouvem, leem a transcrição. */
+export function notaAudio(p: { nome: string | null | undefined; transcricao: string | null | undefined; erro?: string | null }): string {
+  const nome = (p.nome || "áudio").trim();
+  const fala = String(p.transcricao ?? "").trim();
+  if (fala) return `A equipe mandou nesta mensagem o áudio "${nome}". Você não ouve o áudio: leia a transcrição automática abaixo (pode ter pequenos erros de palavras) e responda ao que foi dito.\nTranscrição do áudio: "${fala.slice(0, 6000)}"`;
+  return `A equipe mandou nesta mensagem o áudio "${nome}", mas não foi possível transcrever${p.erro ? ` (${p.erro.replace(/\.$/, "")})` : ""}. Diga que não conseguiu ouvir e peça para escreverem o pedido.`;
 }
 
 // ------------------------------------------------------------------ salas (projetos)

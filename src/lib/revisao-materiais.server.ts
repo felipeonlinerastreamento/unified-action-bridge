@@ -9,7 +9,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
-import {
+import { notaAudio,
   destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoCurtoManus, pedidoSala, pedidoRevisao, respostaManusDesde, iasMencionadas, PROVEDORES, salasMencionadas, type RespostaRodada, type SalaConvidada, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
@@ -158,6 +158,24 @@ async function videoParaManus(chave: string, path: string, nome: string): Promis
 }
 
 const ehVideoMime = (m: string | null | undefined) => String(m ?? "").startsWith("video/");
+const ehAudioMime = (m: string | null | undefined) => String(m ?? "").startsWith("audio/");
+
+/**
+ * Áudio anexado no chat: as IAs não ouvem, então o servidor transcreve (mesmo serviço do WhatsApp) uma vez,
+ * guarda em anexo_transcricao e devolve o aviso para o pedido. Sem áudio, devolve "".
+ */
+async function notaDoAudio(msg: any): Promise<string> {
+  if (!ehAudioMime(msg?.anexo_mime) || !msg?.anexo_path) return "";
+  if (msg.anexo_transcricao) return notaAudio({ nome: msg.anexo_nome, transcricao: msg.anexo_transcricao });
+  const { transcreverAudioDetalhe } = await import("@/lib/transcricao.server");
+  const url = await linkAssinado(msg.anexo_path);
+  const r = url ? await transcreverAudioDetalhe(url) : { texto: null, erro: "não consegui abrir o áudio" };
+  if (r.texto) {
+    msg.anexo_transcricao = r.texto;
+    await db.from("revisao_materiais_mensagens").update({ anexo_transcricao: r.texto }).eq("id", msg.id);
+  }
+  return notaAudio({ nome: msg.anexo_nome, transcricao: r.texto, erro: r.erro });
+}
 
 async function manusGet(chave: string, rota: string): Promise<any> {
   const res = await comTempo(`${MANUS}/${rota}`, { headers: { "x-manus-api-key": chave } }, 30_000);
@@ -338,7 +356,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
 
   const salaRev = await salaDe(rev.sala_id);
   const [{ data: mensagens }, { data: pendencias }, { data: respostas }] = await Promise.all([
-    db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, status, created_at").eq("revisao_id", revisaoId).lte("created_at", msg.created_at).order("created_at"),
+    db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, anexo_transcricao, status, created_at").eq("revisao_id", revisaoId).lte("created_at", msg.created_at).order("created_at"),
     db.from("revisao_materiais_pendencias").select("texto, status, categoria, conferido_nome").eq("revisao_id", revisaoId).order("created_at"),
     db.from("revisao_materiais_respostas").select("provedor, resultado, externo_id").eq("revisao_id", revisaoId),
   ]);
@@ -360,6 +378,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
       return;
     }
     const anexo = msg.anexo_ia_path ? arquivos.slice(1) : [];
+    const audio = await notaDoAudio(msg).catch((e) => notaAudio({ nome: msg.anexo_nome, transcricao: null, erro: e?.message }));
     await Promise.allSettled(iniciadas.map(async (p) => {
       const analise = ((respostas ?? []) as any[]).find((r) => r.provedor === p);
       const instrucoes = pedidoConversa({ provedor: p, titulo: rev.titulo, participantes, minhaAnalise: analise?.resultado ? lerResultado(analise.resultado) : null, pendencias: pend, temAnexoNovo: !!anexo.length, sala: salaRev });
@@ -368,6 +387,7 @@ export async function responderConversa(revisaoId: string, mensagemId: string, p
       const notas = [
         ehVideoMime(rev.arquivo_mime) ? notaVideo({ duracao: rev.video_duracao, recebeVideo: false }) : "",
         ehVideoMime(msg.anexo_mime) ? notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true }) : "",
+        audio,
       ].filter(Boolean).join("\n");
       const pedido = `${instrucoes}${notas ? `\n${notas}` : ""}\n\nConversa até agora:\n${transcricao}`;
       const videoAnexo = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
@@ -484,7 +504,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
   const outrasSalas = salasNormais.filter((s) => !s.arquivada && s.id !== conv.sala_id).map((s) => s.nome as string);
 
   const [{ data: mensagens }, { data: pendencias }, { data: revisoes }] = await Promise.all([
-    db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, status, created_at").eq("conversa_id", conversaId).lte("created_at", msg.created_at).order("created_at"),
+    db.from("revisao_materiais_mensagens").select("autor, autor_nome, texto, anexo_nome, anexo_transcricao, status, created_at").eq("conversa_id", conversaId).lte("created_at", msg.created_at).order("created_at"),
     db.from("revisao_materiais_pendencias").select("texto, status, categoria, conferido_nome").eq("sala_id", conv.sala_id).order("created_at"),
     db.from("revisao_materiais").select("titulo, created_at, revisao_materiais_respostas(resultado, status)").eq("sala_id", conv.sala_id).order("created_at", { ascending: false }).limit(10),
   ]);
@@ -509,6 +529,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
       return;
     }
     const video = ehVideoMime(msg.anexo_mime) && msg.anexo_path ? msg.anexo_path : null;
+    const audio = await notaDoAudio(msg).catch((e) => notaAudio({ nome: msg.anexo_nome, transcricao: null, erro: e?.message }));
     // Uma de cada vez, na ordem Claude → ChatGPT → Muse → Manus: cada uma lê o que as anteriores responderam
     // a esta mensagem, para não repetir nem contradizer; a última fecha com a recomendação final.
     const ordem = PROVEDORES.filter((p) => iniciadas.includes(p));
@@ -517,7 +538,7 @@ export async function responderSala(conversaId: string, mensagemId: string, pedi
       const ultima = ordem.length > 1 && i === ordem.length - 1;
       const recebeVideo = (p === "muse" && !!cfg.muse?.recebeVideo) || p === "manus";
       const instr = pedidoSala({ provedor: p, sala, conversa: conv.titulo, participantes, pendencias: pend, temAnexoNovo: !!arquivos.length, revisoes: resumoRevisoes, convidadas, outrasSalas, chamadas, rodada: [...rodada], ultima });
-      const nota = video ? `\n${notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true })}` : "";
+      const nota = `${video ? `\n${notaVideo({ duracao: msg.anexo_video_duracao, recebeVideo, doAnexo: true })}` : ""}${audio ? `\n${audio}` : ""}`;
       const pedido = `${instr}${nota}\n\nConversa até agora:\n${transcricao}`;
       let s: Saida;
       try {
