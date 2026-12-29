@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -45,13 +46,20 @@ export function TicketAssignmentAlertsReport({ dateFrom, dateTo }: { dateFrom: s
     queryFn: async () => {
       const from = new Date(`${dateFrom}T00:00:00`).toISOString();
       const to = new Date(`${dateTo}T23:59:59`).toISOString();
-      const { data: rows } = await db.from("ticket_assignment_alerts").select("*")
+      const { data: todos } = await db.from("ticket_assignment_alerts").select("*")
         .gte("created_at", from).lte("created_at", to).order("created_at", { ascending: false }).limit(500);
-      const ids = [...new Set((rows || []).map((r: any) => r.target_user_id))];
+      // Alerta de chamado que entrou pelo número de outra empresa (Seu Instalador) fica fora.
+      const canais = await buscarCanaisForaDaOnline();
+      const { data: deOutra, error } = canais.length
+        ? await db.from("service_tickets").select("id").in("channel_id", canais).limit(5000) : { data: [], error: null };
+      if (error) throw error;
+      const fora = new Set((deOutra || []).map((t: any) => t.id));
+      const rows = (todos || []).filter((r: any) => !fora.has(r.ticket_id));
+      const ids = [...new Set(rows.map((r: any) => r.target_user_id))];
       const { data: profs } = ids.length
         ? await db.from("profiles").select("user_id,name").in("user_id", ids) : { data: [] };
       const names = new Map((profs || []).map((p: any) => [p.user_id, p.name]));
-      return (rows || []).map((r: any) => ({ ...r, target_name: names.get(r.target_user_id) || "—" }));
+      return rows.map((r: any) => ({ ...r, target_name: names.get(r.target_user_id) || "—" }));
     },
   });
   const rows = type === "all" ? data : data.filter((r: any) => r.event_type === type);

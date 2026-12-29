@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { supabase } from "@/integrations/supabase/client";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Loader2, AlertTriangle } from "lucide-react";
 import type { TableColumn } from "@/lib/table-columns";
 import { useTableColumns } from "@/components/data-table/use-table-columns";
@@ -30,7 +31,13 @@ export function InactivityAlertsTab({ dateFrom, dateTo }: Props) {
         .lte("triggered_at", to)
         .order("triggered_at", { ascending: false })
         .limit(500);
-      return (data as any[]) || [];
+      // Alerta de conversa do número de outra empresa (Seu Instalador) fica fora.
+      const canais = await buscarCanaisForaDaOnline();
+      const { data: conversas, error } = canais.length
+        ? await supabase.from("zapi_chats").select("id").in("channel_id", canais).limit(5000) : { data: [], error: null };
+      if (error) throw error;
+      const fora = new Set((conversas || []).map((c: any) => c.id));
+      return ((data as any[]) || []).filter((l) => !fora.has(l.chat_id));
     },
   });
 

@@ -6,6 +6,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -177,9 +179,9 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     queryKey: ["perf-tickets", dateFrom, dateTo],
     refetchInterval: individual ? false : 10_000,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("service_tickets")
-        .select("id,assigned_to,sector,category,status,created_at,closed_at")
+        .select("id,assigned_to,sector,category,status,created_at,closed_at"), await buscarCanaisForaDaOnline())
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .limit(5000);
@@ -193,9 +195,9 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     queryKey: ["perf-chats", dateFrom, dateTo],
     refetchInterval: individual ? false : 10_000,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("zapi_chats")
-        .select("id,assigned_to,sector_name,status,created_at,last_message_at")
+        .select("id,assigned_to,sector_name,status,created_at,last_message_at"), await buscarCanaisForaDaOnline())
         .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
@@ -234,9 +236,9 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
   const { data: csat = [] } = useQuery({
     queryKey: ["perf-csat", dateFrom, dateTo],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("csat_responses")
-        .select("*") // inclui ces_score (migração 0140) quando existir
+        .select("*"), await buscarCanaisForaDaOnline()) // inclui ces_score (migração 0140) quando existir
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .limit(10000);
@@ -250,9 +252,9 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     queryKey: ["perf-open-chats"],
     refetchInterval: individual ? false : 30_000,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("zapi_chats")
-        .select("id,assigned_to,sector_name,status,created_at,last_message_at")
+        .select("id,assigned_to,sector_name,status,created_at,last_message_at"), await buscarCanaisForaDaOnline())
         .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
         .neq("status", "finalizado")
         .limit(2000);
@@ -266,9 +268,9 @@ export function OperatorPerformanceTab({ dateFrom, dateTo, individual }: Props) 
     queryKey: ["perf-open-tickets"],
     refetchInterval: individual ? false : 30_000,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("service_tickets")
-        .select("id,assigned_to,sector,category,status,created_at,closed_at")
+        .select("id,assigned_to,sector,category,status,created_at,closed_at"), await buscarCanaisForaDaOnline())
         .neq("status", "finalizado")
         .limit(2000);
       if (error) throw error;

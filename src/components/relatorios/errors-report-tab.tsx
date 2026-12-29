@@ -2,6 +2,8 @@ import { ChartFrame } from "./chart-frame";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { ehDaOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,13 +51,14 @@ export function ErrorsReportTab({ dateFrom, dateTo }: Props) {
         .from("ticket_error_entries" as any)
         .select(`
           id, ticket_id, operator_user_id, operator_name, description, amount, created_at,
-          ticket:service_tickets(id, attendance_id, protocol_number, contact_name, category, company:companies(name))
+          ticket:service_tickets(id, channel_id, attendance_id, protocol_number, contact_name, category, company:companies(name))
         `)
         .gte("created_at", fromIso)
         .lte("created_at", toIso)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data || []) as any[];
+      const fora = await buscarCanaisForaDaOnline();
+      return ((data || []) as any[]).filter((r) => ehDaOnline(r.ticket?.channel_id, fora));
     },
   });
 

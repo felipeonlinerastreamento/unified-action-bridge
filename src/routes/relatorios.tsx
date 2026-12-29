@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { AppLayout } from "@/components/app-layout";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { TicketAssignmentAlertsReport } from "@/components/relatorios/ticket-assignment-alerts-report";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -113,9 +115,9 @@ function RelatoriosPage() {
   const { data: rawTickets = [], isLoading: ticketsLoading } = useQuery({
     queryKey: ["report-tickets", dateFrom, dateTo],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("service_tickets")
-        .select("*, channels(name, platform), companies(name)")
+        .select("*, channels(name, platform), companies(name)"), await buscarCanaisForaDaOnline())
         .gte("created_at", `${dateFrom}T00:00:00`)
         .lte("created_at", `${dateTo}T23:59:59`)
         .order("created_at", { ascending: false });
@@ -432,7 +434,7 @@ function RelatoriosPage() {
           <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
             <BarChart3 className="h-6 w-6" /> Relatórios
           </h1>
-          <p className="text-sm text-muted-foreground">Dashboards, gráficos e exportação de dados gerenciais</p>
+          <p className="text-sm text-muted-foreground">Dashboards, gráficos e exportação de dados gerenciais. Atendimento conta só a Online; o número do Seu Instalador fica fora.</p>
         </div>
 
         <ReportFilters

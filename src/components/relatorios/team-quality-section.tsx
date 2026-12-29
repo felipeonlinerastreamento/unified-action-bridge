@@ -4,8 +4,10 @@
 // por faixa horária e CSAT por operador.
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useConversasInternas } from "@/hooks/use-conversas-internas";
+import { useConversasForaDosRelatorios } from "@/hooks/use-conversas-fora-dos-relatorios";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -119,27 +121,28 @@ export function TeamQualitySection({
     },
   });
 
-  // Conversas internas (equipe, técnicos, grupos internos) também ficam fora do TMPR e da simultaneidade.
-  const { data: idsInternos = [], isLoading: internosLoading } = useConversasInternas();
-  const messages = useMemo(() => {
-    const internos = new Set(idsInternos);
-    return todasMensagens.filter((m) => !internos.has(m.chat_id));
-  }, [todasMensagens, idsInternos]);
+  // Conversas internas, de fornecedor e de outra empresa (Seu Instalador) também ficam fora do TMPR, da
+  // simultaneidade e das transferências.
+  const { data: idsFora } = useConversasForaDosRelatorios();
+  const foraLoading = !idsFora; // sem a lista, espera: mostrar tudo somaria as duas empresas
+  const fora = useMemo(() => new Set(idsFora ?? []), [idsFora]);
+  const messages = useMemo(() => todasMensagens.filter((m) => !fora.has(m.chat_id)), [todasMensagens, fora]);
 
   const { data: chats = [], isLoading: chatsLoading } = useQuery({
     queryKey: ["quality-chats", fromIso, toIso, operatorFilter || ""],
     queryFn: async () => {
       const pageSize = 1000;
       let offset = 0;
+      const outros = await buscarCanaisForaDaOnline();
       const all: Array<{
         id: string; assigned_to: string | null; status: string;
         created_at: string; closed_at: string | null; last_message_at: string | null;
       }> = [];
       // eslint-disable-next-line no-constant-condition
       while (true) {
-        let q = supabase
+        let q = soOnline(supabase
           .from("zapi_chats")
-          .select("id, assigned_to, status, created_at, closed_at, last_message_at")
+          .select("id, assigned_to, status, created_at, closed_at, last_message_at"), outros)
         .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
           .or(
             `last_message_at.gte.${fromIso},` +
@@ -165,9 +168,9 @@ export function TeamQualitySection({
   const { data: csat = [] } = useQuery({
     queryKey: ["quality-csat", fromIso, toIso],
     queryFn: async () => {
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("csat_responses")
-        .select("operator_user_id, score, created_at")
+        .select("operator_user_id, score, created_at"), await buscarCanaisForaDaOnline())
         .gte("created_at", fromIso)
         .lte("created_at", toIso)
         .limit(5000);
@@ -183,17 +186,17 @@ export function TeamQualitySection({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("audit_logs")
-        .select("user_id, created_at")
+        .select("user_id, created_at, target_id")
         .eq("event_type", "chat.transferido")
         .gte("created_at", fromIso)
         .lte("created_at", toIso)
         .limit(5000);
       if (error) throw error;
-      return (data || []) as Array<{ user_id: string | null; created_at: string }>;
+      return (data || []) as Array<{ user_id: string | null; created_at: string; target_id: string | null }>;
     },
   });
 
-  const loading = msgLoading || chatsLoading || internosLoading;
+  const loading = msgLoading || chatsLoading || foraLoading;
 
   type Row = {
     userId: string; userName: string;
@@ -290,6 +293,7 @@ export function TeamQualitySection({
 
     // Transferências enviadas
     transfersSent.forEach((t) => {
+      if (t.target_id && fora.has(t.target_id)) return;
       if (!matchesOperator(t.user_id)) return;
       if (!matchesDay(brtDay(t.created_at))) return;
       ensure(t.user_id as string).transfersOut += 1;
@@ -323,7 +327,7 @@ export function TeamQualitySection({
     return Object.values(acc)
       .map((r) => ({ ...r, userName: opName[r.userId] || r.userName }))
       .sort((a, b) => b.tmprCount - a.tmprCount);
-  }, [messages, chats, csat, transfersSent, shiftRows, opName, localOperator, dayFilter, shiftWindowMinutes]);
+  }, [messages, chats, csat, transfersSent, fora, shiftRows, opName, localOperator, dayFilter, shiftWindowMinutes]);
 
   const totals = useMemo(() => {
     const tmprMs = rows.reduce((s, r) => s + r.tmprMs, 0);

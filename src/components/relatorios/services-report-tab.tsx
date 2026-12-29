@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -74,9 +76,9 @@ export function ServicesReportTab({ dateFrom, dateTo }: Props) {
     queryFn: async () => {
       const fromIso = new Date(`${dateFrom}T00:00:00`).toISOString();
       const toIso = new Date(`${dateTo}T23:59:59`).toISOString();
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("service_tickets")
-        .select("id, category, plate, notes, status, created_at, closed_at, contact_name, companies:company_id(name)")
+        .select("id, category, plate, notes, status, created_at, closed_at, contact_name, companies:company_id(name)"), await buscarCanaisForaDaOnline())
         .or(`and(created_at.gte.${fromIso},created_at.lte.${toIso}),and(closed_at.gte.${fromIso},closed_at.lte.${toIso})`)
         .order("created_at", { ascending: false })
         .limit(5000);

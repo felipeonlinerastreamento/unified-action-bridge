@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { ROBO_NOME, ROBO_USUARIO_ID } from "@/lib/robo-usuario";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,9 +87,9 @@ export function TicketsReportTab({ dateFrom, dateTo }: Props) {
     queryFn: async () => {
       const fromIso = new Date(`${dateFrom}T00:00:00`).toISOString();
       const toIso = new Date(`${dateTo}T23:59:59`).toISOString();
-      const { data, error } = await supabase
+      const { data, error } = await soOnline(supabase
         .from("service_tickets")
-        .select("id, attendance_id, protocol_number, category, subcategory_name, sector, status, priority, contact_name, assigned_to, closed_by, opened_by, created_at, closed_at, reopened_at, companies:company_id(name)")
+        .select("id, attendance_id, protocol_number, category, subcategory_name, sector, status, priority, contact_name, assigned_to, closed_by, opened_by, created_at, closed_at, reopened_at, companies:company_id(name)"), await buscarCanaisForaDaOnline())
         .or(`and(created_at.gte.${fromIso},created_at.lte.${toIso}),and(closed_at.gte.${fromIso},closed_at.lte.${toIso})`)
         .order("created_at", { ascending: false })
         .limit(5000);

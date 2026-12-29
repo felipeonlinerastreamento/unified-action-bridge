@@ -3,8 +3,10 @@ import { TeamQualitySection } from "./team-quality-section";
 import { OperationInsights } from "./operation-insights";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useConversasInternas } from "@/hooks/use-conversas-internas";
+import { useConversasForaDosRelatorios } from "@/hooks/use-conversas-fora-dos-relatorios";
 import { supabase } from "@/integrations/supabase/client";
+import { soOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -213,12 +215,13 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
         created_at: string; closed_at: string | null;
         last_message_at: string | null;
       };
+      const outros = await buscarCanaisForaDaOnline();
       const all: Row[] = [];
       // eslint-disable-next-line no-constant-condition
       while (true) {
-        let q = supabase
+        let q = soOnline(supabase
           .from("zapi_chats")
-          .select("id, phone, contact_name, assigned_to, status, created_at, closed_at, last_message_at")
+          .select("id, phone, contact_name, assigned_to, status, created_at, closed_at, last_message_at"), outros)
         .eq("interno", false) // conversas internas (equipe, técnicos) ficam fora dos números
           .not("assigned_to", "is", null)
           .or(
@@ -275,11 +278,12 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
     },
   });
 
-  // Conversa interna não entra nas contagens (mensagens, fila tratada, assumidos, finalizados). O horário da
-  // mensagem interna continua valendo para jornada e ociosidade: a pessoa estava trabalhando.
-  const { data: idsInternos = [] } = useConversasInternas();
-  const internos = useMemo(() => new Set(idsInternos), [idsInternos]);
-  const mensagensDeClientes = useMemo(() => opMessages.filter((m) => !internos.has(m.chat_id)), [opMessages, internos]);
+  // Conversa interna, de fornecedor ou de outra empresa (Seu Instalador) não entra nas contagens (mensagens, fila
+  // tratada, assumidos, finalizados). O horário da mensagem continua valendo para jornada e ociosidade: a pessoa
+  // estava trabalhando.
+  const { data: idsFora } = useConversasForaDosRelatorios();
+  const fora = useMemo(() => new Set(idsFora ?? []), [idsFora]);
+  const mensagensDeClientes = useMemo(() => opMessages.filter((m) => !fora.has(m.chat_id)), [opMessages, fora]);
 
   // Eventos operacionais (assumido / transferido / finalizado) usados no
   // Resumo da Operação.
@@ -728,7 +732,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
       if (!m.sent_by_user_id) return;
       const key = `${m.sent_by_user_id}::${brtDay(m.created_at)}`;
       (msgsByUserDay[key] ||= []).push(new Date(m.created_at).getTime());
-      if (!internos.has(m.chat_id)) (chatsByUserDay[key] ||= new Set()).add(m.chat_id);
+      if (!fora.has(m.chat_id)) (chatsByUserDay[key] ||= new Set()).add(m.chat_id);
     });
 
     filteredJourneyRows.forEach((r) => {
@@ -790,7 +794,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
     opsEvents.forEach((e) => {
       const day = brtDay(e.created_at);
       if (!matchesDay(day)) return;
-      if (e.target_id && internos.has(e.target_id)) return;
+      if (e.target_id && fora.has(e.target_id)) return;
       const meta = (e.metadata || {}) as any;
       if (e.event_type === "chat.assumido") {
         if (!matchesOperator(e.user_id)) return;
@@ -811,7 +815,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
         workMinutes: Math.max(0, r.onlineMinutes - r.idleMinutes),
       }))
       .sort((a, b) => b.workMinutes - a.workMinutes);
-  }, [filteredJourneyRows, opMessages, internos, opsEvents, opName, threshold, shiftStart, shiftEnd, localOperator, dayFilter]);
+  }, [filteredJourneyRows, opMessages, fora, opsEvents, opName, threshold, shiftStart, shiftEnd, localOperator, dayFilter]);
 
   const summaryTotals = useMemo(() => {
     const t = summaryRows.reduce(
@@ -961,7 +965,7 @@ export function JourneyIdleTab({ dateFrom, dateTo, operatorFilter }: Props) {
   };
 
 
-  const loading = presenceLoading || chatsLoading || msgsLoading || activityLoading;
+  const loading = presenceLoading || chatsLoading || msgsLoading || activityLoading || !idsFora;
 
   // ============ Filtros por coluna + páginas 50/100/Todos ============
   const colunasResumo = useMemo<TableColumn<SummaryRow>[]>(() => [

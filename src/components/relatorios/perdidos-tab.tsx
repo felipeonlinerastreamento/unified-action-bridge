@@ -2,6 +2,8 @@ import { ChartFrame } from "./chart-frame";
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { ehDaOnline } from "@/lib/relatorio-online";
+import { buscarCanaisForaDaOnline } from "@/lib/relatorio-online-canais";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,13 +39,14 @@ export function PerdidosReportTab({ dateFrom, dateTo }: Props) {
         .from("ticket_perdidos_items" as any)
         .select(`
           id, ticket_id, item_id, item_name, quantity, unit_value, total_value, created_at,
-          ticket:service_tickets(id, attendance_id, protocol_number, contact_name, company:companies(name))
+          ticket:service_tickets(id, channel_id, attendance_id, protocol_number, contact_name, company:companies(name))
         `)
         .gte("created_at", fromIso)
         .lte("created_at", toIso)
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return (data || []) as any[];
+      const fora = await buscarCanaisForaDaOnline();
+      return ((data || []) as any[]).filter((r) => ehDaOnline(r.ticket?.channel_id, fora));
     },
   });
 
