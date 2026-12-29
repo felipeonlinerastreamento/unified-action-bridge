@@ -9,7 +9,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { iaChat, iaConfigurada } from "@/lib/ia.server";
 import { iaBloqueadaPeloLimite, registrarUsoIa } from "@/lib/custos-ia.server";
 import { custoTokensUsd, ERRO_LIMITE_IA } from "@/lib/custos-sistema";
-import { notaAudio,
+import { textoParaManus, notaAudio,
   destinoMuse, ESQUEMA_RESULTADO, lerResultado, lerTarefaManus, notaMedia, notaVideo, pedidoConversa, pedidoCurtoManus, pedidoSala, pedidoRevisao, respostaManusDesde, iasMencionadas, PROVEDORES, salasMencionadas, type RespostaRodada, type SalaConvidada, textoDaConversa, transcricaoConversa,
   type MensagemConversa, type PendenciaConversa, type Provedor, type SalaContexto,
 } from "@/lib/revisao-materiais";
@@ -190,7 +190,7 @@ async function criarTarefaManus(chave: string, perfil: string, titulo: string, p
       method: "POST",
       headers: { "x-manus-api-key": chave, "Content-Type": "application/json" },
       body: JSON.stringify({
-        message: { content: [{ type: "text", text: pedido }, ...arquivos.map(parteManus), ...extras] },
+        message: { content: [{ type: "text", text: textoParaManus(pedido) }, ...arquivos.map(parteManus), ...extras] },
         agent_profile: perfil,
         title: `Revisão: ${titulo}`.slice(0, 120),
         interactive_mode: false,
@@ -415,7 +415,7 @@ async function mensagemManus(chave: string, taskId: string, pedido: string, anex
     const res = await comTempo(`${MANUS}/task.sendMessage`, {
       method: "POST",
       headers: { "x-manus-api-key": chave, "Content-Type": "application/json" },
-      body: JSON.stringify({ task_id: taskId, message: { content: [{ type: "text", text: pedido }, ...anexo.map(parteManus), ...extras] } }),
+      body: JSON.stringify({ task_id: taskId, message: { content: [{ type: "text", text: textoParaManus(pedido) }, ...anexo.map(parteManus), ...extras] } }),
     }, 60_000);
     const json: any = await res.json().catch(() => ({}));
     if (!res.ok || json?.ok === false) return { ok: false, texto: "", modelo: "manus", custo: null, erro: `Manus: ${json?.error?.message || `erro ${res.status}`}` };

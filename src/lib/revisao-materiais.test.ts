@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   ehAudio,
+  textoParaManus,
+  MAX_TEXTO_MANUS,
   notaAudio,
   caminhoArquivo, erroArquivo, extrairJson, juntarApontamentos, lerResultado, lerTarefaManus, notaMedia,
   pedidoRevisao, situacaoResposta, tamanhoParaIa, ESQUEMA_RESULTADO, iasMencionadas, blocoRodada, pedidoCurtoManus, pedidoSala, salasMencionadas } from "./revisao-materiais";
@@ -301,5 +303,17 @@ describe("áudio no chat", () => {
   test("o histórico mostra o que o áudio disse", () => {
     const t = transcricaoConversa([{ autor: "pessoa", autor_nome: "Ana", texto: "", anexo_nome: "a.webm", anexo_transcricao: "aumenta o logo", created_at: "2026-12-28T10:00:00Z" }]);
     expect(t).toContain('mandou o áudio a.webm, que diz: "aumenta o logo"');
+  });
+});
+
+describe("limite do Manus", () => {
+  test("texto curto passa igual; longo fica com começo e fim, dentro do limite", () => {
+    expect(textoParaManus("oi")).toBe("oi");
+    const longo = `ORIENTACOES ${"a".repeat(20_000)} ULTIMA-MENSAGEM`;
+    const r = textoParaManus(longo);
+    expect(r.length).toBeLessThanOrEqual(MAX_TEXTO_MANUS);
+    expect(r.startsWith("ORIENTACOES")).toBe(true);
+    expect(r.endsWith("ULTIMA-MENSAGEM")).toBe(true);
+    expect(r).toContain("cortada aqui para caber no limite do Manus");
   });
 });

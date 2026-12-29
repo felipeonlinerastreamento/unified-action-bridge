@@ -534,6 +534,21 @@ Regras para não conflitar:
 ${ultima ? "- Você é o último a falar: termine com \"Recomendação final\" juntando o que ficou combinado em uma só resposta (o que fazer, quem, prazo) e o que ainda está em aberto.\n" : ""}`;
 }
 
+/**
+ * O Manus recusa mensagem acima de ~5 mil tokens estimados ("message content must be at most 5000 estimated tokens").
+ * A estimativa deles é desconhecida; com folga (~2 caracteres por token), o texto vai até MAX_TEXTO_MANUS caracteres: quando passa, fica o começo
+ * (orientações, sala, pedido) e o fim (últimas mensagens), e sai o meio (conversa antiga, respostas longas das outras IAs).
+ */
+export const MAX_TEXTO_MANUS = 10_000;
+const MARCA_CORTE_MANUS = "\n\n[… parte do contexto foi cortada aqui para caber no limite do Manus …]\n\n";
+export function textoParaManus(texto: string, max = MAX_TEXTO_MANUS): string {
+  const t = String(texto ?? "");
+  if (t.length <= max) return t;
+  const resto = max - MARCA_CORTE_MANUS.length;
+  const inicio = Math.floor(resto * 0.55);
+  return `${t.slice(0, inicio).trimEnd()}${MARCA_CORTE_MANUS}${t.slice(t.length - (resto - inicio)).trimStart()}`;
+}
+
 /** Mensagem curta para a tarefa do Manus que já existe (ela já tem o contexto e as orientações). */
 export function pedidoCurtoManus(p: { transcricao: string; convidadas?: SalaConvidada[]; chamadas?: Provedor[]; rodada?: RespostaRodada[]; ultima?: boolean; nota?: string; temAnexoNovo?: boolean }): string {
   const ultimas = String(p.transcricao ?? "").slice(-4_000);
