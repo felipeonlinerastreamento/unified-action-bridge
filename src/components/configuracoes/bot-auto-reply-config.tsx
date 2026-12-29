@@ -6,7 +6,8 @@ import { ModoConversaRobo } from "@/components/robo/modo-conversa";
 import { Aprendizado } from "@/components/robo/aprendizado";
 import { ValidarAvaliacoes } from "@/components/robo/validar-avaliacoes";
 import { AvaliarRespostasRobo } from "@/components/robo/avaliar-respostas";
-import { GraduationCap, Target, ThumbsUp } from "lucide-react";
+import { ConversasInternas } from "@/components/configuracoes/conversas-internas";
+import { GraduationCap, Target, ThumbsUp, Building2 } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -478,6 +479,9 @@ export function BotAutoReplyConfig() {
           <TabsTrigger value="avaliacoes" className="gap-1">
             <ThumbsUp className="h-3.5 w-3.5" /> Avaliações
           </TabsTrigger>
+          <TabsTrigger value="internas" className="gap-1">
+            <Building2 className="h-3.5 w-3.5" /> Conversas internas
+          </TabsTrigger>
           <TabsTrigger value="testar" className="gap-1">
             <FlaskConical className="h-3.5 w-3.5" /> Testar
           </TabsTrigger>
@@ -488,6 +492,7 @@ export function BotAutoReplyConfig() {
 
         <TabsContent value="aprendizado" className="space-y-4"><Aprendizado /></TabsContent>
         <TabsContent value="meta" className="space-y-4"><EvolucaoMeta /></TabsContent>
+        <TabsContent value="internas" className="space-y-4"><ConversasInternas /></TabsContent>
         <TabsContent value="avaliacoes" className="space-y-4"><AvaliarRespostasRobo /><ValidarAvaliacoes /></TabsContent>
 
         {/* ---------------- SUGESTÕES ---------------- */}
