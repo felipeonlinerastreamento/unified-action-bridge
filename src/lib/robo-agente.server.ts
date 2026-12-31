@@ -88,6 +88,9 @@ import {
   FERRAMENTAS_SO_PELO_TELEFONE,
   mensagemAutomatica,
   roboPodeEncerrar,
+  respostaSemBoleto,
+  faturasVazias,
+  trocarPorSemBoleto,
   proximoPassoSemResposta,
   ROBO_NOME,
   ROBO_USUARIO_ID,
@@ -632,8 +635,12 @@ async function executarFerramenta(nome: string, entrada: any, cliente: ClienteId
     try {
       const { gsystemApiFetch } = await import("@/lib/gsystem-api.server");
       const resp = await gsystemApiFetch(`/faturas/${encodeURIComponent(cliente.cnpj)}`);
-      return { faturas: boletosDoGsystem(resp), fonte: "GSystem" };
-    } catch (e) {
+      const faturas = boletosDoGsystem(resp);
+      return faturas.length ? { faturas, fonte: "GSystem" }
+        : { faturas: [], fonte: "GSystem", aviso: "Nenhuma fatura em aberto. Diga ao cliente que não há boleto em aberto e pergunte se pode ajudar em algo mais." };
+    } catch (e: any) {
+      // 404 do GSystem = cliente sem fatura em aberto (31/12).
+      if (/\[404\]/.test(String(e?.message ?? e))) return { faturas: [], fonte: "GSystem", aviso: "Nenhuma fatura em aberto. Diga ao cliente que não há boleto em aberto e pergunte se pode ajudar em algo mais." };
       console.error("[robo-agente] faturas GSystem", e);
     }
     const { data } = await db.from("fin_lancamentos")
@@ -745,6 +752,7 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
   const conversa: any[] = historicoComOrientacao(historicoParaIa(mensagens), estado.orientacao, estado.nota_unica)
     .map((m) => ({ role: m.role, content: m.content }));
   if (!conversa.length) return lerDecisao(null, null);
+  let consultaSemFatura = false;
   for (let rodada = 0; rodada < RODADAS_MAX; rodada++) {
     const ultima = rodada === RODADAS_MAX - 1;
     const r = await iaComFerramentas({
@@ -763,7 +771,12 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
     const blocos: any[] = Array.isArray(r.json?.content) ? r.json.content : [];
     const usos = blocos.filter((b) => b?.type === "tool_use");
     const final = usos.find((u) => FERRAMENTAS_FINAIS.has(u.name));
-    if (final) return lerDecisao(final.name, final.input);
+    if (final) {
+      const d = lerDecisao(final.name, final.input);
+      // Pediu boleto e não há nada em aberto: o robô mesmo avisa o cliente, em vez de chamar a equipe (31/12).
+      if (trocarPorSemBoleto(d, consultaSemFatura)) return { acao: "responder", texto: respostaSemBoleto(chat.contact_name) };
+      return d;
+    }
     // Agendamento: só encerra quando a ficha está completa; senão devolve o que falta e a IA segue coletando.
     const registro = agendar ? usos.find((u) => u.name === "registrar_agendamento") : null;
     if (registro) {
@@ -835,7 +848,10 @@ async function decidir(cfg: ConfigAgente, chat: any, mensagens: MensagemConversa
               saida = { ok: true, empresa: achada.name, aviso: "Identificado pelo CNPJ: pode tratar de faturas, chamados e agendamento. Posição, placas e acessos ficam com a equipe." };
             }
           }
-        } else saida = await executarFerramenta(u.name, u.input, cliente, chat, escuta);
+        } else {
+          saida = await executarFerramenta(u.name, u.input, cliente, chat, escuta);
+          if (u.name === "faturas_em_aberto") consultaSemFatura = faturasVazias(saida);
+        }
       }
       catch (e) { saida = { erro: e instanceof Error ? e.message : String(e) }; }
       resultados.push({ type: "tool_result", tool_use_id: u.id, content: JSON.stringify(saida).slice(0, 8000) });

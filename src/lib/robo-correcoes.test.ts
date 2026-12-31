@@ -438,3 +438,28 @@ describe("23/12: cliente que parou de responder", () => {
     expect(passo([...base, { from_me: true, is_bot_message: false, text: "Oi, sou a Andreia", created_at: em(5) }], {}, 10, new Date(t0 + 20 * 60_000))).toBeNull();
   });
 });
+
+import { faturasVazias, respostaSemBoleto, trocarPorSemBoleto } from "./robo-agente";
+
+describe("31/12: pediu boleto e não há nada em aberto", () => {
+  test("texto ao cliente", () => {
+    expect(respostaSemBoleto("Rafael Costa")).toBe("Rafael, conferi aqui e não há nenhum boleto em aberto no seu cadastro.\nPosso te ajudar em algo mais?");
+    expect(respostaSemBoleto("Jeane l Synergia")).toBe("Jeane, conferi aqui e não há nenhum boleto em aberto no seu cadastro.\nPosso te ajudar em algo mais?");
+    expect(respostaSemBoleto(null)).toBe("Conferi aqui e não há nenhum boleto em aberto no seu cadastro.\nPosso te ajudar em algo mais?");
+    expect(respostaSemBoleto("5531999998888")).toMatch(/^Conferi aqui/);
+  });
+  test("só lista vazia do GSystem conta", () => {
+    expect(faturasVazias({ faturas: [], fonte: "GSystem" })).toBe(true);
+    expect(faturasVazias({ faturas: [{ valor: 10 }], fonte: "GSystem" })).toBe(false);
+    expect(faturasVazias({ erro: "Empresa sem CNPJ cadastrado." })).toBe(false);
+    expect(faturasVazias({ faturas: [] })).toBe(false); // consulta local, depois de falha no GSystem
+  });
+  test("troca a chamada da equipe só quando o motivo é boleto", () => {
+    const d = (motivo: string) => ({ acao: "chamar_operador", motivo, resumo: "" });
+    expect(trocarPorSemBoleto(d("Cliente não consegue pagar os boletos em aberto"), true)).toBe(true);
+    expect(trocarPorSemBoleto(d("Cliente não consegue pagar os boletos em aberto"), false)).toBe(false);
+    expect(trocarPorSemBoleto(d("Pede prorrogação do boleto"), true)).toBe(false);
+    expect(trocarPorSemBoleto(d("Veículo sem comunicar"), true)).toBe(false);
+    expect(trocarPorSemBoleto({ acao: "responder" }, true)).toBe(false);
+  });
+});

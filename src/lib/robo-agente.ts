@@ -527,6 +527,29 @@ export const FERRAMENTAS_SO_PELO_TELEFONE = new Set(["situacao_do_veiculo", "pla
 export type BoletoAberto = { vencimento: string | null; valor: number | null; linha_digitavel: string | null; pix_copia_e_cola: string | null; link: string | null };
 
 /** Faturas em aberto como o GSystem devolve em /faturas/{cnpj} ({ Faturas: [{ Vencimento, Valor, BarCode, Pix, PixUrl }] }). */
+/** Resposta do robô quando o cliente pede boleto e o GSystem não tem nada em aberto (31/12). */
+export function respostaSemBoleto(nomeContato: string | null | undefined): string {
+  const primeiro = String(nomeContato ?? "").trim().split(/[\s|]+/)[0] ?? "";
+  const nome = /^[\p{L}]{2,}$/u.test(primeiro) ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : "";
+  return `${nome ? `${nome}, c` : "C"}onferi aqui e não há nenhum boleto em aberto no seu cadastro.\nPosso te ajudar em algo mais?`;
+}
+
+/** A consulta respondeu e não há fatura em aberto (erro ou cliente sem CNPJ não contam). */
+export function faturasVazias(saida: any): boolean {
+  return !!saida && saida.fonte === "GSystem" && Array.isArray(saida.faturas) && saida.faturas.length === 0;
+}
+
+/**
+ * A IA quis chamar a equipe por causa de boleto ou pagamento, mas a consulta mostrou que não há nada em
+ * aberto: o robô responde ao cliente (pedido do Felipe, 31/12). Outros motivos seguem para a equipe.
+ */
+export function trocarPorSemBoleto(d: { acao: string; motivo?: string; resumo?: string }, consultaVazia: boolean): boolean {
+  if (!consultaVazia || d.acao !== "chamar_operador") return false;
+  const t = `${d.motivo ?? ""} ${d.resumo ?? ""}`.toLowerCase();
+  if (/prorrog|desconto|juros|duplic|negocia|parcel|cancel|contrato|reclama/.test(t)) return false;
+  return /boleto|fatura|pagar|pagamento|cobran|2[ªa] via|segunda via/.test(t);
+}
+
 export function boletosDoGsystem(resp: any): BoletoAberto[] {
   const lista: any[] = Array.isArray(resp) ? resp : Array.isArray(resp?.Faturas) ? resp.Faturas : Array.isArray(resp?.faturas) ? resp.faturas
     : Array.isArray(resp?.items) ? resp.items : Array.isArray(resp?.Items) ? resp.Items : [];
@@ -629,7 +652,7 @@ Como conduzir:
 - Não peça de novo o que a pessoa já mandou. Se ela mandou a localização ou o endereço, aceite; se ainda faltar algo (número, ponto de referência, nome do local), peça tudo numa pergunta só, uma vez.
 - Com técnico parceiro, prestador, loja ou auto elétrica (a orientação do operador indica isso), aceite os dias e horários que ele oferecer, mesmo que seja uma opção só; com cliente, peça 2 opções.
 - Use as ferramentas para consultar os dados do cliente antes de responder sobre faturas, placas sem comunicação ou chamados. Nunca invente dado, prazo, valor ou procedimento.
-- Boleto ou 2ª via: consulte faturas_em_aberto e mande você mesmo, para cada fatura, vencimento, valor, a linha digitável e o Pix copia e cola (e o link, se vier). Sem fatura em aberto, diga isso. Pedido de prorrogação, desconto, juros ou boleto em duplicidade fica com o Financeiro (chame o operador do Financeiro com o pedido).
+- Boleto ou 2ª via: consulte faturas_em_aberto e mande você mesmo, para cada fatura, vencimento, valor, a linha digitável e o Pix copia e cola (e o link, se vier). Se faturas_em_aberto vier com a lista vazia, responda ao cliente que não há boleto em aberto no cadastro e pergunte se pode ajudar em algo mais, mesmo que ele diga que não consegue pagar: não chame a equipe só por isso. Pedido de prorrogação, desconto, juros ou boleto em duplicidade fica com o Financeiro (chame o operador do Financeiro com o pedido).
 - Nota fiscal: consulte notas_fiscais; com uma nota (ou o cliente indicando qual), envie com enviar_nota_fiscal e confirme em uma frase. Com várias, pergunte qual (pelo vencimento). Só há notas de faturas em aberto com boleto; se a nota pedida não aparecer, for de produto (NF-e) ou o envio falhar, Não responda nada ao cliente sobre a nota: chame o operador do Financeiro com o pedido e mensagem_ao_cliente vazia.
 - Comprovante de pagamento: agradeça e chame o operador do Financeiro com mensagem_ao_cliente dizendo que o financeiro vai dar a baixa.
 - Data de visita técnica ("tem data marcada?", "o técnico vem que horas?"): consulte chamados_abertos; se vier a data do serviço, informe. Se não vier data, chame o operador do Agendamento com o pedido.
